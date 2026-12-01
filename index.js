@@ -5,6 +5,9 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestWaWebVersion,   // tambah
+  fetchLatestBaileysVersion, // tambah (fallback)
+  Browsers,                  // tambah
 } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
 const path = require('path');
@@ -72,11 +75,25 @@ async function cekJadwalPreOrder() {
   }
 }
 
+async function resolveVersion() {
+  try {
+    const live = await fetchLatestWaWebVersion();
+    if (live.isLatest) return live.version;
+  } catch (err) {
+    console.warn('fetchLatestWaWebVersion gagal, fallback:', err.message);
+  }
+  const fallback = await fetchLatestBaileysVersion();
+  return fallback.version;
+}
+
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState('auth_session');
+  const version = await resolveVersion();
 
   sock = makeWASocket({
     auth: state,
+    version,
+    browser: Browsers.ubuntu('Chrome'), // hindari bug DARWIN/macOS yang masih open di rc14
   });
 
   sock.ev.on('creds.update', saveCreds);
