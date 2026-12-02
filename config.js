@@ -32,7 +32,7 @@ function bacaJson(file, cadangan) {
 }
 
 const INFO_CADANGAN = {
-  nama_ai: 'Cimendo',
+  nama_ai: 'Kang Bawor',
   nama_resto: 'The Banjoemas Resto & Cafe',
   pajak: { ppn_persen: 10 },
   jam_operasional: [
@@ -121,10 +121,10 @@ function teksLiveMusic() {
 }
 
 // ---------- RESERVASI ----------
-// Customer memilih tempat (dibantu Cimendo lewat percakapan, bukan aturan kaku):
-//   MEJA    -> booking meja lewat Cimendo, tanpa DP (1 meja = 4-5 pax)
+// Customer memilih tempat (dibantu Kang Bawor lewat percakapan, bukan aturan kaku):
+//   MEJA    -> booking meja lewat Kang Bawor, tanpa DP (1 meja = 4-5 pax)
 //   CABLAKA -> Ruang Meeting Cablaka lantai 2, TIDAK ada minimum pax, maksimal 30 pax, wajib DP via transfer rekening
-//   > 30 pax -> tidak diproses Cimendo; diarahkan ke nomor official restoran (manager yang menangani)
+//   > 30 pax -> tidak diproses Kang Bawor; diarahkan ke nomor official restoran (manager yang menangani)
 function aturanReservasi() {
   const r = info().reservasi || {};
   return {
@@ -197,7 +197,7 @@ function teksReservasi() {
   const a = aturanReservasi();
   const v = info().ruang_vip || {};
   return [
-    'Reservasi bisa lewat Cimendo, ada dua pilihan tempat:',
+    'Reservasi bisa lewat Kang Bawor, ada dua pilihan tempat:',
     `1. Booking meja (1 meja muat ${a.paxPerMejaMin}-${a.paxPerMejaMaks} pax), tanpa DP.`,
     `2. Ruang Meeting Cablaka (lantai 2), tidak ada minimum pax, maksimal ${a.maksCablaka} pax. Pakai DP ${rp(v.deposit ?? 400000)} lewat transfer rekening.`,
     `Lebih dari ${a.maksCablaka} pax ditangani manager, hubungi nomor official restoran ${nomorOfficial()}.`,
@@ -205,7 +205,7 @@ function teksReservasi() {
   ].join('\n');
 }
 
-// Reservasi > 30 pax (termasuk booking seluruh resto): Cimendo tidak memproses, diarahkan ke nomor official.
+// Reservasi > 30 pax (termasuk booking seluruh resto): Kang Bawor tidak memproses, diarahkan ke nomor official.
 function teksFullBooking() {
   const a = aturanReservasi();
   return `Untuk reservasi lebih dari ${a.maksCablaka} pax (termasuk booking seluruh resto), Cablaka maksimal ${a.maksCablaka} pax jadi ditangani langsung oleh manager. Boleh hubungi nomor official restoran: ${nomorOfficial()}.`;
@@ -238,7 +238,7 @@ function teksInfoLengkap() {
   return bagian.join('\n');
 }
 
-const namaAi = () => info().nama_ai || 'Cimendo';
+const namaAi = () => info().nama_ai || 'Kang Bawor';
 const menuMargin = () => info().menu_margin || [];
 
 module.exports = {

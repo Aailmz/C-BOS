@@ -34,30 +34,62 @@ async function cekTimeoutKeputusanHabis() {
     const waktuLapor = new Date(item.habis_dilaporkan_at).getTime();
     if (sekarang - waktuLapor < TIMEOUT_KEPUTUSAN_HABIS_MS) continue;
 
-    // Timeout: auto-batal + refund
+    // Timeout: auto-batal. Uang hanya dikembalikan kalau pesanannya memang sudah dibayar (SELESAI).
     db.setStatusItemPesanan(item.id, 'DIBATALKAN_HABIS');
     db.hitungUlangSubtotalAktif(item.pesanan_id);
-    const nominal = config.denganPpn(item.harga_satuan_snapshot * item.qty); // refund termasuk PPN
-    db.catatRefund({
-      pesanan_id: item.pesanan_id,
-      pesanan_item_id: item.id,
-      nominal,
-      alasan: `${item.nama_snapshot} habis, customer tidak respon dalam 10 menit, auto-dibatalkan`,
-    });
+    // Pesanannya sendiri sudah dibatalkan atau jadi tunggakan: cukup tutup itemnya, tidak perlu mengabari siapa pun
+    if (!['SELESAI', 'OPEN_BILL'].includes(item.status_pesanan)) continue;
+
+    const sudahBayar = item.status_pesanan === 'SELESAI';
+    const nominal = config.denganPpn(item.harga_satuan_snapshot * item.qty); // termasuk PPN
+    if (sudahBayar) {
+      db.catatRefund({
+        pesanan_id: item.pesanan_id,
+        pesanan_item_id: item.id,
+        nominal,
+        alasan: `${item.nama_snapshot} habis, customer tidak respon dalam 10 menit, auto-dibatalkan`,
+      });
+    }
 
     const customer = db.getCustomer(item.customer_jid);
-    await kirimPesan(
-      item.customer_jid,
-      `Karena belum ada balasan, ${item.nama_snapshot} dibatalin otomatis ya Mas/Mbak, uangnya (${rp(nominal)}) dikembalikan tunai di kasir. Maaf banget ya 🙏`
-    );
+    const pesanCustomer = sudahBayar
+      ? `Karena belum ada balasan, ${item.nama_snapshot} dibatalin otomatis ya Mas/Mbak, uangnya (${rp(nominal)}) dikembalikan tunai di kasir. Maaf banget ya 🙏`
+      : `Karena belum ada balasan, ${item.nama_snapshot} dibatalin otomatis ya Mas/Mbak, jadi tidak masuk tagihan. Maaf banget ya 🙏`;
+    await kirimPesan(item.customer_jid, pesanCustomer);
+    db.simpanChatHistory(item.customer_jid, 'assistant', pesanCustomer);
 
     await agent.kirimKeSemuaKasir(
       { kirimPesan },
-      `⏱️ AUTO-BATAL (timeout 10 menit) -- Pesanan #${item.pesanan_id} (meja ${item.nomor_meja || '-'}, ${customer.nama || 'customer'})\nItem: ${item.nama_snapshot}\nRefund: ${rp(nominal)} (termasuk PPN)\n\nMohon proses pengembalian uangnya nggih.`
+      `⏱️ AUTO-BATAL (timeout 10 menit) | Pesanan ${nomorPesanan(db.getPesananById(item.pesanan_id))} (meja ${item.nomor_meja || '-'}, ${customer.nama || 'customer'})\nItem: ${item.nama_snapshot}\n`
+        + (sudahBayar
+          ? `Refund: ${rp(nominal)} (termasuk PPN)\n\nMohon proses pengembalian uangnya nggih.`
+          : `Belum dibayar, jadi TIDAK ada refund. Tagihan berkurang ${rp(nominal)} (termasuk PPN).`)
     );
 
     console.log(`⏱️  Auto-batal item #${item.id} (${item.nama_snapshot}) karena timeout.`);
   }
+}
+
+// Tutup sisa kunjungan hari sebelumnya, lalu laporkan pesanan yang belum tercatat lunas ke kasir (saat resto buka).
+async function cekKunjunganLama() {
+  db.tutupKunjunganLama();
+  if (!sock?.user || !config.statusBuka().buka) return;
+  const daftar = db.getTunggakanBelumDilaporkan();
+  if (daftar.length === 0) return;
+
+  const baris = daftar.map((p) => {
+    const nama = [p.sapaan, p.nama].filter(Boolean).join(' ') || p.customer_jid.split('@')[0];
+    const total = nota.hitungDariItem(db.getItemsByPesananId(p.id)).grandTotal;
+    const praOrder = p.jadwal_status && p.jadwal_status !== 'DIKONFIRMASI' ? ' | pre-order, belum sempat dimasak' : '';
+    return `- tunggakan ${p.id}: pesanan ${nomorPesanan(p)} tgl ${p.tanggal} | meja ${p.nomor_meja || '-'} | ${nama} | ${rp(total)}${praOrder}`;
+  });
+  const terkirim = await agent.kirimKeSemuaKasir({ kirimPesan }, [
+    '🧾 BELUM TERCATAT LUNAS dari hari sebelumnya:',
+    ...baris,
+    '',
+    `Balas "tunggakan ${daftar[0].id} lunas" kalau sudah dibayar, atau "tunggakan ${daftar[0].id} batal" kalau tidak ditagih.`,
+  ].join('\n'));
+  if (terkirim.length > 0) db.tandaiTunggakanDilaporkan(daftar.map((p) => p.id));
 }
 
 // Pre-order yang jam datangnya tinggal <= 30 menit dan customer belum sampai: tanya apakah tetap datang.
@@ -117,61 +149,76 @@ async function startBot() {
     }
   });
 
-  sock.ev.on('messages.upsert', async (m) => {
-    if (m.type !== 'notify') return; // abaikan sinkronisasi histori
-
-    const message = m.messages[0];
-    if (!message?.message || message.key.fromMe) return;
-
-    const remoteJidMentah = message.key.remoteJid;
-    if (remoteJidMentah && remoteJidMentah.endsWith('@g.us')) {
-      console.log(`(Pesan dari grup diabaikan: ${remoteJidMentah})`);
-      return;
-    }
-
-    const sender = normalizeJid(message);
-
-    // Buka pembungkus (mode pesan sementara / view once)
-    const isi = message.message.ephemeralMessage?.message
-      || message.message.viewOnceMessage?.message
-      || message.message;
-
-    const text = (
-      isi.conversation ||
-      isi.extendedTextMessage?.text ||
-      isi.imageMessage?.caption ||
-      isi.videoMessage?.caption ||
-      isi.documentMessage?.caption ||
-      ''
-    ).trim();
-
-    try {
-      // Foto dari kasir SELALU diproses sebagai foto QR, juga kalau ada caption ("pesanan 1 nih qr-nya").
-      // (Sebelumnya foto bercaption dianggap pesan teks biasa, jadi fotonya tidak pernah diteruskan.)
-      if (isi.imageMessage && db.isOperator(sender)) {
-        console.log(`\n📎 foto dari kasir ${sender}${text ? ` (caption: "${text}")` : ''}`);
-        await handleOperatorMedia(sender, message, isi);
-        return;
-      }
-
-      if (!text) {
-        const media = deteksiJenisMedia(isi);
-        if (media) {
-          console.log(`\n📎 ${media} masuk dari ${sender}`);
-          await handlePesanNonTeks(sender, media);
-        }
-        // reaksi, protokol, dll: diabaikan diam-diam
-        return;
-      }
-
-      console.log(`\n📩 Pesan masuk dari ${sender}: "${text}"`);
-      await handleIncomingMessage(sender, text);
-    } catch (err) {
-      console.error('❌ Error memproses pesan:', err.message);
-    }
+  sock.ev.on('messages.upsert', (m) => {
+    if (m.type !== 'notify') return undefined; // abaikan sinkronisasi histori
+    // Satu event bisa memuat beberapa pesan: semuanya diproses
+    return Promise.all(m.messages.map(terimaPesan));
   });
 
   return sock;
+}
+
+// Pesan dari pengirim yang sama diproses berurutan, supaya chat beruntun saling melihat hasilnya dan urutan histori benar.
+// Pengirim yang berbeda tetap diproses bersamaan.
+const antreanPesan = new Map(); // jid -> promise pesan terakhir
+
+function antrekan(jid, tugas) {
+  const berikut = (antreanPesan.get(jid) || Promise.resolve())
+    .then(tugas)
+    .catch((err) => console.error('❌ Error memproses pesan:', err.message));
+  antreanPesan.set(jid, berikut);
+  return berikut.finally(() => { if (antreanPesan.get(jid) === berikut) antreanPesan.delete(jid); });
+}
+
+function terimaPesan(message) {
+  if (!message?.message || message.key.fromMe) return undefined;
+
+  // Hanya chat pribadi: grup, status WA (status@broadcast), daftar siaran, dan channel diabaikan
+  const remoteJidMentah = message.key.remoteJid;
+  if (!remoteJidMentah || /@(g\.us|broadcast|newsletter)$/.test(remoteJidMentah)) {
+    console.log(`(Pesan bukan chat pribadi diabaikan: ${remoteJidMentah})`);
+    return undefined;
+  }
+
+  const sender = normalizeJid(message);
+  return antrekan(sender, () => prosesPesan(sender, message));
+}
+
+async function prosesPesan(sender, message) {
+  // Buka pembungkus (mode pesan sementara / view once)
+  const isi = message.message.ephemeralMessage?.message
+    || message.message.viewOnceMessage?.message
+    || message.message;
+
+  const text = (
+    isi.conversation ||
+    isi.extendedTextMessage?.text ||
+    isi.imageMessage?.caption ||
+    isi.videoMessage?.caption ||
+    isi.documentMessage?.caption ||
+    ''
+  ).trim();
+
+  // Foto dari kasir SELALU diproses sebagai foto QR, juga kalau ada caption ("pesanan 1 nih qr-nya").
+  // (Sebelumnya foto bercaption dianggap pesan teks biasa, jadi fotonya tidak pernah diteruskan.)
+  if (isi.imageMessage && db.isOperator(sender)) {
+    console.log(`\n📎 foto dari kasir ${sender}${text ? ` (caption: "${text}")` : ''}`);
+    await handleOperatorMedia(sender, message, isi);
+    return;
+  }
+
+  if (!text) {
+    const media = deteksiJenisMedia(isi);
+    if (media) {
+      console.log(`\n📎 ${media} masuk dari ${sender}`);
+      await handlePesanNonTeks(sender, media);
+    }
+    // reaksi, protokol, dll: diabaikan diam-diam
+    return;
+  }
+
+  console.log(`\n📩 Pesan masuk dari ${sender}: "${text}"`);
+  await handleIncomingMessage(sender, text);
 }
 
 function normalizeJid(message) {
@@ -748,6 +795,7 @@ async function cekTimeoutMeja() {
 }
 
 setInterval(() => {
+  cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
   cekTimeoutKeputusanHabis().catch((err) => console.error('❌ Error cek timeout:', err.message));
   cekJadwalPreOrder().catch((err) => console.error('❌ Error cek jadwal pre-order:', err.message));
   cekPengingatQr().catch((err) => console.error('❌ Error cek pengingat QR:', err.message));

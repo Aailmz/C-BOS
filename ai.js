@@ -141,7 +141,7 @@ Balas HANYA dengan salah satu:
 
 // ---------- Pencocokan jawaban customer ke opsi yang sudah ditawarkan ----------
 const normTeks = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9\s/]/g, ' ').replace(/\s+/g, ' ').trim();
-const KATA_ISI_JAWABAN = new Set(['yang', 'yg', 'aja', 'saja', 'dong', 'deh', 'ya', 'yaa', 'nomor', 'no', 'pilihan', 'pilih', 'mau', 'itu', 'tolong', 'kak', 'mas', 'mbak', 'nya']);
+const KATA_ISI_JAWABAN = new Set(['yang', 'yg', 'aja', 'saja', 'dong', 'deh', 'ya', 'yaa', 'nomor', 'no', 'pilihan', 'pilih', 'mau', 'itu', 'tolong', 'kak', 'kang', 'bawor', 'mas', 'mbak', 'nya']);
 
 // Cocokkan jawaban ke SATU dari beberapa opsi tanpa AI: nomor urut ("2") atau kata yang hanya ada di satu opsi.
 // Return indeks opsi, atau -1 kalau tidak pasti (serahkan ke AI).

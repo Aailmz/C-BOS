@@ -61,7 +61,7 @@ function hitungSkorGabungan(a, b) {
 // Kata sapaan/basa-basi yang sering ikut kebawa ke nama menu: "2 deh cimplung ubinya", "mau cimplung ubi dong"
 // (sudah dicek: tidak ada yang jadi bagian nama/alias menu mana pun di menu.json)
 const KATA_BASA_BASI = new Set([
-  'deh', 'dong', 'aja', 'saja', 'ya', 'yaa', 'nih', 'sih', 'lah', 'kak', 'mas', 'mbak', 'mba',
+  'deh', 'dong', 'aja', 'saja', 'ya', 'yaa', 'nih', 'sih', 'lah', 'kak', 'kang', 'bawor', 'mas', 'mbak', 'mba',
   'tolong', 'mau', 'pesen', 'pesan', 'order', 'tambah', 'lagi', 'minta',
 ]);
 

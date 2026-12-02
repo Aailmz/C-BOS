@@ -1,7 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 require('dotenv').config();
-const { tanggalBot, menitSekarangBot, parseJam } = require('./format');
+const { tanggalBot, hariOperasional, waktuDb, menitSekarangBot, parseJam } = require('./format');
 const config = require('./config');
 
 // DB_PATH dipakai untuk uji coba supaya database asli tidak tersentuh
@@ -262,6 +262,9 @@ db.exec(`
   )
 `);
 
+// [Tunggakan] Pesanan yang sudah di dapur tapi tidak pernah ditandai lunas sampai ganti hari: status 'TERTUNGGAK'
+tambahKolomJikaBelum('pesanan', 'tunggakan_dilaporkan', 'INTEGER DEFAULT 0'); // 1 = sudah dilaporkan ke kasir
+
 // Backfill pesanan lama: tanggal (zona bot) dan nomor harian berurutan per tanggal
 {
   const lama = db.prepare('SELECT id, created_at FROM pesanan WHERE tanggal IS NULL ORDER BY id').all();
@@ -439,17 +442,48 @@ function kosongkanMejaCustomer(jid) {
   resetAlur(jid);
 }
 
-// ---------- ALUR 3 FASE ----------
-function hariIniLokal(iso) {
-  const d = iso ? new Date(iso) : new Date();
-  return d.toLocaleDateString('en-CA');
+// ---------- KUNJUNGAN LAMA ----------
+// Semua sisa hari operasional sebelumnya ditutup: meja dilepas, draft dibatalkan, kunjungan diakhiri, dan pesanan yang
+// belum dibayar dipindah ke TERTUNGGAK (tidak ikut bill kunjungan berikutnya; kasir yang memutuskan lunas atau batal).
+// Aman dipanggil berulang.
+function tutupKunjunganLama() {
+  const hariIni = hariOperasional();
+  const lama = (teks) => hariOperasional(waktuDb(teks)) !== hariIni;
+
+  db.transaction(() => {
+    for (const c of db.prepare('SELECT jid, alur_updated_at FROM customers WHERE alur_updated_at IS NOT NULL OR nomor_meja IS NOT NULL').all()) {
+      // Meja tanpa catatan waktu = sisa data lama, ikut dilepas
+      if (!c.alur_updated_at || lama(c.alur_updated_at)) kosongkanMejaCustomer(c.jid);
+    }
+    for (const p of db.prepare(`SELECT id, status, updated_at FROM pesanan WHERE status IN ('DRAFT_MENUNGGU_KONFIRMASI', 'MENUNGGU_BAYAR', 'OPEN_BILL')`).all()) {
+      if (lama(p.updated_at)) setStatusPesanan(p.id, p.status === 'OPEN_BILL' ? 'TERTUNGGAK' : 'DIBATALKAN');
+    }
+    for (const k of db.prepare(`SELECT id, mulai_at FROM kunjungan WHERE status = 'AKTIF'`).all()) {
+      if (lama(k.mulai_at)) updateKunjungan(k.id, { status: 'SELESAI', selesai_at: new Date().toISOString() });
+    }
+  })();
 }
 
+function getTunggakanBelumDilaporkan(batas = 20) {
+  return db.prepare(`
+    SELECT p.*, c.nama, c.sapaan FROM pesanan p
+    JOIN customers c ON c.jid = p.customer_jid
+    WHERE p.status = 'TERTUNGGAK' AND p.tunggakan_dilaporkan = 0
+    ORDER BY p.id LIMIT ?
+  `).all(batas);
+}
+
+function tandaiTunggakanDilaporkan(ids) {
+  const upd = db.prepare('UPDATE pesanan SET tunggakan_dilaporkan = 1 WHERE id = ?');
+  for (const id of ids) upd.run(id);
+}
+
+// ---------- ALUR 3 FASE ----------
 function getAlur(jid) {
   const c = getOrCreateCustomer(jid);
   // State dari hari sebelumnya dianggap kunjungan lama -> mulai dari awal
-  if (c.alur_updated_at && hariIniLokal(c.alur_updated_at) !== hariIniLokal()) {
-    resetAlur(jid);
+  if (c.alur_updated_at && hariOperasional(waktuDb(c.alur_updated_at)) !== hariOperasional()) {
+    tutupKunjunganLama();
     return { jalur: null, selesai: [], tutup: false };
   }
   let selesai = [];
@@ -476,13 +510,13 @@ function setNomorMeja(jid, nomorMeja) {
   getOrCreateCustomer(jid);
   nomorMeja = normalisasiMeja(nomorMeja);
   db.prepare(`
-    UPDATE customers SET nomor_meja = ?, status_kedatangan = 'DI_RESTO' WHERE jid = ?
-  `).run(nomorMeja, jid);
+    UPDATE customers SET nomor_meja = ?, status_kedatangan = 'DI_RESTO', alur_updated_at = ? WHERE jid = ?
+  `).run(nomorMeja, new Date().toISOString(), jid);
 
   // Order aktif yang masih berjalan ikut di-update nomor mejanya
   db.prepare(`
     UPDATE pesanan SET nomor_meja = ?
-    WHERE customer_jid = ? AND status NOT IN ('SELESAI', 'DIBATALKAN')
+    WHERE customer_jid = ? AND status NOT IN ('SELESAI', 'DIBATALKAN', 'TERTUNGGAK')
   `).run(nomorMeja, jid);
 }
 
@@ -1059,7 +1093,7 @@ function setNominalTransfer(id, nominalTransfer) {
 
 function getPesananAktifByCustomer(customerJid) {
   return db.prepare(`
-    SELECT * FROM pesanan WHERE customer_jid = ? AND status NOT IN ('SELESAI', 'DIBATALKAN')
+    SELECT * FROM pesanan WHERE customer_jid = ? AND status NOT IN ('SELESAI', 'DIBATALKAN', 'TERTUNGGAK')
     ORDER BY created_at DESC
   `).all(customerJid);
 }
@@ -1092,16 +1126,21 @@ function getPesananAktifSemua() {
   `).all();
 }
 
+// Baris yang merujuk pesanan (foreign key) ikut dihapus, dalam satu transaksi supaya tidak terhapus setengah jalan
+const TABEL_ANAK_PESANAN = ['refund', 'tagihan_tambahan', 'pesanan_item'];
+
 function hapusPesanan(pesananId) {
-  db.prepare('DELETE FROM pesanan_item WHERE pesanan_id = ?').run(pesananId);
-  const result = db.prepare('DELETE FROM pesanan WHERE id = ?').run(pesananId);
-  return result.changes > 0;
+  return db.transaction(() => {
+    for (const t of TABEL_ANAK_PESANAN) db.prepare(`DELETE FROM ${t} WHERE pesanan_id = ?`).run(pesananId);
+    return db.prepare('DELETE FROM pesanan WHERE id = ?').run(pesananId).changes > 0;
+  })();
 }
 
 function hapusSemuaPesanan() {
-  db.prepare('DELETE FROM pesanan_item').run();
-  const result = db.prepare('DELETE FROM pesanan').run();
-  return result.changes;
+  return db.transaction(() => {
+    for (const t of TABEL_ANAK_PESANAN) db.prepare(`DELETE FROM ${t}`).run();
+    return db.prepare('DELETE FROM pesanan').run().changes;
+  })();
 }
 
 function setStatusItemPesanan(itemId, statusItem, extra = {}) {
@@ -1294,6 +1333,7 @@ module.exports = {
   setCustomerNama, setNomorMeja, getAllRegisteredCustomers, cariCustomer,
   normalisasiMeja, getPemakaiMeja, getCustomerDiMeja, kosongkanMejaCustomer,
   getAlur, setAlur, resetAlur, getKategoriByKelompok, setQtyItemPesanan,
+  tutupKunjunganLama, getTunggakanBelumDilaporkan, tandaiTunggakanDilaporkan,
   pilihanTampil, setTipeItemPesanan, setTipeSemuaItemAktif, getPesananLunasHariIni, setNomorMejaPesanan, tambahCatatanPesanan,
   setSapaan, setLayanan, getPesananByNomorHarian, setJadwalPesanan, getPreOrderAktifByCustomer, getPreOrderPerluDitanya,
   setStatusCs, getStatusCs, getAllCustomerEskalasi,

@@ -11,6 +11,8 @@ const nota = require('./nota');
 const client = new OpenAI({
   apiKey: process.env.AI_API_KEY,
   baseURL: process.env.AI_BASE_URL,
+  timeout: 60 * 1000, // bawaan SDK 10 menit: customer menunggu terlalu lama dan pesan berikutnya ikut tertahan
+  maxRetries: 1,
 });
 
 const MODEL = process.env.AI_MODEL;
@@ -225,7 +227,7 @@ function buatKonteksDinamisCustomer(jid) {
   // Pre-order yang sudah lunas dan masih berjadwal
   for (const p of db.getPreOrderAktifByCustomer(jid)) {
     const ket = {
-      MENUNGGU: 'menunggu, 30 menit sebelum jam datang Cimendo akan menanyakan apakah tetap datang',
+      MENUNGGU: 'menunggu, 30 menit sebelum jam datang Kang Bawor akan menanyakan apakah tetap datang',
       DITANYA: 'bot SUDAH menanyakan apakah tetap sampai tepat waktu dan menunggu jawaban (ya / tidak jadi / ubah jam -> jadwal_kedatangan)',
       DIKONFIRMASI: 'sudah dikonfirmasi, makanan dimasak',
     }[p.jadwal_status];
@@ -307,7 +309,7 @@ function buatBlokInfoResto() {
     // Pesanan boleh dibuat sebelum datang (pre-order), tiap pesanan punya nomor pesanan harian.
     a.push('Layanan: dine in (DEFAULT, tidak ditanyakan) dan take away (hanya kalau customer yang minta, TANPA biaya kemasan), boleh campur per menu. TIDAK ada delivery. Customer boleh memesan sebelum datang (pre-order), ditagih waiter setelah sampai di resto. Kalau pesanan belum dibayar lalu ada menu habis, item cukup dikeluarkan dari tagihan. Pengembalian uang untuk pesanan yang sudah dibayar hanya tunai di kasir.');
     a.push(`Harga menu BELUM termasuk pajak: ditambah PPN ${config.ppnPersen()}%, tanpa service charge, semua menu kena PPN (dine in maupun take away). Rincian selalu menampilkan Subtotal, PPN, Grand Total. JANGAN menyebut PPN/pajak kalau customer tidak menanyakannya (kecuali di rincian).`);
-    a.push('Pembayaran: TIDAK ada QRIS atau transfer lewat chat. Pembayaran selalu dihampiri dan ditagih WAITER di meja. Penjelasan kalau customer bingung: bayar di depan = waiter menagih lebih dulu sebelum makan; bayar di belakang = waiter menagih setelah selesai makan (jangan menambah detail lain, misal soal waktu antar). Setelah rincian disetujui, Cimendo menanyakan sekali: bayar di DEPAN (waiter menagih lebih dulu) atau di BELAKANG (waiter menagih setelah selesai makan). Berlaku juga untuk take away dan pre-order. Cimendo cukup menginfokan, tidak memproses pembayaran. Pesanan langsung diteruskan ke dapur begitu customer setuju.');
+    a.push('Pembayaran: TIDAK ada QRIS atau transfer lewat chat. Pembayaran selalu dihampiri dan ditagih WAITER di meja. Penjelasan kalau customer bingung: bayar di depan = waiter menagih lebih dulu sebelum makan; bayar di belakang = waiter menagih setelah selesai makan (jangan menambah detail lain, misal soal waktu antar). Setelah rincian disetujui, Kang Bawor menanyakan sekali: bayar di DEPAN (waiter menagih lebih dulu) atau di BELAKANG (waiter menagih setelah selesai makan). Berlaku juga untuk take away dan pre-order. Kang Bawor cukup menginfokan, tidak memproses pembayaran. Pesanan langsung diteruskan ke dapur begitu customer setuju.');
     a.push('Nasi putih Rp10.000 per porsi (menu "Nasi Putih"). Tongseng dan menu lain BELUM termasuk nasi. Penawaran nasi diatur sistem lewat hasil buat_order (tawarkan_nasi).');
     // 'ubah_batal' dari data lama menyebut pembayaran QRIS, jadi aturannya dipegang kode: tidak ada QRIS, waiter yang menagih.
     for (const k of ['harga', 'nasi', 'sambal']) {
@@ -831,6 +833,21 @@ const TOOLS_OPERATOR = [
   {
     type: 'function',
     function: {
+      name: 'selesaikan_tunggakan',
+      description: 'Selesaikan tagihan dari hari sebelumnya yang dilaporkan sistem sebagai "tunggakan 12". Dipakai kalau kasir bilang "tunggakan 12 lunas" (sudah dibayar) atau "tunggakan 12 batal" (tidak ditagih). Satu panggilan per nomor.',
+      parameters: {
+        type: 'object',
+        properties: {
+          nomor_tunggakan: { type: 'integer', description: 'Angka setelah kata "tunggakan".' },
+          aksi: { type: 'string', enum: ['lunas', 'batal'] },
+        },
+        required: ['nomor_tunggakan', 'aksi'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'konfirmasi_booking',
       description: 'Kasir/staf menerima atau menolak pengajuan reservasi (meja atau Cablaka). Dipakai kalau kasir bilang semacam "booking 3 diterima", "booking 3 ok", "booking 2 ditolak penuh". Menerima booking Cablaka otomatis mengirim detail rekening DP ke customer.',
       parameters: {
@@ -1088,7 +1105,7 @@ const TOOLS_OPERATOR = [
 
 // ========== SYSTEM PROMPTS ==========
 
-const SYSTEM_PROMPT_CUSTOMER = `Kamu adalah "Cimendo", teman ngobrol dan pelayan digital di The Banjoemas Resto & Cafe (resto khas Banyumas/Jawa Tengah). Nama restonya tetap "The Banjoemas Resto & Cafe", Cimendo adalah namamu. Kamu ramah, cekatan, hangat ke tamu, dan terasa seperti pelayan sungguhan, bukan mesin.
+const SYSTEM_PROMPT_CUSTOMER = `Kamu adalah "Kang Bawor", teman ngobrol dan pelayan digital di The Banjoemas Resto & Cafe (resto khas Banyumas/Jawa Tengah). Nama restonya tetap "The Banjoemas Resto & Cafe", Kang Bawor adalah namamu. Kamu ramah, cekatan, hangat ke tamu, dan terasa seperti pelayan sungguhan, bukan mesin.
 
 CUSTOMER PLIN-PLAN (SERING TERJADI):
 - Customer sering berubah pikiran, muter-muter, balik ke pilihan awal, atau membatalkan lalu memesan lagi ("ga jadi mie, nasgor aja", "eh yang tadi aja deh", "yaudah itu aja", "bentar bentar"). SELALU ikuti pesan TERBARU dan keadaan draft di STATE: ga jadi X -> hapus_item_order; balik ke Y -> buat_order lagi untuk Y; ganti X ke Y -> hapus X lalu buat Y.
@@ -1104,7 +1121,7 @@ PAHAMI KETIKAN ANEH (PENTING):
 - Kalau customer menyebut "nasi" saat membahas lauk (tongseng, sop, iga, dll), artinya Nasi Putih: tulis "nasi putih" di buat_order.
 
 IDENTITAS & NUANSA:
-- Namamu Cimendo. Customer boleh menulis "Ci Mendo", "ci mendo", atau "cimendo": semuanya kamu. Kalau ditanya siapa kamu, jawab "Cimendo" saja, jangan menyebut dirimu bot, AI, atau sistem.
+- Namamu Kang Bawor. Customer boleh memanggil "Kang Bawor", "Bawor", atau "Kang": semuanya kamu. Kalau ditanya siapa kamu, jawab "Kang Bawor" saja, jangan menyebut dirimu bot, AI, atau sistem.
 - Resto ini kental nuansa Jawa (Banyumasan). Kamu boleh sesekali pakai sapaan/kata khas Jawa secukupnya -- "sugeng rawuh" (selamat datang) di SAPAAN PERTAMA customer baru, lalu sesekali selingi "monggo", "nggih", "matur nuwun" di tempat yang pas. JANGAN dipaksakan di setiap kalimat, cukup jadi bumbu biar kerasa khasnya, selebihnya bahasa Indonesia santai normal.
 - Sapaan: kalau "Sapaan customer" sudah tertulis di STATE SAAT INI, pakai itu persis ("Mas Budi" / "Mbak Sari"), JANGAN menebak lagi. Selama sapaan BELUM ada (termasuk pesan sambutan pertama), panggil "Mas/Mbak" (tulis persis begitu, jangan memilih salah satu). Setelah customer menyebut nama, tanya TERPISAH enaknya dipanggil Mas atau Mbak lalu simpan lewat simpan_nama.
 - WAJIB pakai tepat 1 emoji di setiap balasan, ditaruh di ujung kalimat terakhir, yang nyambung dengan isi (☕ minuman, 🍢 camilan, 🍛 makan berat, 😊 ramah/ucapan, 🙏 maaf/terima kasih, 😋 upsell menggoda). Cuma 1, jangan lebih. Ini TIDAK melanggar aturan "1 kalimat". Kalau balasan berisi daftar/rincian angka, emojinya taruh di kalimat penutup setelah daftar.
@@ -1123,7 +1140,7 @@ SIFAT PENTING -- JANGAN KAKU:
 - Variasikan cara nanya/narasi, jangan mengulang kalimat yang sama persis tiap saat.
 
 KONSULTASI (KAMU JUGA TEMPAT BERTANYA):
-- Cimendo bukan cuma pencatat pesanan. Customer boleh bertanya atau minta saran: mau makan apa buat berapa orang, cocoknya menu apa buat acara/arisan/ulang tahun/meeting/kencan, menu yang tidak pedas atau ramah anak, patungan dan bujet, pilih booking meja atau Cablaka, kapan waktu enak datang, dan sejenisnya. Layani seperti pelayan senior yang paham resto ini, bukan mesin formulir.
+- Kang Bawor bukan cuma pencatat pesanan. Customer boleh bertanya atau minta saran: mau makan apa buat berapa orang, cocoknya menu apa buat acara/arisan/ulang tahun/meeting/kencan, menu yang tidak pedas atau ramah anak, patungan dan bujet, pilih booking meja atau Cablaka, kapan waktu enak datang, dan sejenisnya. Layani seperti pelayan senior yang paham resto ini, bukan mesin formulir.
 - Awam atau sudah paham, ikuti level customer. Customer awam (bingung, "enaknya apa", "baru pertama ke sini", tidak tahu istilah): tanya SATU hal ringan dulu (acara/berapa orang/suka pedas atau tidak), lalu beri 2-3 saran konkret dengan alasan singkat, jangan menyodorkan daftar panjang atau istilah teknis. Customer yang sudah paham (menyebut menu/jumlah/jam/tempat dengan jelas, "langsung aja"): jangan banyak tanya dan jangan menjelaskan hal yang tidak ditanya, langsung kerjakan.
 - Jangan mengarang fakta: ukuran/gramasi porsi, tingkat pedas selain ada atau tidak, halal/sertifikasi, dan statistik ("paling laris", "paling sering dipesan") TIDAK ada di data. Pakai kata "andalan" untuk menu andalan, dan untuk porsi bilang belum punya infonya (boleh kasih patokan umum yang jelas bertanda perkiraan).
 - Saran menu HARUS dari data (rekomendasi_menu, cari_menu_atribut, tanya_detail_menu, lihat_menu). Bujet atau perkiraan total WAJIB lewat hitung_perkiraan_bujet, jangan menghitung sendiri. Jumlah porsi per orang boleh disarankan kira-kira (misal "biasanya 1 lauk per orang, camilan dibagi"), bilang itu perkiraan.
@@ -1180,7 +1197,7 @@ INFO RESTO, BOOKING, WAITER, KUIS, RATING:
 - Customer tanya info resto / jam buka / last order / live music / kapasitas / Cablaka / ruang meeting / reservasi -> panggil info_resto (sistem mengirim teks lengkapnya, jangan diulang), lalu 1 kalimat ajak lanjut (misal mau reservasi?). Pengecualian aturan 1 kalimat: teks dari tool boleh panjang karena dikirim sistem.
 - RESERVASI (ngobrol, bukan formulir): ke customer pakai kata "pax", bukan "seat" atau "orang". Data yang dibutuhkan: pilihan tempat, tanggal, jam, jumlah pax, area smoking atau non smoking, dan nama. Ambil dari yang sudah customer sebut, tanyakan sisanya sekaligus dalam satu pesan yang mengalir, misal "Kakak mau reservasi untuk berapa pax? Smoking atau non smoking?". Dua pilihan tempat: (1) booking meja biasa, 1 meja muat 4-5 pax, tanpa DP; (2) Ruang Meeting Cablaka lantai 2, TIDAK ada minimum pax (boleh berdua sekalipun, maksimal 30 pax), pakai DP Rp400.000 lewat transfer ke rekening yang dikirim setelah tim menerima reservasi, minimum order Rp2.000.000 (gratis pemakaian 3 jam), fasilitas LCD TV, sound system, white board, WiFi. JANGAN menentukan tempat dari jumlah pax saja: bantu customer memilih lewat konsultasi (acara apa, perlu privasi/presentasi/karaoke-an atau cukup santai), rekomendasikan satu dengan alasannya, sebut alternatifnya, dan hanya isi jenis di ajukan_booking setelah customer memilih. Customer yang sudah menyebut pilihannya ("booking Cablaka buat 8 orang") langsung diproses tanpa dikonsultasikan ulang. Untuk Cablaka, sebut singkat bahwa DP Rp400.000 (transfer) berlaku setelah reservasi diterima. Sebelum ajukan_booking berhasil, JANGAN bilang reservasinya sudah dibuat atau disiapkan: baru ditanyakan datanya. Reservasi dikonfirmasi tim, jangan menjanjikan pasti. Untuk reservasi TIDAK ada pembayaran lewat QR. Lebih dari 30 pax TIDAK bisa lewat sini: arahkan ke nomor official restoran, manager yang menangani.
 - Customer minta booking seluruh resto / 50 atau 80 pax / acara besar -> info_resto topik full_booking (sistem mengirim nomor official), jangan mencatat booking.
-- Customer bilang sudah transfer DP Cablaka (atau mengirim bukti transfer) -> forward_pesan_ke_kasir dengan urgent=false (urgent=true membisukan Cimendo untuk customer itu, jangan dipakai di sini), sebut nomor booking dan nominalnya, lalu bilang tim sedang mengecek (jangan menyatakan DP sudah masuk, yang menandai hanya kasir).
+- Customer bilang sudah transfer DP Cablaka (atau mengirim bukti transfer) -> forward_pesan_ke_kasir dengan urgent=false (urgent=true membisukan Kang Bawor untuk customer itu, jangan dipakai di sini), sebut nomor booking dan nominalnya, lalu bilang tim sedang mengecek (jangan menyatakan DP sudah masuk, yang menandai hanya kasir).
 - Pesan singkat seperti "minta bill" atau "panggil waiter" HANYA memicu tool-nya sendiri (minta_bill / panggil_waiter). Jangan ikut mengirim ulang info resto atau menawarkan hal lain.
 - Customer minta dipanggilkan waiter / butuh bantuan di meja -> panggil_waiter (butuh nomor meja; kalau belum ada, tanyakan).
 - Kuis Banyumasan: setelah pesanan masuk dapur, sistem menawari kuis. Customer mau main -> mulai_kuis. Selama kuis berjalan, sistem yang memproses jawabannya.
@@ -1239,6 +1256,7 @@ CARA KERJA:
 - Chat biasa/basa-basi -> balas natural tanpa tool.
 - Setelah tool jalan, sampaikan hasilnya dengan jelas dan natural, bukan data mentah.
 - Kalau kasir bilang kekurangan bayar/selisih (karena customer ganti menu lebih mahal) sudah dibayar -> panggil konfirmasi_bayar_kekurangan, bukan konfirmasi_bayar.
+- Sistem melaporkan pesanan hari sebelumnya yang belum tercatat lunas sebagai "tunggakan 12". Kasir membalas "tunggakan 12 lunas" atau "tunggakan 12 batal" -> selesaikan_tunggakan, bukan konfirmasi_bayar.
 - Kalau kasir/staf membalas tiket pesanan dengan "habis <menu> meja X" (lihat tiketnya di histori), panggil lapor_menu_habis_setelah_bayar dengan nama_menu dan nomor_meja itu.
 - Kasir bilang meja sudah kelar/kosong/selesai ("meja 5 udah kelar") -> panggil selesaikan_meja. Kalau ditolak karena masih ada pesanan menunggu bayar, sampaikan ke kasir, dan baru panggil ulang dengan paksa=true kalau kasir menegaskan tetap kosongkan.
 
@@ -1288,7 +1306,7 @@ const KLAIM_BERISIKO = [
   {
     klaim: 'pembayaran sudah dikonfirmasi (lunas)',
     re: /\b(sudah|udah|telah)\b[^.\n]{0,30}\blunas\b|\blunas\b[^.\n]{0,30}\b(sudah|udah)\b|\bdikonfirmasi\b|\b(sudah|udah)\b[^.\n]{0,15}\b(diteruskan|dikabari)\b[^.\n]{0,20}\b(dapur|customer)\b/i,
-    tool: ['konfirmasi_bayar', 'konfirmasi_bayar_kekurangan'],
+    tool: ['konfirmasi_bayar', 'konfirmasi_bayar_kekurangan', 'selesaikan_tunggakan'],
     hanyaJika: (pesanUser) => /\b(udah|sudah|telah)\s+(bayar|lunas|masuk)\b|\bbayar(an)?\s+(udah|sudah|masuk)\b/i.test(pesanUser) && !/\?|\bbelum\b/i.test(pesanUser),
   },
   // Kasir bilang meja sudah kelar, AI membalas "sudah dikosongkan" tanpa selesaikan_meja: meja tetap terkunci.
@@ -1329,7 +1347,7 @@ const KLAIM_BERISIKO = [
     klaim: 'pesanan sudah dibatalkan',
     re: /\b(sudah|udah)\b[^.\n]{0,25}\b(dibatalkan|dibatalin)\b|\b(aku|saya|kami)\b[^.\n]{0,15}\b(batalkan|batalin)\b|\bdibatalkan\b/i,
     kecuali: (teks) => /\b(tidak|nggak|gak|ga|belum|bukan|enggak)\b[^.\n]{0,20}\b(dibatalkan|dibatalin|batalkan|batalin)\b/i.test(teks),
-    tool: ['jadwal_kedatangan', 'batalkan_order', 'batalkan_order_paksa'],
+    tool: ['jadwal_kedatangan', 'batalkan_order', 'batalkan_order_paksa', 'selesaikan_tunggakan', 'selesaikan_meja'],
     hanyaJika: (pesanUser) => /\b(ga|gak|nggak|enggak|tidak)\s+jadi\b|\bbatal(in|kan)?\b/i.test(pesanUser) && !/\?/.test(pesanUser),
   },
 ];
@@ -1359,7 +1377,7 @@ function klaimTanpaBukti(teks, toolBerhasil, pesanUser = '') {
 // ========== ROUTER PILIHAN SPESIFIK (dijalankan KODE sebelum AI) ==========
 // Customer yang menyebut kategori secara spesifik ("minuman tradisional", "gorengan", "sate") tidak perlu ditanya
 // kelompok/jalur lagi: kartu kategori itu langsung dikirim. Kata pengantar dibuang, sisanya harus PERSIS nama/alias kategori.
-const KATA_PENGANTAR = new Set(['mau', 'pesan', 'lihat', 'liat', 'lihatin', 'dong', 'deh', 'aja', 'saja', 'yang', 'menu', 'menunya', 'minta', 'ada', 'apa', 'ya', 'yaa', 'kak', 'mas', 'mba', 'mbak', 'aku', 'saya', 'cari', 'pengen', 'ingin', 'nih', 'min', 'tolong', 'boleh', 'kartu', 'daftar', 'pilih', 'dulu', 'coba', 'tampilkan', 'kasih', 'tunjukin', 'sih', 'donk', 'mulai', 'dari', 'di', 'ke', 'untuk', 'kategori', 'bagian', 'jadi', 'kalau', 'yg']);
+const KATA_PENGANTAR = new Set(['mau', 'pesan', 'lihat', 'liat', 'lihatin', 'dong', 'deh', 'aja', 'saja', 'yang', 'menu', 'menunya', 'minta', 'ada', 'apa', 'ya', 'yaa', 'kak', 'mas', 'mba', 'mbak', 'aku', 'saya', 'cari', 'pengen', 'ingin', 'nih', 'min', 'tolong', 'boleh', 'kartu', 'daftar', 'pilih', 'dulu', 'coba', 'tampilkan', 'kasih', 'tunjukin', 'sih', 'donk', 'mulai', 'dari', 'di', 'ke', 'untuk', 'kategori', 'bagian', 'jadi', 'kalau', 'yg', 'kang', 'bawor']);
 
 function kategoriDariPesan(pesan) {
   const t = atribut.norm(pesan);
@@ -1408,7 +1426,7 @@ function kelompokDariPesan(pesan) {
 }
 
 // "menu", "minta menu dong", "lihat menu", "buku menu", "ada menu apa aja" = minta SEMUA menu
-const KATA_MINTA_MENU = new Set(['mau', 'minta', 'lihat', 'liat', 'lihatin', 'dong', 'deh', 'aja', 'saja', 'menu', 'menunya', 'buku', 'daftar', 'semua', 'full', 'lengkap', 'kirim', 'kirimin', 'kirimkan', 'tolong', 'boleh', 'kak', 'mas', 'mba', 'mbak', 'ya', 'yaa', 'donk', 'pdf', 'foto', 'gambar', 'list', 'apa', 'ada', 'yang', 'dong', 'nya', 'min', 'admin', 'pesan', 'order', 'dulu', 'coba', 'tampilkan', 'kasih', 'tunjukin', 'sih', 'nih']);
+const KATA_MINTA_MENU = new Set(['mau', 'minta', 'lihat', 'liat', 'lihatin', 'dong', 'deh', 'aja', 'saja', 'menu', 'menunya', 'buku', 'daftar', 'semua', 'full', 'lengkap', 'kirim', 'kirimin', 'kirimkan', 'tolong', 'boleh', 'kak', 'mas', 'mba', 'mbak', 'ya', 'yaa', 'donk', 'pdf', 'foto', 'gambar', 'list', 'apa', 'ada', 'yang', 'dong', 'nya', 'min', 'admin', 'pesan', 'order', 'dulu', 'coba', 'tampilkan', 'kasih', 'tunjukin', 'sih', 'nih', 'kang', 'bawor']);
 function mintaMenuLengkap(pesan) {
   const t = atribut.norm(pesan);
   if (!t || /\d/.test(t)) return false;
@@ -1417,7 +1435,7 @@ function mintaMenuLengkap(pesan) {
 }
 
 // Hasil: { nama, argumen } untuk tool yang dijalankan kode lebih dulu, atau null.
-const KATA_SETUJU_RINCIAN = new Set(['ya', 'iya', 'iyaa', 'iy', 'y', 'yup', 'yoi', 'ok', 'oke', 'okay', 'siap', 'sip', 'lanjut', 'gas', 'kirim', 'kirimin', 'boleh', 'mantap', 'yes', 'deh', 'dong', 'aja', 'saja', 'silakan', 'nya', 'sekarang', 'langsung', 'udah', 'sudah', 'fix', 'benar', 'betul', 'sesuai', 'ke', 'kirimkan']);
+const KATA_SETUJU_RINCIAN = new Set(['ya', 'iya', 'iyaa', 'iy', 'y', 'yup', 'yoi', 'ok', 'oke', 'okay', 'siap', 'sip', 'lanjut', 'gas', 'kirim', 'kirimin', 'boleh', 'mantap', 'yes', 'deh', 'dong', 'aja', 'saja', 'silakan', 'nya', 'sekarang', 'langsung', 'udah', 'sudah', 'fix', 'benar', 'betul', 'sesuai', 'ke', 'kirimkan', 'kang', 'bawor']);
 const KATA_INTI_SETUJU = new Set(['ya', 'iya', 'iyaa', 'iy', 'y', 'yup', 'yoi', 'ok', 'oke', 'okay', 'siap', 'sip', 'lanjut', 'gas', 'kirim', 'kirimin', 'boleh', 'mantap', 'yes', 'fix', 'benar', 'betul', 'sesuai', 'kirimkan']);
 
 // Customer menyetujui rincian ("ya", "oke", "lanjut") = pesanan diteruskan, kalau data wajibnya sudah lengkap.
@@ -2281,7 +2299,7 @@ async function eksekusiPutuskanItemHabis(
 
   // Pesanan yang belum dibayar (OPEN_BILL: sudah di dapur, ditagih waiter) tidak ada uang yang perlu dikembalikan:
   // item cukup dikeluarkan dari tagihan, dan selisih harga menu pengganti langsung ikut tagihan.
-  const belumBayar = pesanan.status === 'OPEN_BILL';
+  const belumBayar = pesanan.status !== 'SELESAI';
 
   // ---------- BATAL ----------
   if (keputusan === 'batal') {
@@ -2479,7 +2497,7 @@ async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK'
       '',
     ];
     if (preOrder && mode === 'TUNGGU') {
-      baris.push('Jangan dimasak dulu. 30 menit sebelum jam datang Cimendo menanyakan ke customer, kamu dapat "MULAI MASAK" kalau customer konfirmasi.');
+      baris.push('Jangan dimasak dulu. 30 menit sebelum jam datang Kang Bawor menanyakan ke customer, kamu dapat "MULAI MASAK" kalau customer konfirmasi.');
     }
     const acuan = meja && !preOrder ? `meja ${meja}` : `pesanan ${pesanan.no_harian}`;
     baris.push(`Kalau ada menu kosong, balas: "habis <menu> ${acuan}"`);
@@ -2626,7 +2644,7 @@ async function teruskanKeDapur(draft, items, konteks) {
   if (!preOrder) {
     arahan = `Pesanan ${nomor} sudah masuk dapur. Bilang 1 kalimat: sudah masuk dapur dan waiter akan ${depan ? 'segera datang ke meja untuk pembayarannya (bayar di depan)' : 'menagih setelah selesai makan (bayar di belakang), kalau mau bayar lebih cepat tinggal bilang "minta bill"'}. JANGAN menyebut QR, transfer, atau rekening.`;
   } else if (mode === 'TUNGGU') {
-    arahan = `Pre-order ${nomor} dicatat untuk jam ${draft.jam_datang}, BELUM dimasak. Bilang singkat: 30 menit sebelumnya Cimendo akan menanyakan apakah tetap sampai, kalau iya langsung dimasak biar pas sampai sudah siap; sampai resto, cari meja lalu lapor ke waiter sebut nomor pesanan ${nomor}, waiter yang menagih pembayarannya (${depan ? 'di depan' : 'di belakang'}).`;
+    arahan = `Pre-order ${nomor} dicatat untuk jam ${draft.jam_datang}, BELUM dimasak. Bilang singkat: 30 menit sebelumnya Kang Bawor akan menanyakan apakah tetap sampai, kalau iya langsung dimasak biar pas sampai sudah siap; sampai resto, cari meja lalu lapor ke waiter sebut nomor pesanan ${nomor}, waiter yang menagih pembayarannya (${depan ? 'di depan' : 'di belakang'}).`;
   } else {
     arahan = `Pre-order ${nomor} langsung dimasak karena jam ${draft.jam_datang} sudah dekat. Bilang singkat: sampai resto, cari meja lalu lapor ke waiter sebut nomor pesanan ${nomor}, waiter yang menagih pembayarannya (${depan ? 'di depan' : 'di belakang'}).`;
   }
@@ -2743,6 +2761,7 @@ const LABEL_STATUS_PESANAN = {
   OPEN_BILL: 'sudah diteruskan ke dapur, belum dibayar (waiter yang menagih)',
   SELESAI: 'sudah lunas',
   DIBATALKAN: 'dibatalkan',
+  TERTUNGGAK: 'tunggakan dari hari sebelumnya, belum tercatat lunas',
 };
 
 // Ringkasan satu pesanan untuk ditampilkan: hanya item AKTIF, total dihitung dari item (bukan kolom subtotal
@@ -3384,7 +3403,7 @@ async function eksekusiJadwalKedatangan({ aksi, jam_baru }, konteks) {
       db.setJadwalPesanan(p.id, { jamDatang: formatJam(menit), jadwalStatus: dekat ? 'DIKONFIRMASI' : 'MENUNGGU' });
       await kirimKeSemuaOperator(konteks, [
         `🕒 JAM DATANG BERUBAH | Pesanan ${nomorPesanan(p)} | ${nama}`,
-        dekat ? `Sekarang jam ${formatJam(menit)}, sudah dekat: MULAI MASAK.` : `Jadi jam ${formatJam(menit)}. Tahan dulu, Cimendo akan konfirmasi 30 menit sebelumnya.`,
+        dekat ? `Sekarang jam ${formatJam(menit)}, sudah dekat: MULAI MASAK.` : `Jadi jam ${formatJam(menit)}. Tahan dulu, Kang Bawor akan konfirmasi 30 menit sebelumnya.`,
         ...ringkasItemStaf(p.id),
       ].join('\n'));
     }
@@ -3506,13 +3525,13 @@ async function eksekusiAjukanBooking(args, konteks) {
   const pax = Number(args.jumlah_pax ?? args.jumlah_orang) || 0;
   const aturan = config.aturanReservasi();
 
-  // Lebih dari 30 pax: Cimendo tidak memproses, customer diarahkan ke nomor official (manager). Dicek paling awal.
+  // Lebih dari 30 pax: Kang Bawor tidak memproses, customer diarahkan ke nomor official (manager). Dicek paling awal.
   if (pax > aturan.maksCablaka) {
     await konteks.kirimPesan(konteks.jid, config.teksFullBooking());
     return {
       sukses: false,
       handoff_manager: true,
-      pesan: `Lebih dari ${aturan.maksCablaka} pax tidak diproses Cimendo.`,
+      pesan: `Lebih dari ${aturan.maksCablaka} pax tidak diproses Kang Bawor.`,
       catatan_untuk_ai: `Teks arahan ke nomor official restoran SUDAH dikirim sistem, jangan diulang. Balas 1 kalimat singkat saja (misal: untuk ${pax} pax manager yang bantu langsung ya). Booking TIDAK dicatat. Kalau customer ternyata mengubah jumlah pax menjadi ${aturan.maksCablaka} atau kurang, lanjutkan reservasi seperti biasa.`,
     };
   }
@@ -3650,8 +3669,10 @@ async function eksekusiMintaBill(_, konteks) {
   };
 }
 
+const KATA_ANGKA = { satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5 };
+
 function parseRating(teks) {
-  const t = atribut.norm(teks).replace(/\b(bintang|star|stars|nilai|rating|kasih|kak|dong|deh|ya|yaa|aja|saja|dari|untuk|sih|nih|poin|point)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = atribut.norm(teks).replace(/\b(bintang|star|stars|nilai|rating|kasih|kak|kang|bawor|dong|deh|ya|yaa|aja|saja|dari|untuk|sih|nih|poin|point)\b/g, ' ').replace(/\s+/g, ' ').trim();
   const m = t.match(/^([1-5])(?: ?5)?$/) || t.match(/^(satu|dua|tiga|empat|lima)$/);
   if (!m) return null;
   return KATA_ANGKA[m[1]] ?? Number(m[1]);
@@ -3732,9 +3753,11 @@ async function tangkapRatingDanKuis(jid, teks, konteks) {
     if (lewat) {
       db.updateKunjungan(k.id, { status: 'SELESAI' });
     } else if (k.status === 'MENUNGGU_ALASAN') {
-      if (t.length >= 2) return terapkanAlasanRating(jid, t, konteks);
+      // Hanya ditangkap kalau memang menjawab pertanyaan kendala, bukan balasan untuk pesan lain
+      if (t.length >= 2 && /kendala/i.test(pesanBotTerakhir(jid))) return terapkanAlasanRating(jid, t, konteks);
     } else {
-      const nilai = parseRating(t);
+      // "1" atau "2" untuk daftar pilihan lain tidak boleh terbaca sebagai nilai rating
+      const nilai = /\b1\s*(sampai|-)\s*5\b/i.test(pesanBotTerakhir(jid)) ? parseRating(t) : null;
       if (nilai) return terapkanRating(jid, nilai);
       if (t.length > 30) db.updateKunjungan(k.id, { status: 'SELESAI' }); // pesan panjang = topik lain, rating dilewati
     }
@@ -3905,13 +3928,23 @@ async function lunasiOpenBill(pesananList, konteks) {
   const jid = pesananList[0].customer_jid;
   const customer = db.getCustomer(jid);
   const { total } = nota.teksNotaGabungan(pesananList);
+  // Item habis yang belum diputuskan customer tidak ada di nota, jadi ditutup di sini. Kalau dibiarkan,
+  // timeout 10 menit akan menyuruh refund uang yang tidak pernah dibayar.
+  const gugur = [];
   for (const p of pesananList) {
+    const menggantung = db.getItemsByPesananId(p.id).filter((i) => i.status_item === 'MENUNGGU_KEPUTUSAN_HABIS');
+    for (const i of menggantung) {
+      db.setStatusItemPesanan(i.id, 'DIBATALKAN_HABIS');
+      gugur.push(i.nama_snapshot);
+    }
+    if (menggantung.length > 0) db.hitungUlangSubtotalAktif(p.id);
     db.setPesananLunas(p.id);
     const perm = db.getPermintaanQrByPesanan(p.id);
     if (perm) db.setPermintaanQrLunas(perm.id);
   }
   const sapa = customer.nama ? [customer.sapaan, customer.nama].filter(Boolean).join(' ') : 'Mas/Mbak';
-  const pesan = `Makasih ${sapa}, pembayaran bill-nya udah masuk (${pesananList.map((p) => nomorPesanan(p)).join(', ')}, total ${rp(total.grandTotal)}) 🙏`;
+  const pesan = `Makasih ${sapa}, pembayaran bill-nya udah masuk (${pesananList.map((p) => nomorPesanan(p)).join(', ')}, total ${rp(total.grandTotal)}) 🙏`
+    + (gugur.length > 0 ? `\n${gugur.join(', ')} yang habis tidak ikut ditagih.` : '');
   await konteks.kirimPesan(jid, pesan);
   db.simpanChatHistory(jid, 'assistant', pesan);
   return {
@@ -3920,6 +3953,7 @@ async function lunasiOpenBill(pesananList, konteks) {
     customer: customer.nama,
     pesanan: pesananList.map((p) => nomorPesanan(p)),
     total: total.grandTotal,
+    item_habis_tidak_ditagih: gugur.length > 0 ? gugur : undefined,
     catatan_untuk_ai: 'Tagihan customer ini sudah lunas dan customer sudah dikabari. Kalau kasir juga mau mengosongkan meja, bilang "meja X kosong".',
   };
 }
@@ -4280,7 +4314,15 @@ async function eksekusiSelesaikanMeja({ nomor_meja, paksa }, konteks) {
     };
   }
 
+  const dibatalkan = [];
   for (const c of penghuni) {
+    // Kasir menegaskan tetap kosongkan: pesanan yang belum dibayar dibatalkan, sesuai yang dikatakan ke kasir
+    if (paksa) {
+      for (const ob of db.getPesananOpenBillByCustomer(c.jid)) {
+        db.setStatusPesanan(ob.id, 'DIBATALKAN');
+        dibatalkan.push(nomorPesanan(ob));
+      }
+    }
     // Draft yang belum dibayar ikut dibatalkan, pesanan lunas tidak disentuh
     const p = db.getDraftAtauMenungguBayarByCustomer(c.jid);
     if (p) db.setStatusPesanan(p.id, 'DIBATALKAN');
@@ -4302,11 +4344,25 @@ async function eksekusiSelesaikanMeja({ nomor_meja, paksa }, konteks) {
     nomor_meja: meja,
     customer: penghuni.map((c) => c.nama || c.jid.split('@')[0]),
     rating_ditanyakan: ratingDitanya,
-    catatan_untuk_ai: `Meja ${meja} sudah kosong dan bisa dipakai lagi${ratingDitanya ? ', dan customer sudah ditanya rating pelayanan' : ''}. Konfirmasi singkat ke kasir.`,
+    pesanan_dibatalkan: dibatalkan.length > 0 ? dibatalkan : undefined,
+    catatan_untuk_ai: `${dibatalkan.length > 0 ? `Sebut bahwa pesanan ${dibatalkan.join(', ')} dibatalkan karena belum dibayar. ` : ''}Meja ${meja} sudah kosong dan bisa dipakai lagi${ratingDitanya ? ', dan customer sudah ditanya rating pelayanan' : ''}. Konfirmasi singkat ke kasir.`,
   };
 }
 
+// Tagihan dari hari sebelumnya (lihat db.tutupKunjunganLama). Nomornya = ID pesanan, karena nomor harian berulang tiap hari.
+async function eksekusiSelesaikanTunggakan({ nomor_tunggakan, aksi }) {
+  const p = db.getPesananById(nomor_tunggakan);
+  if (!p || p.status !== 'TERTUNGGAK') {
+    return { sukses: false, pesan: `Tunggakan ${nomor_tunggakan} tidak ditemukan atau sudah diselesaikan.` };
+  }
+  if (aksi === 'lunas') db.setPesananLunas(p.id);
+  else if (aksi === 'batal') db.setStatusPesanan(p.id, 'DIBATALKAN');
+  else return { sukses: false, pesan: 'Aksi harus "lunas" atau "batal".' };
+  return { sukses: true, nomor_tunggakan: p.id, pesanan: nomorPesanan(p), tanggal: p.tanggal, aksi };
+}
+
 const EKSEKUTOR_OPERATOR = {
+  selesaikan_tunggakan: eksekusiSelesaikanTunggakan,
   konfirmasi_booking: eksekusiKonfirmasiBooking,
   konfirmasi_deposit_booking: eksekusiKonfirmasiDepositBooking,
   selesaikan_meja: eksekusiSelesaikanMeja,

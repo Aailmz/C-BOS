@@ -12,6 +12,16 @@ function tanggalBot(d = new Date()) {
   return d.toLocaleDateString('en-CA', { timeZone: ZONA_BOT });
 }
 
+// Tanggal "hari operasional": berganti jam 05.00 zona bot, bukan tengah malam, supaya tamu Jumat/Sabtu yang masih duduk
+// lewat jam 24.00 tidak dianggap kunjungan baru.
+const hariOperasional = (d = new Date()) => tanggalBot(new Date(d.getTime() - 5 * 3600 * 1000));
+
+// Waktu dari database: ISO, atau CURRENT_TIMESTAMP SQLite ("YYYY-MM-DD HH:MM:SS", UTC)
+function waktuDb(teks) {
+  const t = String(teks);
+  return new Date(t.includes('T') ? t : `${t.replace(' ', 'T')}Z`);
+}
+
 // Menit sejak tengah malam di zona bot
 function menitSekarangBot(d = new Date()) {
   const [h, m] = d
@@ -44,4 +54,4 @@ function nomorPesanan(p) {
   return `#${String(p.no_harian ?? p.id).padStart(3, '0')}`;
 }
 
-module.exports = { rp, ZONA_BOT, tanggalBot, menitSekarangBot, parseJam, formatJam, nomorPesanan };
+module.exports = { rp, ZONA_BOT, tanggalBot, hariOperasional, waktuDb, menitSekarangBot, parseJam, formatJam, nomorPesanan };
