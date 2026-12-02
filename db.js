@@ -265,6 +265,21 @@ db.exec(`
 // [Tunggakan] Pesanan yang sudah di dapur tapi tidak pernah ditandai lunas sampai ganti hari: status 'TERTUNGGAK'
 tambahKolomJikaBelum('pesanan', 'tunggakan_dilaporkan', 'INTEGER DEFAULT 0'); // 1 = sudah dilaporkan ke kasir
 
+tambahKolomJikaBelum('pesanan', 'preorder_dilaporkan', 'INTEGER DEFAULT 0'); // 1 = kasir sudah diberi tahu customer belum jawab
+tambahKolomJikaBelum('customers', 'tolak_promo', 'INTEGER DEFAULT 0');        // 1 = balas "stop promo"
+tambahKolomJikaBelum('booking', 'pengingat_h1', 'INTEGER DEFAULT 0');         // 1 = pengingat H-1 sudah dikirim
+tambahKolomJikaBelum('menu_item', 'diarsipkan', 'INTEGER DEFAULT 0');         // 1 = sudah tidak ada di menu.json
+
+// Pesan ke kasir yang gagal terkirim (WA putus), dikirim ulang oleh timer
+db.exec(`
+  CREATE TABLE IF NOT EXISTS antrean_kasir (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    jid TEXT NOT NULL,
+    pesan TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )
+`);
+
 // Backfill pesanan lama: tanggal (zona bot) dan nomor harian berurutan per tanggal
 {
   const lama = db.prepare('SELECT id, created_at FROM pesanan WHERE tanggal IS NULL ORDER BY id').all();
@@ -547,6 +562,88 @@ function getAllCustomerEskalasi() {
   return db.prepare(`SELECT * FROM customers WHERE status_cs = 'ESKALASI' ORDER BY eskalasi_at ASC`).all();
 }
 
+// Tanpa membuat baris customer baru (beda dengan getStatusCs)
+function sedangEskalasi(jid) {
+  return !!db.prepare("SELECT 1 FROM customers WHERE jid = ? AND status_cs = 'ESKALASI'").get(jid);
+}
+
+// Masih ada percakapan manual: batas waktu eskalasi dihitung ulang dari sekarang
+function sentuhEskalasi(jid) {
+  db.prepare("UPDATE customers SET eskalasi_at = ? WHERE jid = ? AND status_cs = 'ESKALASI'").run(new Date().toISOString(), jid);
+}
+
+function getEskalasiKedaluwarsa(batasMenit) {
+  const batas = Date.now() - batasMenit * 60 * 1000;
+  return getAllCustomerEskalasi().filter((c) => !c.eskalasi_at || waktuDb(c.eskalasi_at).getTime() < batas);
+}
+
+function setTolakPromo(jid, tolak) {
+  getOrCreateCustomer(jid);
+  db.prepare('UPDATE customers SET tolak_promo = ? WHERE jid = ?').run(tolak ? 1 : 0, jid);
+}
+
+// Hanya chat pribadi, tidak menolak promo, dan tidak sedang ditangani kasir
+function getPenerimaBroadcast() {
+  return db.prepare(`
+    SELECT * FROM customers
+    WHERE is_registered = 1 AND COALESCE(tolak_promo, 0) = 0 AND COALESCE(status_cs, 'BOT') != 'ESKALASI'
+      AND (jid LIKE '%@s.whatsapp.net' OR jid LIKE '%@lid')
+  `).all();
+}
+
+// JID pertama dari daftar kandidat yang memang sudah tercatat sebagai customer
+function cariJid(kandidat) {
+  const ambil = db.prepare('SELECT jid FROM customers WHERE jid = ?');
+  for (const jid of kandidat) if (ambil.get(jid)) return jid;
+  return null;
+}
+
+// Pre-order yang sudah ditanya "jadi datang?" tapi belum dijawab, padahal jamnya sudah dekat
+function getPreOrderBelumDijawab(menitSebelum = 10) {
+  const sekarang = menitSekarangBot();
+  return db.prepare(`
+    SELECT p.*, c.nama, c.sapaan FROM pesanan p
+    JOIN customers c ON c.jid = p.customer_jid
+    WHERE p.status IN ('SELESAI', 'OPEN_BILL') AND p.jadwal_status = 'DITANYA' AND p.tanggal = ? AND p.preorder_dilaporkan = 0
+  `).all(tanggalBot()).filter((p) => {
+    const jam = parseJam(p.jam_datang);
+    return jam !== null && jam - sekarang <= menitSebelum;
+  });
+}
+
+function tandaiPreOrderDilaporkan(id) {
+  db.prepare('UPDATE pesanan SET preorder_dilaporkan = 1 WHERE id = ?').run(id);
+}
+
+// Booking aktif dari satu tanggal (atau semua mulai tanggal itu)
+function getBookingAktif(dariTanggal, sampaiTanggal = null) {
+  return db.prepare(`
+    SELECT * FROM booking
+    WHERE status IN ('MENUNGGU_KONFIRMASI', 'MENUNGGU_DEPOSIT', 'DIKONFIRMASI') AND tanggal >= ? AND tanggal <= ?
+    ORDER BY tanggal, jam
+  `).all(dariTanggal, sampaiTanggal ?? '9999-12-31');
+}
+
+function getBookingPerluDiingatkan(tanggal) {
+  return db.prepare("SELECT * FROM booking WHERE status = 'DIKONFIRMASI' AND tanggal = ? AND pengingat_h1 = 0").all(tanggal);
+}
+
+function tandaiBookingDiingatkan(id) {
+  db.prepare('UPDATE booking SET pengingat_h1 = 1 WHERE id = ?').run(id);
+}
+
+function tambahAntreanKasir(jid, pesan) {
+  db.prepare('INSERT INTO antrean_kasir (jid, pesan, created_at) VALUES (?, ?, ?)').run(jid, pesan, new Date().toISOString());
+}
+
+function getAntreanKasir() {
+  return db.prepare('SELECT * FROM antrean_kasir ORDER BY id').all();
+}
+
+function hapusAntreanKasir(id) {
+  db.prepare('DELETE FROM antrean_kasir WHERE id = ?').run(id);
+}
+
 // ========== MENU ==========
 
 // ---------- helper: parse field JSON dari kolom menu_item/menu_pilihan ----------
@@ -559,7 +656,7 @@ function parseMenuRow(row) {
     suhu: row.suhu ? JSON.parse(row.suhu) : null,
     isi: row.isi ? JSON.parse(row.isi) : null,
     andalan: !!row.andalan,
-    tersedia: !!row.tersedia,
+    tersedia: !!row.tersedia && !row.diarsipkan,
     foto_perlu_cek: !!row.foto_perlu_cek,
   };
 }
@@ -630,7 +727,7 @@ function upsertMenu({
         nama=@nama, jenis=@jenis, kategori_id=@kategori_id, deskripsi=@deskripsi,
         deskripsi_sumber=@deskripsi_sumber, alias=@alias, alergen=@alergen, suhu=@suhu, isi=@isi,
         andalan=@andalan, tersedia=@tersedia, foto_path=@foto_path, foto_perlu_cek=@foto_perlu_cek,
-        kartu_path=@kartu_path, catatan=@catatan, updated_at=@updated_at
+        kartu_path=@kartu_path, catatan=@catatan, updated_at=@updated_at, diarsipkan=0
       WHERE id=@id
     `).run(params);
   } else {
@@ -670,6 +767,7 @@ function getAllMenu() {
   const rows = db.prepare(`
     SELECT m.*, k.nama as kategori_nama FROM menu_item m
     LEFT JOIN kategori k ON k.id = m.kategori_id
+    WHERE m.diarsipkan = 0
     ORDER BY k.urutan, m.nama
   `).all();
   return rows.map((r) => lampirkanVarianDanPilihan(parseMenuRow(r)));
@@ -679,7 +777,7 @@ function getMenuTersedia() {
   const rows = db.prepare(`
     SELECT m.*, k.nama as kategori_nama FROM menu_item m
     LEFT JOIN kategori k ON k.id = m.kategori_id
-    WHERE m.tersedia = 1
+    WHERE m.tersedia = 1 AND m.diarsipkan = 0
     ORDER BY k.urutan, m.nama
   `).all();
   return rows.map((r) => lampirkanVarianDanPilihan(parseMenuRow(r)));
@@ -692,6 +790,26 @@ function getMenuById(id) {
     WHERE m.id = ?
   `).get(id);
   return row ? lampirkanVarianDanPilihan(parseMenuRow(row)) : null;
+}
+
+// Status stok yang tersimpan (null kalau menu belum ada), tanpa memperhitungkan arsip
+function getStokTersimpan(id) {
+  const row = db.prepare('SELECT tersedia FROM menu_item WHERE id = ?').get(id);
+  return row ? !!row.tersedia : null;
+}
+
+// Menu yang dihapus dari menu.json tidak dihapus dari DB (pesanan lama merujuknya), hanya disembunyikan
+function arsipkanMenu(id) {
+  db.prepare('UPDATE menu_item SET diarsipkan = 1 WHERE id = ?').run(id);
+}
+
+// Buang porsi dan pilihan yang sudah tidak ada di menu.json
+function pangkasVarianPilihan(menuId, daftarSku, daftarNamaPilihan) {
+  if (daftarSku.length > 0) {
+    db.prepare(`DELETE FROM menu_varian WHERE menu_id = ? AND sku NOT IN (${daftarSku.map(() => '?').join(',')})`).run(menuId, ...daftarSku);
+  }
+  const saring = daftarNamaPilihan.length > 0 ? `AND nama NOT IN (${daftarNamaPilihan.map(() => '?').join(',')})` : '';
+  db.prepare(`DELETE FROM menu_pilihan WHERE menu_id = ? ${saring}`).run(menuId, ...daftarNamaPilihan);
 }
 
 function getVarianBySku(sku) {
@@ -1337,6 +1455,9 @@ module.exports = {
   pilihanTampil, setTipeItemPesanan, setTipeSemuaItemAktif, getPesananLunasHariIni, setNomorMejaPesanan, tambahCatatanPesanan,
   setSapaan, setLayanan, getPesananByNomorHarian, setJadwalPesanan, getPreOrderAktifByCustomer, getPreOrderPerluDitanya,
   setStatusCs, getStatusCs, getAllCustomerEskalasi,
+  sedangEskalasi, sentuhEskalasi, getEskalasiKedaluwarsa, setTolakPromo, getPenerimaBroadcast, cariJid,
+  getPreOrderBelumDijawab, tandaiPreOrderDilaporkan, getBookingAktif, getBookingPerluDiingatkan, tandaiBookingDiingatkan,
+  tambahAntreanKasir, getAntreanKasir, hapusAntreanKasir, getStokTersimpan, arsipkanMenu, pangkasVarianPilihan,
   upsertKategori, getAllKategori, getKategoriById,
   upsertMenu, upsertVarian, upsertPilihan,
   getAllMenu, getMenuTersedia, getMenuById, getVarianBySku, setMenuTersedia,

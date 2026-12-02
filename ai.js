@@ -165,7 +165,7 @@ async function cocokkanJawabanKlarifikasiMenu(jawabanCustomer, daftarPending) {
   if (daftarPending.length === 1) {
     const p = daftarPending[0];
     const i = pilihOpsiTanpaAi(jawabanCustomer, p.kandidatList.map((m) => m.nama));
-    if (i >= 0) return [{ menu: p.kandidatList[i], qty: p.qty, tipe: p.tipe || null }];
+    if (i >= 0) return [{ menu: p.kandidatList[i], qty: p.qty, tipe: p.tipe || null, pending: p }];
   }
 
   const konteksPending = daftarPending.map((p, idx) =>
@@ -193,7 +193,7 @@ Balas JSON array, tiap elemen: {"namaInputAsli": "...", "namaMenuTerpilih": "...
       || daftarPending.find((p) => normTeks(p.namaInput) === normTeks(h.namaInputAsli))
       || (daftarPending.length === 1 ? daftarPending[0] : null);
     const menu = pending?.kandidatList.find((m) => normTeks(m.nama) === normTeks(h.namaMenuTerpilih));
-    return menu ? { menu, qty: h.qty || pending.qty, tipe: pending.tipe || null } : null;
+    return menu ? { menu, qty: h.qty || pending.qty, tipe: pending.tipe || null, pending } : null;
   }).filter(Boolean);
 }
 
@@ -316,7 +316,7 @@ Balas JSON array, format tiap elemen:
  * Return: { items: [...], tidakDikenali: [...], perluKlarifikasi: [...] }
  */
 function normalisasiTipe(t) {
-  const x = String(t || '').toLowerCase().replace(/[s-]/g, '_');
+  const x = String(t || '').toLowerCase().replace(/[\s-]/g, '_');
   if (x === 'take_away' || x === 'takeaway') return 'TAKE_AWAY';
   if (x === 'dine_in' || x === 'dinein') return 'DINE_IN';
   return null; // tidak disebut -> pakai default customer
@@ -338,6 +338,7 @@ async function prosesOrderCustomer(pesanCustomer) {
         qty: item.qty || 1,
         tipe: normalisasiTipe(item.tipe),
         catatan: item.catatan || null,
+        parsial: { porsi: item.porsi, suhu: item.suhu, sambal: item.sambal },
         kandidatList: matchResult.kandidatList,
       });
       continue;
@@ -351,6 +352,7 @@ async function prosesOrderCustomer(pesanCustomer) {
         qty: item.qty || 1,
         tipe: normalisasiTipe(item.tipe),
         catatan: item.catatan || null,
+        parsial: { porsi: item.porsi, suhu: item.suhu, sambal: item.sambal },
         kandidatList: [matchResult.kandidatTerbaik, matchResult.kandidatKedua],
       });
       continue;
@@ -362,10 +364,9 @@ async function prosesOrderCustomer(pesanCustomer) {
       menuFinal = matchResult.kandidatTerbaik;
     } else if (matchResult.statusMatch === 'AMBIGU') {
       const keputusan = await putuskanMenuAmbigu(item.nama, matchResult.kandidatTerbaik, matchResult.kandidatKedua);
-      if (keputusan !== 'BARU') {
-        menuFinal = [matchResult.kandidatTerbaik, matchResult.kandidatKedua]
-          .find((m) => m && m.nama === keputusan) || matchResult.kandidatTerbaik;
-      }
+      // Jawaban lain ("Baru.", penjelasan panjang) dianggap tidak dikenali, bukan diam-diam memilih kandidat teratas
+      menuFinal = [matchResult.kandidatTerbaik, matchResult.kandidatKedua]
+        .find((m) => m && normTeks(m.nama) === normTeks(keputusan)) || null;
     }
 
     if (!menuFinal) {

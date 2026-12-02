@@ -84,6 +84,16 @@ function main() {
 
   console.log(`📦 Memuat menu.json versi: ${data.versi || '(tidak diketahui)'}`);
 
+  // ---------- MENU YANG DIHAPUS ----------
+  const idBaru = new Set(data.item.map((i) => i.id));
+  const menuLama = db.getAllMenu();
+  const dihapus = menuLama.filter((m) => !idBaru.has(m.id));
+  // Pengaman kalau menu.json yang terkirim ternyata tidak lengkap
+  if (dihapus.length > menuLama.length * 0.3 && !process.argv.includes('--paksa')) {
+    console.error(`❌ ${dihapus.length} dari ${menuLama.length} menu tidak ada di menu.json. Cek filenya. Kalau memang benar, jalankan: node seed.js --paksa`);
+    process.exit(1);
+  }
+
   // ---------- KATEGORI ----------
   let jumlahKategori = 0;
   for (const kat of data.kategori) {
@@ -137,7 +147,7 @@ function main() {
       suhu: item.suhu || null,
       isi: item.isi || null,
       andalan: !!item.andalan,
-      tersedia: db.getMenuById(item.id) ? db.getMenuById(item.id).tersedia : item.tersedia !== false,
+      tersedia: db.getStokTersimpan(item.id) ?? item.tersedia !== false,
       foto_path: item.foto || null,
       foto_perlu_cek: !!item.foto_perlu_cek,
       kartu_path: `kartu/${item.id}.jpg`,
@@ -170,6 +180,12 @@ function main() {
   }
 
   console.log(`✅ ${jumlahMenu} menu dimasukkan (${jumlahVarian} varian, ${jumlahPilihan} baris pilihan).`);
+
+  for (const item of data.item) {
+    db.pangkasVarianPilihan(item.id, (item.varian || []).map((v) => v.sku), (item.pilihan || []).map((p) => p.nama));
+  }
+  for (const m of dihapus) db.arsipkanMenu(m.id);
+  if (dihapus.length > 0) console.log(`🗄️  ${dihapus.length} menu diarsipkan (tidak bisa dipesan lagi): ${dihapus.map((m) => m.nama).join(', ')}`);
   
   // ---------- INFO RESTO (top-level menu.json) ----------
   for (const kunci of ['restoran', 'aturan_layanan', 'catatan_alergen']) {

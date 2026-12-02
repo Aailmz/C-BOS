@@ -17,6 +17,10 @@ const FILE_KUIS = () => jalurData('kuis.json');
 
 const cache = new Map(); // path -> { mtime, data }
 
+const rusak = new Map(); // path -> { pesan, dilaporkan }
+
+// File yang rusak (salah ketik saat diedit) tidak boleh membuat info hilang: pakai isi terakhir yang benar,
+// kalau belum pernah terbaca pakai salinan bawaan di data_default/.
 function bacaJson(file, cadangan) {
   try {
     const mtime = fs.statSync(file).mtimeMs;
@@ -24,11 +28,31 @@ function bacaJson(file, cadangan) {
     if (lama && lama.mtime === mtime) return lama.data;
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     cache.set(file, { mtime, data });
+    rusak.delete(file);
     return data;
   } catch (err) {
-    console.error(`⚠️  ${path.basename(file)} tidak terbaca: ${err.message}`);
-    return cadangan;
+    if (rusak.get(file)?.pesan !== err.message) {
+      console.error(`⚠️  ${path.basename(file)} tidak terbaca: ${err.message}`);
+      rusak.set(file, { pesan: err.message, dilaporkan: false });
+    }
+    if (cache.has(file)) return cache.get(file).data;
+    try {
+      return JSON.parse(fs.readFileSync(path.join(__dirname, 'data_default', path.basename(file)), 'utf8'));
+    } catch {
+      return cadangan;
+    }
   }
+}
+
+// File data yang rusak dan belum diberitahukan ke kasir (sekali per kesalahan)
+function masalahDataBaru() {
+  const daftar = [];
+  for (const [file, m] of rusak) {
+    if (m.dilaporkan) continue;
+    m.dilaporkan = true;
+    daftar.push(`${path.basename(file)}: ${m.pesan}`);
+  }
+  return daftar;
 }
 
 const INFO_CADANGAN = {
@@ -46,6 +70,23 @@ const INFO_CADANGAN = {
 
 function info() { return bacaJson(FILE_INFO(), INFO_CADANGAN); }
 function kuis() { return bacaJson(FILE_KUIS(), { soal: [], soal_per_ronde: 5 }); }
+
+// ---------- PENGATURAN PERILAKU ----------
+// Semua opsional di info_resto.json; env dipakai untuk uji coba.
+function angkaPengaturan(env, kunci, bawaan) {
+  const v = Number(process.env[env] ?? info()[kunci] ?? bawaan);
+  return Number.isFinite(v) && v >= 0 ? v : bawaan;
+}
+
+function pengaturan() {
+  return {
+    mejaBersama: info().meja_bersama !== false,          // beberapa nomor WA boleh memakai meja yang sama
+    tandaiDibaca: info().tandai_dibaca !== false,        // centang biru untuk chat yang diproses bot
+    eskalasiBatasMenit: angkaPengaturan('ESKALASI_BATAS_MENIT', 'eskalasi_batas_menit', 120), // 0 = tidak pernah aktif sendiri
+    jedaGabungMs: angkaPengaturan('JEDA_GABUNG_MS', 'jeda_gabung_ms', 2500),                  // 0 = tiap chat langsung diproses
+    broadcastJedaMs: angkaPengaturan('BROADCAST_JEDA_MS', 'broadcast_jeda_ms', 3000),
+  };
+}
 
 // ---------- PAJAK ----------
 function ppnPersen() { return Number(info().pajak?.ppn_persen ?? 10); }
@@ -106,6 +147,18 @@ function statusBuka(d = new Date()) {
     return { buka: true, bisaPesan: false, alasan: 'LEWAT_LO', jadwal: j, hari, pesan: `Last order hari ini jam ${fmtJam(j.last_order)}, jadi pesanan baru sudah tidak bisa diterima. Resto tutup jam ${fmtJam(j.tutup)}.` };
   }
   return { buka: true, bisaPesan: true, alasan: null, jadwal: j, hari, pesan: '' };
+}
+
+// Jam kedatangan pre-order (menit sejak tengah malam) harus di antara jam buka dan last order hari ini.
+// Return: teks alasan penolakan, atau null kalau boleh.
+function alasanJamDitolak(menit) {
+  if (process.env.BOT_PAKSA_BUKA === '1') return null;
+  const j = jadwalHari(hariDanMenit().hari);
+  if (!j) return 'Hari ini resto tidak beroperasi.';
+  if (menit < menitDariJam(j.buka) || menit > menitDariJam(j.last_order)) {
+    return `Jam itu di luar jam pesan hari ini (${fmtJam(j.buka)} sampai last order ${fmtJam(j.last_order)}).`;
+  }
+  return null;
 }
 
 function teksJamOperasional() {
@@ -246,4 +299,5 @@ module.exports = {
   statusBuka, teksJamOperasional, teksLiveMusic, teksRuangVip, teksFullBooking, teksInfoLengkap, teksReservasi,
   aturanReservasi, jenisReservasi, estimasiMeja, nomorOfficial, rekeningDp, teksRekeningDp, cekEnvReservasi,
   namaAi, menuMargin, NAMA_HARI, fmtJam, menitDariJam, formatJam,
+  pengaturan, alasanJamDitolak, masalahDataBaru,
 };

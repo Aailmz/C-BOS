@@ -14,10 +14,11 @@ const path = require('path');
 const fs = require('fs');
 
 const db = require('./db');
-const { rp, nomorPesanan } = require('./format');
+const { rp, nomorPesanan, tanggalBot, hariOperasional } = require('./format');
 const config = require('./config');
 const nota = require('./nota');
 const agent = require('./agent');
+const perintah = require('./perintah_kasir');
 
 let sock;
 
@@ -88,8 +89,87 @@ async function cekKunjunganLama() {
     ...baris,
     '',
     `Balas "tunggakan ${daftar[0].id} lunas" kalau sudah dibayar, atau "tunggakan ${daftar[0].id} batal" kalau tidak ditagih.`,
-  ].join('\n'));
+  ].join('\n'), { antreUlang: false });
   if (terkirim.length > 0) db.tandaiTunggakanDilaporkan(daftar.map((p) => p.id));
+}
+
+// Pesan ke kasir yang gagal terkirim dicoba lagi. Yang sudah lebih dari 6 jam dibuang (sudah basi).
+let sedangKirimAntrean = false;
+async function cekAntreanKasir() {
+  if (!sock?.user || sedangKirimAntrean) return;
+  sedangKirimAntrean = true;
+  try {
+    for (const a of db.getAntreanKasir()) {
+      if (Date.now() - new Date(a.created_at).getTime() > 6 * 3600 * 1000) {
+        db.hapusAntreanKasir(a.id);
+        console.error(`⚠️  Pesan ke kasir ${a.jid} dibuang (lebih dari 6 jam gagal): ${a.pesan.split('\n')[0]}`);
+        continue;
+      }
+      try {
+        await kirimPesan(a.jid, a.pesan);
+      } catch (err) {
+        console.error(`❌ Kirim ulang ke kasir ${a.jid} gagal:`, err.message);
+        continue;
+      }
+      db.hapusAntreanKasir(a.id);
+      db.simpanChatHistory(a.jid, 'assistant', a.pesan);
+    }
+  } finally {
+    sedangKirimAntrean = false;
+  }
+}
+
+// Percakapan manual yang sudah lama sepi: bot aktif lagi, supaya customer tidak terbisukan selamanya
+async function cekEskalasiKedaluwarsa() {
+  const menit = config.pengaturan().eskalasiBatasMenit;
+  if (!sock?.user || menit === 0) return;
+  for (const c of db.getEskalasiKedaluwarsa(menit)) {
+    db.setStatusCs(c.jid, 'BOT');
+    await agent.kirimKeSemuaKasir({ kirimPesan }, `🔁 Bot aktif lagi untuk ${agent.sebutCustomer(c, c.jid)} (WA ${c.jid.split('@')[0]}), sudah ${menit} menit tidak ada percakapan.`);
+  }
+}
+
+// Customer pre-order tidak menjawab "jadi datang?" padahal jamnya sudah dekat: kasir yang memutuskan
+async function cekPreOrderBelumDijawab() {
+  if (!sock?.user) return;
+  for (const p of db.getPreOrderBelumDijawab(10)) {
+    db.tandaiPreOrderDilaporkan(p.id);
+    const nama = [p.sapaan, p.nama].filter(Boolean).join(' ') || p.customer_jid.split('@')[0];
+    await agent.kirimKeSemuaKasir({ kirimPesan }, `⚠️ PRE-ORDER BELUM DIKONFIRMASI | Pesanan ${nomorPesanan(p)} | ${nama} | jam ${p.jam_datang} | WA ${p.customer_jid.split('@')[0]}\nBELUM dimasak. Putuskan mau dimasak sekarang atau ditunggu. Kalau tidak jadi, balas "batalkan pesanan ${p.no_harian}".`);
+  }
+}
+
+// Pengingat H-1 untuk reservasi yang sudah terkonfirmasi (dikirim saat jam buka, bukan tengah malam)
+async function cekPengingatBooking() {
+  if (!sock?.user || !config.statusBuka().buka) return;
+  for (const b of db.getBookingPerluDiingatkan(tanggalBot(new Date(Date.now() + 24 * 3600 * 1000)))) {
+    const sapa = agent.sebutCustomer(db.getCustomer(b.customer_jid), b.customer_jid);
+    const pesan = `Halo ${sapa}, ngingetin aja, besok ada reservasimu: ${agent.ringkasBooking(b)}. Kalau ada perubahan kabari ke sini ya 🙏`;
+    await kirimPesan(b.customer_jid, pesan);
+    db.tandaiBookingDiingatkan(b.id);
+    db.simpanChatHistory(b.customer_jid, 'assistant', pesan);
+  }
+}
+
+// Sekali sehari saat buka: menu yang masih ditandai habis dan reservasi hari ini
+async function cekLaporanPagi() {
+  if (!sock?.user || !config.statusBuka().buka) return;
+  const hari = hariOperasional();
+  if (db.getInfoResto('laporan_pagi') === hari) return;
+  db.setInfoResto('laporan_pagi', hari);
+  const teks = await perintah.teksLaporanPagi();
+  if (teks) await agent.kirimKeSemuaKasir({ kirimPesan }, teks);
+}
+
+// File data yang salah ketik: bot tetap memakai isi lama, tapi kasir/pemilik perlu tahu
+async function cekDataRusak() {
+  if (!sock?.user) return;
+  config.info();
+  config.kuis();
+  const masalah = config.masalahDataBaru();
+  if (masalah.length > 0) {
+    await agent.kirimKeSemuaKasir({ kirimPesan }, `⚠️ File data tidak terbaca, bot masih memakai isi sebelumnya:\n${masalah.join('\n')}`);
+  }
 }
 
 // Pre-order yang jam datangnya tinggal <= 30 menit dan customer belum sampai: tanya apakah tetap datang.
@@ -151,6 +231,7 @@ async function startBot() {
 
   sock.ev.on('messages.upsert', (m) => {
     if (m.type !== 'notify') return undefined; // abaikan sinkronisasi histori
+    for (const msg of m.messages) if (msg?.key?.fromMe) catatBalasanManual(msg);
     // Satu event bisa memuat beberapa pesan: semuanya diproses
     return Promise.all(m.messages.map(terimaPesan));
   });
@@ -181,16 +262,70 @@ function terimaPesan(message) {
   }
 
   const sender = normalizeJid(message);
+  const isi = bukaPembungkus(message);
+  const teksBiasa = (isi.conversation || isi.extendedTextMessage?.text || '').trim();
+  const jeda = config.pengaturan().jedaGabungMs;
+  if (teksBiasa && jeda > 0 && !db.isOperator(sender)) return tampung(sender, message, teksBiasa, jeda);
+
+  lepasTampungan(sender); // foto dll tidak boleh mendahului teks yang masih ditampung
   return antrekan(sender, () => prosesPesan(sender, message));
 }
 
-async function prosesPesan(sender, message) {
-  // Buka pembungkus (mode pesan sementara / view once)
-  const isi = message.message.ephemeralMessage?.message
-    || message.message.viewOnceMessage?.message
-    || message.message;
+// Chat customer yang dikirim beruntun ("mau mendoan 2", "sama es teh") digabung jadi satu sebelum dibalas.
+// Ditunggu sampai jeda tanpa pesan baru, paling lama 3x jeda sejak pesan pertama.
+const tampungan = new Map(); // jid -> { teks, pesan, mulai, timer, janji, selesai }
 
+function tampung(jid, message, teks, jeda) {
+  let t = tampungan.get(jid);
+  if (!t) {
+    t = { teks: [], pesan: [], mulai: Date.now() };
+    t.janji = new Promise((resolve) => { t.selesai = resolve; });
+    tampungan.set(jid, t);
+  }
+  t.teks.push(teks);
+  t.pesan.push(message);
+  clearTimeout(t.timer);
+  t.timer = setTimeout(() => lepasTampungan(jid), Math.max(0, Math.min(jeda, t.mulai + jeda * 3 - Date.now())));
+  return t.janji;
+}
+
+function lepasTampungan(jid) {
+  const t = tampungan.get(jid);
+  if (!t) return;
+  tampungan.delete(jid);
+  clearTimeout(t.timer);
+  const gabungan = { teks: t.teks.join('\n'), kunci: t.pesan.map((p) => p.key) };
+  antrekan(jid, () => prosesPesan(jid, t.pesan[t.pesan.length - 1], gabungan)).then(t.selesai);
+}
+
+// Buka pembungkus (mode pesan sementara, view once, dokumen bercaption)
+function bukaPembungkus(message) {
+  let isi = message.message;
+  for (let i = 0; i < 3; i++) {
+    const dalam = isi.ephemeralMessage?.message || isi.viewOnceMessage?.message
+      || isi.viewOnceMessageV2?.message || isi.documentWithCaptionMessage?.message;
+    if (!dalam) break;
+    isi = dalam;
+  }
+  return isi;
+}
+
+// Centang biru + "sedang mengetik..." selama pesan diproses. Gagal pun tidak mengganggu balasan.
+function tandaiSedangMengetik(jid, kunci) {
+  const coba = (f) => Promise.resolve().then(f).catch(() => {});
+  if (config.pengaturan().tandaiDibaca) coba(() => sock.readMessages(kunci));
+  coba(() => sock.sendPresenceUpdate('composing', jid));
+  const ulang = setInterval(() => coba(() => sock.sendPresenceUpdate('composing', jid)), 8000);
+  return () => {
+    clearInterval(ulang);
+    coba(() => sock.sendPresenceUpdate('paused', jid));
+  };
+}
+
+async function prosesPesan(sender, message, gabungan = {}) {
+  const isi = bukaPembungkus(message);
   const text = (
+    gabungan.teks ||
     isi.conversation ||
     isi.extendedTextMessage?.text ||
     isi.imageMessage?.caption ||
@@ -198,27 +333,84 @@ async function prosesPesan(sender, message) {
     isi.documentMessage?.caption ||
     ''
   ).trim();
+  const media = deteksiJenisMedia(isi);
+  if (!text && !media) return; // reaksi, protokol, dll: diabaikan diam-diam
 
-  // Foto dari kasir SELALU diproses sebagai foto QR, juga kalau ada caption ("pesanan 1 nih qr-nya").
-  // (Sebelumnya foto bercaption dianggap pesan teks biasa, jadi fotonya tidak pernah diteruskan.)
-  if (isi.imageMessage && db.isOperator(sender)) {
-    console.log(`\n📎 foto dari kasir ${sender}${text ? ` (caption: "${text}")` : ''}`);
-    await handleOperatorMedia(sender, message, isi);
-    return;
+  const operator = db.isOperator(sender);
+  if (operator) {
+    // Alur foto QR (dormant, QRIS belum dipakai) hanya berlaku kalau memang ada permintaan QR yang menunggu
+    const alurQr = db.getPermintaanQrMenunggu().length > 0 || !!db.getPendingState(sender, 'qr_foto');
+    if (isi.imageMessage && alurQr) {
+      console.log(`\n📎 foto dari kasir ${sender}${text ? ` (caption: "${text}")` : ''}`);
+      await handleOperatorMedia(sender, message, isi);
+      return;
+    }
+    if (!text) {
+      if (media !== 'stiker') await kirimPesan(sender, `Aku belum bisa baca ${media}, tulis aja perintahnya ya. Balas "bantuan" untuk daftar perintah singkat.`);
+      return;
+    }
   }
 
-  if (!text) {
-    const media = deteksiJenisMedia(isi);
-    if (media) {
+  // Chat yang sedang ditangani kasir dibiarkan belum dibaca
+  const berhenti = operator || db.sedangEskalasi(sender) || media === 'stiker'
+    ? null
+    : tandaiSedangMengetik(message.key.remoteJid, gabungan.kunci || [message.key]);
+  try {
+    if (!operator && (isi.imageMessage || isi.documentMessage)) await teruskanBuktiTransfer(sender, message, isi);
+
+    if (!text) {
       console.log(`\n📎 ${media} masuk dari ${sender}`);
       await handlePesanNonTeks(sender, media);
+      return;
     }
-    // reaksi, protokol, dll: diabaikan diam-diam
-    return;
-  }
 
-  console.log(`\n📩 Pesan masuk dari ${sender}: "${text}"`);
-  await handleIncomingMessage(sender, text);
+    console.log(`\n📩 Pesan masuk dari ${sender}: "${text}"`);
+    await handleIncomingMessage(sender, text);
+  } finally {
+    berhenti?.();
+  }
+}
+
+// Foto/dokumen dari customer yang sedang ditunggu DP-nya diteruskan utuh ke kasir
+async function teruskanBuktiTransfer(jid, message, isi) {
+  const b = db.getBookingAktifByCustomer(jid).find((x) => x.status === 'MENUNGGU_DEPOSIT');
+  if (!b) return;
+  try {
+    const buffer = await downloadMediaMessage(message, 'buffer', {}, { logger: LOGGER_DIAM, reuploadRequest: sock.updateMediaMessage });
+    const caption = `Kemungkinan bukti transfer DP booking #${b.id} dari ${agent.sebutCustomer(db.getCustomer(jid), jid)}. Cek mutasi, kalau masuk balas "deposit booking ${b.id} masuk".`;
+    const kiriman = isi.imageMessage
+      ? { image: buffer, caption }
+      : { document: buffer, mimetype: isi.documentMessage.mimetype || 'application/pdf', fileName: isi.documentMessage.fileName || 'bukti-transfer', caption };
+    for (const op of db.getAllOperators()) {
+      await sock.sendMessage(op.jid, kiriman).catch((err) => console.error(`❌ Gagal teruskan bukti ke ${op.jid}:`, err.message));
+    }
+  } catch (err) {
+    console.error('❌ Gagal meneruskan bukti transfer:', err.message);
+  }
+}
+
+// ---------- PERCAKAPAN MANUAL (customer sedang ditangani kasir) ----------
+const balasanManual = new Map(); // jid -> waktu kasir terakhir membalas dari HP resto
+
+// Pesan yang diketik dari HP resto ke customer yang sedang dieskalasi: batas waktunya dihitung ulang
+function catatBalasanManual(message) {
+  if (!message.message) return;
+  const { remoteJid, remoteJidAlt } = message.key;
+  const jid = remoteJid?.endsWith('@lid') && remoteJidAlt ? remoteJidAlt : remoteJid;
+  if (!jid || !db.sedangEskalasi(jid)) return;
+  db.sentuhEskalasi(jid);
+  balasanManual.set(jid, Date.now());
+}
+
+// Chat customer yang botnya nonaktif diteruskan ke kasir, kecuali kasir sedang membalasnya langsung dari HP resto
+async function teruskanChatEskalasi(jid, isiChat) {
+  db.sentuhEskalasi(jid);
+  if (Date.now() - (balasanManual.get(jid) || 0) < 10 * 60 * 1000) return;
+  const c = db.getCustomer(jid);
+  await agent.kirimKeSemuaKasir(
+    { kirimPesan },
+    `💬 ${agent.sebutCustomer(c, jid)}${c.nomor_meja ? ` (meja ${c.nomor_meja})` : ''}, bot nonaktif:\n"${isiChat}"\nBalas dari HP resto, atau balas "selesai ${jid.split('@')[0]}" kalau sudah beres.`
+  );
 }
 
 function normalizeJid(message) {
@@ -349,6 +541,8 @@ function deteksiJenisMedia(isi) {
   if (isi.videoMessage) return 'video';
   if (isi.documentMessage) return 'dokumen';
   if (isi.stickerMessage) return 'stiker';
+  if (isi.locationMessage || isi.liveLocationMessage) return 'lokasi';
+  if (isi.contactMessage || isi.contactsArrayMessage) return 'kontak';
   return null;
 }
 
@@ -365,6 +559,7 @@ async function handlePesanNonTeks(jid, jenisMedia) {
 
   if (db.getStatusCs(jid) === 'ESKALASI') {
     db.simpanChatHistory(jid, 'user', catatanUser);
+    await teruskanChatEskalasi(jid, catatanUser);
     return;
   }
 
@@ -379,6 +574,8 @@ async function handlePesanNonTeks(jid, jenisMedia) {
       `ℹ️ ${customer.nama || jid.split('@')[0]} (WA ${jid.split('@')[0]}) mengirim ${jenisMedia}, kemungkinan bukti transfer DP booking #${menungguDp.id}. Mohon cek mutasi rekening nggih, kalau sudah masuk balas: "deposit booking ${menungguDp.id} sudah masuk"`
     );
     balasan = 'Makasih, bukti transfernya aku teruskan ke tim buat dicek ya 🙏';
+  } else if (jenisMedia === 'lokasi') {
+    balasan = `Kalau lagi cari jalan ke sini, alamatnya: ${config.info().alamat} 🙏`;
   } else {
     balasan = 'Maaf ya Mas/Mbak, aku baru bisa baca pesan teks. Boleh ditulis aja pesannya?';
   }
@@ -396,7 +593,26 @@ async function handleIncomingMessage(jid, text) {
   }
 }
 
+// "stop promo" / "mau promo" dijawab kode, berlaku juga saat chat sedang ditangani kasir
+async function tangkapPromo(jid, text) {
+  const t = text.trim();
+  const berhenti = /^(stop|berhenti|unsubscribe) (kirim )?promo[.! ]*$/i.test(t);
+  if (!berhenti && !/^(mau|aktifkan|langganan) promo( lagi)?[.! ]*$/i.test(t)) return false;
+  db.setTolakPromo(jid, berhenti);
+  const balasan = berhenti
+    ? 'Oke, info promo tidak akan dikirim lagi. Kalau berubah pikiran, balas "mau promo" ya 🙏'
+    : 'Siap, info promo akan dikirim lagi 😊';
+  await kirimPesan(jid, balasan);
+  db.simpanChatHistory(jid, 'user', text);
+  db.simpanChatHistory(jid, 'assistant', balasan);
+  return true;
+}
+
+// Teks dari QR di meja: "Halo, aku di meja 5"
+const POLA_MEJA = /^(?:(?:halo|hai|hallo|hi)[,!. ]*)?(?:(?:aku|saya|kami)\s+)?(?:(?:lagi\s+)?di\s+)?meja\s*(?:nomor\s*|no\.?\s*)?([a-z]{0,4}\d{1,3}[a-z]?)[.! ]*$/i;
+
 async function handleCustomerMessage(jid, text) {
+  if (await tangkapPromo(jid, text)) return;
   const sudahTerdaftar = db.isCustomerRegistered(jid);
 
   if (!sudahTerdaftar) {
@@ -428,6 +644,7 @@ async function routeCustomerTerdaftar(jid, text) {
   if (db.getStatusCs(jid) === 'ESKALASI') {
     db.simpanChatHistory(jid, 'user', text);
     console.log(`(Customer ${jid} sedang status ESKALASI, bot tidak membalas.)`);
+    await teruskanChatEskalasi(jid, text);
     return;
   }
 
@@ -438,6 +655,10 @@ async function routeCustomerTerdaftar(jid, text) {
   // Kalau dia bilang akan datang jam sekian, AI mengubahnya lewat atur_layanan.
   db.getAlur(jid); // reset state kemarin dulu
   if (!db.getCustomer(jid).rencana_datang) db.setLayanan(jid, { rencana: 'SEKARANG' });
+
+  // Nomor meja yang ditulis polos (dari QR di meja) dicatat kode; balasannya tetap disusun AI
+  const meja = text.split('\n').map((baris) => baris.trim().match(POLA_MEJA)).find(Boolean);
+  if (meja) await agent.EKSEKUTOR_CUSTOMER.konfirmasi_kedatangan({ nomor_meja: meja[1] }, konteks);
 
   // Rating pelayanan dan kuis dijawab KODE (angka "1-5" / nomor pilihan kuis), tanpa AI
   const cepat = await agent.tangkapRatingDanKuis(jid, text, konteks);
@@ -465,7 +686,10 @@ async function routeCustomerTerdaftar(jid, text) {
 
   if (hasil.error) {
     console.error('❌ Agent error (customer):', hasil.error);
-    await kirimPesan(jid, hasil.jawabanFinal || 'Maaf ya, lagi ada kendala. Boleh diulang?');
+    // Kalau pesanan/permintaan sudah terlanjur diproses, jangan menyuruh mengulang (bisa dobel)
+    const pengganti = agent.balasanSetelahGangguan(jid, hasil.toolBerhasil) || hasil.jawabanFinal || 'Maaf ya, lagi ada kendala. Boleh diulang?';
+    await kirimPesan(jid, pengganti);
+    db.simpanChatHistory(jid, 'assistant', pengganti);
     return;
   }
 
@@ -501,9 +725,16 @@ async function handleOperatorMessage(jid, text) {
     return;
   }
 
-  const historiChat = db.getChatHistory(jid);
   const konteks = buatKonteksUntukAgent(jid);
+  const cepat = await perintah.tangkapPerintahKasir(text, konteks);
+  if (cepat) {
+    db.simpanChatHistory(jid, 'user', text);
+    await kirimPesan(jid, cepat);
+    db.simpanChatHistory(jid, 'assistant', cepat);
+    return;
+  }
 
+  const historiChat = db.getChatHistory(jid);
   const hasil = await agent.jalankanAgent({
     systemPrompt: agent.SYSTEM_PROMPT_OPERATOR,
     tools: agent.TOOLS_OPERATOR,
@@ -517,7 +748,10 @@ async function handleOperatorMessage(jid, text) {
 
   if (hasil.error) {
     console.error('❌ Agent error (operator):', hasil.error);
-    await kirimPesan(jid, hasil.jawabanFinal || 'Maaf, ada kendala. Coba lagi ya.');
+    const sudah = hasil.toolBerhasil || [];
+    await kirimPesan(jid, sudah.length > 0
+      ? `Perintahnya sudah dijalankan (${sudah.join(', ')}), tapi balasanku gagal dibuat. Jangan diulang dulu, cek hasilnya ya.`
+      : hasil.jawabanFinal || 'Maaf, ada kendala. Coba lagi ya.');
     return;
   }
 
@@ -795,6 +1029,9 @@ async function cekTimeoutMeja() {
 }
 
 setInterval(() => {
+  for (const tugas of [cekAntreanKasir, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak]) {
+    tugas().catch((err) => console.error(`❌ Error ${tugas.name}:`, err.message));
+  }
   cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
   cekTimeoutKeputusanHabis().catch((err) => console.error('❌ Error cek timeout:', err.message));
   cekJadwalPreOrder().catch((err) => console.error('❌ Error cek jadwal pre-order:', err.message));
