@@ -1,0 +1,108 @@
+// Perintah nomor pusat: memantau outlet dan menangani komplain. Tanpa AI.
+const { rp, kode } = require('../toko');
+const { rapikan } = require('../parse');
+
+const BANTUAN = [
+  '*Perintah pusat*',
+  'rekap : ringkasan hari ini per outlet',
+  'rekap <kode outlet>',
+  'komplain : komplain yang belum selesai',
+  'balas <no komplain> <pesan>',
+  'selesai <no komplain>',
+].join('\n');
+
+function buatAlurPusat(toko) {
+  const { db, config, petaOutlet } = toko;
+
+  // Angka di sini hanya dari pre-order lewat WA, bukan seluruh penjualan outlet
+  function ringkas(outlet) {
+    const tgl = toko.hariIni();
+    const p = db.prepare(`SELECT
+        COUNT(*) AS masuk,
+        COALESCE(SUM(status IN ('DIPROSES','SIAP')), 0) AS berjalan,
+        COALESCE(SUM(status = 'DIAMBIL'), 0) AS selesai,
+        COALESCE(SUM(status IN ('BATAL','KEDALUWARSA')), 0) AS batal,
+        COALESCE(SUM(CASE WHEN status IN ('DIPROSES','SIAP','DIAMBIL') THEN total END), 0) AS omzet,
+        COALESCE(SUM(perlu_refund = 1 AND refund_at IS NULL), 0) AS refund
+      FROM pesanan WHERE tanggal = ? AND outlet = ?`).get(tgl, outlet);
+    const r = db.prepare('SELECT COUNT(*) AS n, AVG(nilai) AS rata FROM rating WHERE tanggal = ? AND outlet = ?').get(tgl, outlet);
+    const k = db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE outlet = ? AND selesai_at IS NULL').get(outlet).n;
+    return { ...p, ratingJumlah: r.n, ratingRata: r.rata, komplain: k, habis: [...toko.idHabis(outlet)], buka: toko.outletSudahBuka(outlet) };
+  }
+
+  function rekapSemua() {
+    const data = config.outlet.map((o) => ({ o, r: ringkas(o.kode) }));
+    const buka = data.filter((d) => d.r.buka);
+    const aktif = data.filter((d) => d.r.buka || d.r.masuk || d.r.komplain);
+    const belum = data.filter((d) => !d.r.buka).map((d) => d.o.kode);
+    const total = data.reduce((s, d) => s + d.r.omzet, 0);
+    return [
+      `📊 *Pre-order WA, ${toko.hariIni()}*`,
+      `Outlet buka: ${buka.length}/${data.length} | Omzet WA: ${rp(total)}`,
+      '',
+      ...aktif.map(({ o, r }) => [
+        `*${o.kode}* ${o.nama} ${r.buka ? '🟢' : '🔴'}`,
+        `pesanan ${r.masuk} (jalan ${r.berjalan}, selesai ${r.selesai}, batal ${r.batal}) | ${rp(r.omzet)}`,
+        [
+          r.ratingJumlah ? `rating ${r.ratingRata.toFixed(1)} (${r.ratingJumlah})` : '',
+          r.komplain ? `komplain terbuka ${r.komplain}` : '',
+          r.habis.length ? `habis ${r.habis.join(', ')}` : '',
+          r.refund ? `refund belum beres ${r.refund}` : '',
+        ].filter(Boolean).join(' | '),
+      ].filter(Boolean).join('\n')),
+      belum.length ? `\nTidak buka: ${belum.slice(0, 30).join(', ')}${belum.length > 30 ? ` dan ${belum.length - 30} lainnya` : ''}` : '',
+      '\n_Hanya pesanan lewat WA, bukan seluruh penjualan outlet._',
+    ].filter(Boolean).join('\n');
+  }
+
+  function rekapOutlet(kodeOutlet) {
+    const o = petaOutlet.get(kodeOutlet);
+    if (!o) return `Outlet ${kodeOutlet} tidak ada.`;
+    const r = ringkas(o.kode);
+    const daftar = db.prepare('SELECT * FROM pesanan WHERE tanggal = ? AND outlet = ? ORDER BY nomor DESC LIMIT 15').all(toko.hariIni(), o.kode);
+    return [
+      `*${o.nama}* ${r.buka ? '🟢 buka' : '🔴 tidak buka'}`,
+      `Omzet WA: ${rp(r.omzet)} | selesai ${r.selesai} | berjalan ${r.berjalan} | batal ${r.batal}`,
+      r.habis.length ? `Habis: ${r.habis.map((id) => toko.petaMenu.get(id)?.nama || id).join(', ')}` : '',
+      ...daftar.map((p) => `${kode(p.nomor)} ${p.status} ${rp(p.total)}`),
+    ].filter(Boolean).join('\n');
+  }
+
+  function tangani({ jid, teks }) {
+    const balas = (isi) => toko.kirim(jid, isi);
+    const asli = String(teks || '').trim().replace(/\s+/g, ' ');
+    const t = rapikan(asli);
+    if (t === 'rekap') return balas(rekapSemua());
+
+    let m = /^rekap ([a-z0-9]{2,8})$/.exec(t);
+    if (m) return balas(rekapOutlet(m[1].toUpperCase()));
+
+    if (t === 'komplain') {
+      const daftar = db.prepare('SELECT * FROM komplain WHERE selesai_at IS NULL ORDER BY id LIMIT 20').all();
+      return balas(daftar.length
+        ? daftar.map((k) => `${k.id}. ${k.outlet || '-'} | ${k.nama || '-'} | ${k.tanggal}\n"${k.teks.slice(0, 120)}"`).join('\n')
+        : 'Tidak ada komplain terbuka.');
+    }
+
+    m = /^(balas|selesai) #?(\d+)(?: (.+))?$/i.exec(asli);
+    if (m) {
+      const k = db.prepare('SELECT * FROM komplain WHERE id = ?').get(Number(m[2]));
+      if (!k) return balas(`Komplain ${m[2]} tidak ada.`);
+      if (m[1].toLowerCase() === 'balas') {
+        if (!m[3]) return balas(`Tulis pesannya: balas ${k.id} <pesan>`);
+        toko.kirim(k.jid, `💬 Kantor pusat Roscik: ${m[3]}`);
+        return balas('✅ Terkirim ke customer.');
+      }
+      if (m[3]) return balas(`Kalau mau menutup komplain, kirim: selesai ${k.id}`);
+      db.prepare('UPDATE komplain SET selesai_at = ? WHERE id = ? AND selesai_at IS NULL').run(toko.iso(), k.id);
+      toko.catat(jid, 'KOMPLAIN_SELESAI', k.pesanan_id, String(k.id));
+      return balas(`✅ Komplain ${k.id} ditutup.`);
+    }
+
+    return balas(BANTUAN);
+  }
+
+  return { tangani };
+}
+
+module.exports = { buatAlurPusat };
