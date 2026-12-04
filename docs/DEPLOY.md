@@ -41,7 +41,8 @@ nano .env
 Yang perlu diisi: `KASIR`, `WEB_PASSWORD`, dan `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`. Tiga yang terakhir
 namanya sama dengan di bot Banjoemas, jadi bisa disalin dari `.env` bot itu. `PUSAT` boleh kosong.
 
-Gambar QR dikirim dari laptop (tidak ikut git):
+Repo berisi **QR contoh** (`data/qr/CTH*.png`, bukan rekening Roscik) hanya untuk uji coba. Jangan dipakai transfer
+sungguhan, dan ganti sebelum dipakai customer. QR asli tidak ikut git, dikirim dari laptop:
 
 ```bash
 scp data/qr/CTH1.png user@IP_VPS:~/roscik-bot/data/qr/
