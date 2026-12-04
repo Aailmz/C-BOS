@@ -39,7 +39,7 @@ Setiap menawarkan menu, bot mengirim daftar bernomor ke bawah beserta gambarnya 
 menjawab dengan nomor atau kata; bot tidak menyuruh pakai nomor.
 Selama bot menyiapkan balasan, customer melihat "sedang mengetik". Outlet ambil disebut sejak item pertama masuk,
 dan konfirmasi pesanan membawa link Google Maps outlet.
-Chat beruntun ditunggu `JEDA_BALAS_DETIK` (bawaan 4 detik) lalu dijawab sekaligus.
+Chat beruntun ditunggu `JEDA_BALAS_DETIK` (bawaan 2 detik) lalu dijawab sekaligus.
 Yang ditanya hanya kalau perlu: **outlet** (kalau lebih dari satu yang buka dan belum pernah pesan), **nama** (sekali,
 menjelang ringkasan pertama; berikutnya disapa pakai nama), **tanggal** (hampers).
 
