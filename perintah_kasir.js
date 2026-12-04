@@ -4,7 +4,8 @@ const db = require('./db');
 const config = require('./config');
 const agent = require('./agent');
 const { cariKandidatMenu } = require('./matcher');
-const { rp, tanggalBot } = require('./format');
+const nota = require('./nota');
+const { rp, tanggalBot, nomorPesanan } = require('./format');
 
 const BANTUAN = [
   'Perintah singkat:',
@@ -17,6 +18,9 @@ const BANTUAN = [
   '7. tunggakan 12 lunas / tunggakan 12 batal',
   '8. selesai 08xxxx (aktifkan bot lagi untuk customer itu)',
   '9. kirim broadcast / batal broadcast',
+  '10. ok 12 / ok 12 13 / ok semua (tiket sudah diterima dapur)',
+  '11. belum bayar (daftar tagihan) / antrean (tiket belum diterima)',
+  'Bisa juga reply tiketnya lalu balas "ok", "lunas", atau "habis <menu>".',
   'Di luar ini tulis bebas aja seperti biasa.',
 ].join('\n');
 
@@ -35,10 +39,11 @@ async function teksBooking(kapan) {
 }
 
 // Hanya nama/alias yang cocok persis: salah tebak di sini langsung mengubah stok
-function ubahStok(nama, tersedia) {
+async function ubahStok(nama, tersedia, konteks) {
   const m = cariKandidatMenu(nama);
   if (m.statusMatch !== 'YAKIN' || m.skorTerbaik !== 1) return null;
   db.setMenuTersedia(m.kandidatTerbaik.id, tersedia);
+  await agent.kabariKasirLain(konteks, `Stok: ${m.kandidatTerbaik.nama} ${tersedia ? 'tersedia lagi' : 'habis'}`);
   return `Oke, ${m.kandidatTerbaik.nama} ditandai ${tersedia ? 'tersedia lagi' : 'habis'}.`;
 }
 
@@ -58,6 +63,94 @@ async function kosongkanMeja(nomorMeja, paksa, konteks) {
     return `Meja ${nomorMeja} masih ada yang belum dibayar:\n${r.daftar.map((d) => `- ${d.pesanan || 'tagihan'} | ${d.nama} | ${rp(d.nominal)}`).join('\n')}\nKalau sudah dibayar balas "lunas meja ${nomorMeja}". Kalau tetap dikosongkan dan tagihannya dibatalkan, balas "paksa kosong meja ${nomorMeja}".`;
   }
   return gagal(r);
+}
+
+const namaPemesan = (p) => [p.sapaan, p.nama].filter(Boolean).join(' ') || p.customer_jid.split('@')[0];
+const mejaPesanan = (p) => p.nomor_meja || p.nomor_meja_customer || '-';
+
+function teksBelumBayar() {
+  const daftar = db.getPesananBelumLunas().filter((p) => p.status === 'OPEN_BILL');
+  if (daftar.length === 0) return 'Semua pesanan sudah lunas.';
+  let semua = 0;
+  const baris = daftar
+    .map((p) => {
+      const total = nota.hitungDariItem(db.getItemsByPesananId(p.id)).grandTotal;
+      semua += total;
+      const praOrder = p.jadwal_status === 'MENUNGGU' || p.jadwal_status === 'DITANYA' ? ` | pre-order jam ${p.jam_datang}` : '';
+      return { meja: String(mejaPesanan(p)), teks: `meja ${mejaPesanan(p)} | ${nomorPesanan(p)} | ${p.nama || p.customer_jid.split('@')[0]} | ${rp(total)}${praOrder}` };
+    })
+    .sort((a, b) => a.meja.localeCompare(b.meja, 'id', { numeric: true }));
+  return `Belum bayar (${daftar.length} pesanan, total ${rp(semua)}):\n${baris.map((b) => `- ${b.teks}`).join('\n')}\nBalas "lunas meja <nomor>" atau "lunas pesanan <nomor>".`;
+}
+
+const barisTiket = (p) => {
+  const menit = Math.max(0, Math.floor((Date.now() - new Date(p.tiket_dikirim_at).getTime()) / 60000));
+  const isi = db.getItemsByPesananId(p.id).filter((i) => i.status_item === 'AKTIF').map((i) => `${i.qty}x ${i.nama_snapshot}`).join(', ');
+  return `- ${nomorPesanan(p)} | meja ${mejaPesanan(p)} | ${namaPemesan(p)} | ${menit} menit | ${isi}`;
+};
+
+function teksBelumDikonfirmasi(daftar = db.getTiketBelumDikonfirmasi()) {
+  if (daftar.length === 0) return 'Tidak ada tiket yang menunggu konfirmasi.';
+  return `Belum diterima dapur:\n${daftar.map(barisTiket).join('\n')}\nBalas "ok ${daftar[0].no_harian}"${daftar.length > 1 ? ' atau "ok semua"' : ''}.`;
+}
+
+// Kasir/dapur menyatakan tiket sudah diterima. Kasir lain dikabari supaya tidak ikut mengecek.
+async function terimaTiket(daftar, konteks) {
+  const baru = daftar.filter((p) => db.tandaiTiketDilihat(p.id, konteks.jid));
+  if (baru.length === 0) {
+    const sudah = daftar.map((p) => db.getPesananById(p.id)).filter((p) => p.tiket_dilihat_at);
+    if (sudah.length === 0) return `Pesanan ${daftar.map(nomorPesanan).join(', ')} tidak perlu dikonfirmasi.`;
+    return `Sudah diterima: ${sudah.map((p) => `${nomorPesanan(p)} (${agent.sebutKasir(p.tiket_dilihat_oleh)})`).join(', ')}.`;
+  }
+  const nomor = baru.map(nomorPesanan).join(', ');
+  await agent.kabariKasirLain(konteks, `Pesanan ${nomor} sudah diterima dapur`);
+  return `👍 Oke, ${nomor} diterima.`;
+}
+
+async function terimaNomor(teksNomor, konteks) {
+  const nomor = [...new Set(teksNomor.match(/\d+/g).map(Number))];
+  const daftar = nomor.map((n) => db.getPesananByNomorHarian(n));
+  const hilang = nomor.filter((_, i) => !daftar[i]);
+  const hasil = daftar.some(Boolean) ? await terimaTiket(daftar.filter(Boolean), konteks) : '';
+  return [hasil, hilang.length > 0 ? `Pesanan ${hilang.join(', ')} hari ini tidak ditemukan.` : ''].filter(Boolean).join('\n');
+}
+
+async function terimaSemua(konteks) {
+  const daftar = db.getTiketBelumDikonfirmasi();
+  return daftar.length > 0 ? terimaTiket(daftar, konteks) : 'Tidak ada tiket yang menunggu konfirmasi.';
+}
+
+// ---------- reply ke tiket ----------
+const POLA_TERIMA = /^(?:ok|oke|okey|siap|sip|noted|terima|diterima)(?: (?:siap|diterima|kak|mas|mbak))?(?: ?[👍🙏]+)?$/iu;
+const POLA_LUNAS = /^(?:lunas|(?:udah|sudah) (?:bayar|lunas))$/i;
+
+const rapikan = (teks) => String(teks || '').trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
+
+// Kasir me-reply pesan tentang pesanan tertentu. Return teks balasan, atau null kalau bukan jawaban singkat.
+async function tangkapBalasanTiket(teks, daftar, konteks) {
+  const t = rapikan(teks);
+  if (daftar.length === 0) return null;
+  if (POLA_TERIMA.test(t)) return terimaTiket(daftar, konteks);
+  if (!POLA_LUNAS.test(t)) return null;
+
+  const open = daftar.map((p) => db.getPesananById(p.id)).filter((p) => p.status === 'OPEN_BILL');
+  if (open.length === 0) return `Pesanan ${daftar.map(nomorPesanan).join(', ')} sudah tidak menunggu pembayaran.`;
+  if (new Set(open.map((p) => p.customer_jid)).size > 1) {
+    return `Pesan itu memuat beberapa customer. Balas satu-satu: ${open.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')}.`;
+  }
+  const r = await agent.lunasiOpenBill(open, konteks);
+  return `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer sudah dikabari.`;
+}
+
+// Teks yang diteruskan ke perintah/AI saat kasir me-reply: nomor pesanan ditempelkan supaya tidak perlu diketik
+function lengkapiBalasan(teks, daftar, kutipan) {
+  const nomor = daftar.map((p) => p.no_harian);
+  const t = rapikan(teks);
+  // "habis mendoan" sebagai reply = soal pesanan itu, bukan menandai stok habis untuk semua
+  if (nomor.length === 1 && /^habis .+|.+ habis$/i.test(t) && !/\b(meja|pesanan)\b|#/i.test(t)) return `${t} pesanan ${nomor[0]}`;
+  if (PERINTAH.some(([re]) => re.test(t)) && !/^habis .+|.+ habis$/i.test(t)) return teks; // perintah lengkap: apa adanya
+  if (nomor.length > 0) return `(balasan untuk pesanan ${nomor.join(', ')}) ${teks}`;
+  return kutipan ? `(balasan untuk pesan "${kutipan.split('\n')[0].slice(0, 120)}") ${teks}` : teks;
 }
 
 // Broadcast dikirim di belakang layar dengan jeda acak (mengurangi risiko nomor diblokir WhatsApp)
@@ -90,19 +183,26 @@ const MEJA = '([a-z]{0,4}\\d{1,3}[a-z]?)';
 const pola = (teks) => new RegExp(`^${teks}$`, 'i');
 
 const PERINTAH = [
-  [pola('(?:bantuan|perintah|help|menu perintah)'), () => BANTUAN],
+  [pola('(?:bantuan|perintah|help|menu perintah)'), () => BANTUAN, true],
 
-  [pola(`lunas meja ${MEJA}`), (m, k) => lunas({ nomor_meja: m[1] }, k)],
-  [pola(`meja ${MEJA} (?:udah|sudah) (?:bayar|lunas)`), (m, k) => lunas({ nomor_meja: m[1] }, k)],
-  [pola('lunas (?:pesanan |#)#?(\\d{1,4})'), (m, k) => lunas({ nomor_pesanan: Number(m[1]) }, k)],
+  [pola('(?:belum bayar|belum lunas|daftar tagihan|tagihan|meja belum bayar)'), () => teksBelumBayar(), true],
+  [pola('(?:antrean|antrian|belum diterima|belum dikonfirmasi)'), () => teksBelumDikonfirmasi(), true],
+  [pola('(?:ok|oke|terima|diterima) semua'), (m, k) => terimaSemua(k), true],
+  [pola('(?:ok|oke|terima|diterima) (?:pesanan )?(#?\\d{1,4}(?:(?: ?, ?| | dan )#?\\d{1,4})*)'), (m, k) => terimaNomor(m[1], k), true],
 
-  [pola(`paksa kosong(?:kan)? meja ${MEJA}`), (m, k) => kosongkanMeja(m[1], true, k)],
-  [pola(`kosong(?:kan)? meja ${MEJA}`), (m, k) => kosongkanMeja(m[1], false, k)],
-  [pola(`meja ${MEJA} (?:(?:udah|sudah) )?(?:kosong|kelar|selesai)`), (m, k) => kosongkanMeja(m[1], false, k)],
+  [pola(`lunas meja ${MEJA}`), (m, k) => lunas({ nomor_meja: m[1] }, k), true],
+  [pola(`meja ${MEJA} (?:udah|sudah) (?:bayar|lunas)`), (m, k) => lunas({ nomor_meja: m[1] }, k), true],
+  [pola('lunas (?:pesanan |#)#?(\\d{1,4})'), (m, k) => lunas({ nomor_pesanan: Number(m[1]) }, k), true],
+  // Bentuk yang tertulis di tiket pre-order: "pesanan 7 udah bayar"
+  [pola('(?:pesanan |#)#?(\\d{1,4}) (?:(?:udah|sudah) )?(?:bayar|lunas)'), (m, k) => lunas({ nomor_pesanan: Number(m[1]) }, k), true],
 
-  [pola('(?:menu habis|daftar habis|list habis)'), () => teksMenuHabis() || 'Tidak ada menu yang ditandai habis.'],
+  [pola(`paksa kosong(?:kan)? meja ${MEJA}`), (m, k) => kosongkanMeja(m[1], true, k), true],
+  [pola(`kosong(?:kan)? meja ${MEJA}`), (m, k) => kosongkanMeja(m[1], false, k), true],
+  [pola(`meja ${MEJA} (?:(?:udah|sudah) )?(?:kosong|kelar|selesai)`), (m, k) => kosongkanMeja(m[1], false, k), true],
 
-  [pola('booking( hari ini| besok)?'), (m) => teksBooking(m[1] ? m[1].trim().replace(' ', '_') : 'semua')],
+  [pola('(?:menu habis|daftar habis|list habis)'), () => teksMenuHabis() || 'Tidak ada menu yang ditandai habis.', true],
+
+  [pola('booking( hari ini| besok)?'), (m) => teksBooking(m[1] ? m[1].trim().replace(' ', '_') : 'semua'), true],
   [pola('booking #?(\\d+) (diterima|terima|ok|oke|ditolak|tolak|batal|batalkan|dibatalkan)(?: (.+))?'), async (m, k) => {
     const kata = m[2].toLowerCase();
     const aksi = /terima|^ok/.test(kata) ? 'terima' : /tolak/.test(kata) ? 'tolak' : 'batal';
@@ -131,13 +231,20 @@ const PERINTAH = [
   [pola('batal broadcast'), (m, k) => { db.clearPendingState(k.jid, 'broadcast'); return 'Oke, draf broadcast dibuang.'; }],
 
   // Stok paling akhir. Pesan yang menyebut meja/pesanan ("habis mendoan meja 5") soal pesanan tertentu: urusan AI.
-  [pola('habis (.+)'), (m) => (/\b(meja|pesanan)\b|[#?]/i.test(m[1]) ? null : ubahStok(m[1], false))],
-  [pola('(.+) habis'), (m) => (/\b(meja|pesanan)\b|[#?]/i.test(m[1]) ? null : ubahStok(m[1], false))],
-  [pola('ada (.+)'), (m) => (/\b(meja|pesanan)\b|[#?]/i.test(m[1]) ? null : ubahStok(m[1], true))],
+  [pola('habis (.+)'), (m, k) => (/\b(meja|pesanan)\b|[#?]/i.test(m[1]) ? null : ubahStok(m[1], false, k))],
+  [pola('(.+) habis'), (m, k) => (/\b(meja|pesanan)\b|[#?]/i.test(m[1]) ? null : ubahStok(m[1], false, k))],
+  [pola('ada (.+)'), (m, k) => (/\b(meja|pesanan)\b|[#?]/i.test(m[1]) ? null : ubahStok(m[1], true, k))],
 ];
 
+// Perintah yang tidak perlu menunggu balasan AI sebelumnya. daftarBalasan = pesanan dari tiket yang di-reply.
+function perintahMandiri(teks, daftarBalasan = []) {
+  const t = rapikan(teks);
+  if (daftarBalasan.length > 0 && (POLA_TERIMA.test(t) || POLA_LUNAS.test(t))) return true;
+  return PERINTAH.some(([re, , mandiri]) => mandiri && re.test(t));
+}
+
 async function tangkapPerintahKasir(teks, konteks) {
-  const t = String(teks || '').trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
+  const t = rapikan(teks);
   for (const [re, jalankan] of PERINTAH) {
     const m = t.match(re);
     if (m) return jalankan(m, konteks);
@@ -154,4 +261,6 @@ async function teksLaporanPagi() {
   return bagian.length ? `☀️ Info buka hari ini\n\n${bagian.join('\n\n')}` : null;
 }
 
-module.exports = { tangkapPerintahKasir, teksLaporanPagi };
+module.exports = {
+  tangkapPerintahKasir, tangkapBalasanTiket, lengkapiBalasan, perintahMandiri, teksBelumDikonfirmasi, teksLaporanPagi,
+};
