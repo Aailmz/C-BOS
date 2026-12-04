@@ -129,6 +129,17 @@ async function cekEskalasiKedaluwarsa() {
   }
 }
 
+// Tiket yang belum dibalas "ok": diingatkan tiap N menit, maksimal 3 kali, digabung dalam satu pesan
+async function cekTiketBelumDikonfirmasi() {
+  const menit = config.pengaturan().konfirmasiTiketMenit;
+  if (!sock?.user || menit === 0) return;
+  const jatuhTempo = db.getTiketBelumDikonfirmasi().filter((p) => p.tiket_pengingat < 3
+    && Date.now() - new Date(p.tiket_pengingat_at || p.tiket_dikirim_at).getTime() >= menit * 60 * 1000);
+  if (jatuhTempo.length === 0) return;
+  for (const p of jatuhTempo) db.catatPengingatTiket(p.id);
+  await agent.kirimTiketKeKasir({ kirimPesan }, `⏳ ${perintah.teksBelumDikonfirmasi(jatuhTempo)}`, jatuhTempo.map((p) => p.id), { antreUlang: false });
+}
+
 // Customer pre-order tidak menjawab "jadi datang?" padahal jamnya sudah dekat: kasir yang memutuskan
 async function cekPreOrderBelumDijawab() {
   if (!sock?.user) return;
@@ -285,13 +296,52 @@ async function startBot() {
   });
 
   sock.ev.on('messages.upsert', (m) => {
-    if (m.type !== 'notify') return undefined; // abaikan sinkronisasi histori
-    for (const msg of m.messages) if (msg?.key?.fromMe) catatBalasanManual(msg);
+    // 'append' = pesan susulan yang masuk selagi bot putus (histori lama disaring lewat umurnya)
+    if (m.type !== 'notify' && m.type !== 'append') return undefined;
+    if (m.type === 'notify') for (const msg of m.messages) if (msg?.key?.fromMe) catatBalasanManual(msg);
     // Satu event bisa memuat beberapa pesan: semuanya diproses
-    return Promise.all(m.messages.map(terimaPesan));
+    return Promise.all(m.messages.filter((msg) => layakDiproses(msg, m.type)).map(terimaPesan));
   });
 
   return sock;
+}
+
+// Perintah kasir yang terlambat berbahaya ("meja 5 kosong" bisa mengenai tamu baru), jadi batasnya jauh lebih pendek
+const SUSULAN_KASIR_MENIT = 5;
+const chatTerlewat = new Set(); // pengirim yang pesan susulannya sudah terlalu lama untuk dibalas
+let timerTerlewat = null;
+
+const bukanChatPribadi = (jid) => !jid || /@(g\.us|broadcast|newsletter)$/.test(jid);
+
+function layakDiproses(msg, jenis) {
+  if (!msg?.message || msg.key.fromMe) return false;
+  const { remoteJid, id } = msg.key;
+  if (jenis === 'append') {
+    if (bukanChatPribadi(remoteJid)) return false;
+    const detik = msg.messageTimestamp?.toNumber?.() ?? Number(msg.messageTimestamp);
+    if (!detik) return false;
+    const umurMenit = (Date.now() / 1000 - detik) / 60;
+    const jid = normalizeJid(msg);
+    const batas = db.isOperator(jid) ? Math.min(SUSULAN_KASIR_MENIT, config.pengaturan().pesanSusulanMenit) : config.pengaturan().pesanSusulanMenit;
+    if (umurMenit > batas) {
+      // Lebih dari sehari = histori lama, bukan chat yang terlewat
+      if (umurMenit <= 24 * 60 && (!id || db.catatPesanMasuk(`${remoteJid}:${id}`))) laporkanTerlewat(jid);
+      return false;
+    }
+  }
+  return !id || db.catatPesanMasuk(`${remoteJid}:${id}`);
+}
+
+// Dikumpulkan dulu beberapa detik supaya kasir menerima satu pesan, bukan satu per chat
+function laporkanTerlewat(jid) {
+  chatTerlewat.add(jid);
+  clearTimeout(timerTerlewat);
+  timerTerlewat = setTimeout(() => {
+    const daftar = [...chatTerlewat].map((j) => `- ${db.isOperator(j) ? 'perintah kasir' : 'chat'} dari ${j.split('@')[0]}`);
+    chatTerlewat.clear();
+    agent.kirimKeSemuaKasir({ kirimPesan }, `⚠️ Bot sempat terputus. Pesan ini sudah terlalu lama jadi TIDAK diproses, tolong cek di HP resto:\n${daftar.join('\n')}`)
+      .catch((err) => console.error('❌ Gagal lapor chat terlewat:', err.message));
+  }, 5000);
 }
 
 // Pesan dari pengirim yang sama diproses berurutan, supaya chat beruntun saling melihat hasilnya dan urutan histori benar.
@@ -311,7 +361,7 @@ function terimaPesan(message) {
 
   // Hanya chat pribadi: grup, status WA (status@broadcast), daftar siaran, dan channel diabaikan
   const remoteJidMentah = message.key.remoteJid;
-  if (!remoteJidMentah || /@(g\.us|broadcast|newsletter)$/.test(remoteJidMentah)) {
+  if (bukanChatPribadi(remoteJidMentah)) {
     console.log(`(Pesan bukan chat pribadi diabaikan: ${remoteJidMentah})`);
     return undefined;
   }
@@ -323,7 +373,17 @@ function terimaPesan(message) {
   if (teksBiasa && jeda > 0 && !db.isOperator(sender)) return tampung(sender, message, teksBiasa, jeda);
 
   lepasTampungan(sender); // foto dll tidak boleh mendahului teks yang masih ditampung
-  return antrekan(sender, () => prosesPesan(sender, message));
+  // Perintah rutin kasir punya jalur sendiri, tidak menunggu perintah lain yang sedang diproses AI
+  const cepat = teksBiasa && db.isOperator(sender)
+    && perintah.perintahMandiri(teksBiasa, db.getPesananDariPesanTiket(bacaKutipan(isi).id));
+  return antrekan(cepat ? `cepat:${sender}` : sender, () => prosesPesan(sender, message));
+}
+
+// Pesan yang di-reply: id dan teksnya
+function bacaKutipan(isi) {
+  const info = isi.extendedTextMessage?.contextInfo;
+  const q = info?.quotedMessage;
+  return { id: info?.stanzaId || null, teks: q?.conversation || q?.extendedTextMessage?.text || '' };
 }
 
 // Chat customer yang dikirim beruntun ("mau mendoan 2", "sama es teh") digabung jadi satu sebelum dibalas.
@@ -420,7 +480,7 @@ async function prosesPesan(sender, message, gabungan = {}) {
     }
 
     console.log(`\n📩 Pesan masuk dari ${sender}: "${text}"`);
-    await handleIncomingMessage(sender, text);
+    await handleIncomingMessage(sender, text, bacaKutipan(isi));
   } finally {
     berhenti?.();
   }
@@ -640,9 +700,9 @@ async function handlePesanNonTeks(jid, jenisMedia) {
   db.simpanChatHistory(jid, 'assistant', balasan);
 }
 
-async function handleIncomingMessage(jid, text) {
+async function handleIncomingMessage(jid, text, kutipan) {
   if (db.isOperator(jid)) {
-    await handleOperatorMessage(jid, text);
+    await handleOperatorMessage(jid, text, kutipan);
   } else {
     await handleCustomerMessage(jid, text);
   }
@@ -785,7 +845,8 @@ async function routeCustomerTerdaftar(jid, text) {
   }
 }
 
-async function handleOperatorMessage(jid, text) {
+async function handleOperatorMessage(jid, teksAsli, kutipan = {}) {
+  let text = teksAsli;
   // Kasir menjawab "foto QR ini untuk yang mana?" -> kode yang meneruskan, tanpa AI
   if (await tangkapJawabanFotoQr(jid, text)) {
     db.simpanChatHistory(jid, 'user', text);
@@ -793,7 +854,14 @@ async function handleOperatorMessage(jid, text) {
   }
 
   const konteks = buatKonteksUntukAgent(jid);
-  const cepat = await perintah.tangkapPerintahKasir(text, konteks);
+  let cepat = null;
+  if (kutipan.id) {
+    const daftar = db.getPesananDariPesanTiket(kutipan.id);
+    cepat = await perintah.tangkapBalasanTiket(text, daftar, konteks);
+    // Dilengkapi SEBELUM dicocokkan ke perintah: "habis mendoan" tidak boleh keburu jadi perintah stok
+    if (!cepat) text = perintah.lengkapiBalasan(text, daftar, kutipan.teks);
+  }
+  if (!cepat) cepat = await perintah.tangkapPerintahKasir(text, konteks);
   if (cepat) {
     db.simpanChatHistory(jid, 'user', text);
     await kirimPesan(jid, cepat);
@@ -1096,7 +1164,7 @@ async function cekTimeoutMeja() {
 }
 
 setInterval(() => {
-  for (const tugas of [cekAntreanKasir, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak, cekPesananMenungguBuka]) {
+  for (const tugas of [cekAntreanKasir, cekTiketBelumDikonfirmasi, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak, cekPesananMenungguBuka]) {
     tugas().catch((err) => console.error(`❌ Error ${tugas.name}:`, err.message));
   }
   cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
@@ -1117,6 +1185,6 @@ startBot();
 if (require.main !== module) {
   module.exports = {
     handleOperatorMedia, handleOperatorMessage, tangkapJawabanFotoQr, permintaanDariTeks, kirimQrKeCustomer,
-    cekPengingatQr, cekTimeoutMeja, cekPesananMenungguBuka, kirimKartuKategori, kirimSemuaKartuKategori, routeCustomerTerdaftar, captionQr,
+    cekPengingatQr, cekTimeoutMeja, cekPesananMenungguBuka, cekTiketBelumDikonfirmasi, kirimKartuKategori, kirimSemuaKartuKategori, routeCustomerTerdaftar, captionQr,
   };
 }
