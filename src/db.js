@@ -87,7 +87,21 @@ CREATE TABLE IF NOT EXISTS komplain (
   teks TEXT NOT NULL,
   dibuat_at TEXT NOT NULL,
   tanggal TEXT NOT NULL,
-  selesai_at TEXT
+  selesai_at TEXT,
+  gambar TEXT
+);
+-- Hal yang perlu dilihat kantor pusat (refund, kasir tidak merespons, dll)
+CREATE TABLE IF NOT EXISTS peringatan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  teks TEXT NOT NULL,
+  dibuat_at TEXT NOT NULL,
+  dibaca_at TEXT
+);
+-- Pertanyaan konfirmasi yang menunggu jawaban kasir
+CREATE TABLE IF NOT EXISTS tertunda_kasir (
+  jid TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  dibuat_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,6 +135,7 @@ function bukaDb(file) {
   // Database yang dibuat versi sebelumnya belum punya kolom-kolom ini
   const punya = (tabel, kolom) => db.prepare(`PRAGMA table_info(${tabel})`).all().some((k) => k.name === kolom);
   if (!punya('pesanan_item', 'pilihan')) db.exec('ALTER TABLE pesanan_item ADD COLUMN pilihan TEXT');
+  if (!punya('komplain', 'gambar')) db.exec('ALTER TABLE komplain ADD COLUMN gambar TEXT');
   if (!punya('pesanan', 'tanggal_ambil')) db.exec('ALTER TABLE pesanan ADD COLUMN tanggal_ambil TEXT; UPDATE pesanan SET tanggal_ambil = tanggal');
   return db;
 }

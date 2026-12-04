@@ -33,6 +33,22 @@ function buatAlurKasir(toko, { mintaRating }) {
     return persis.length ? persis : config.menu.item.filter((m) => m.nama.toLowerCase().includes(t));
   }
 
+  // Apakah ketikan ini pasti perintah singkat (kalau tidak, boleh ditafsirkan AI)
+  function dikenali(teks) {
+    const asli = String(teks || '').trim().replace(/\s+/g, ' ');
+    if (asli.endsWith('?') && !/^balas /i.test(asli)) return false;
+    const t = rapikan(asli);
+    if (/^(bantuan|help|perintah|halo|hai|buka|tutup|pesanan|terjadwal|menu|stok)$/.test(t)) return true;
+    let m = /^(habis|ada) (.+)$/.exec(t);
+    if (m) return toko.daftarBahan.includes(m[2]) || cariMenu(m[2]).length > 0;
+    if (/^(terima|tolak) [a-z0-9]{2,8} #?\d{1,4}$/.test(t)) return true;
+    m = /^(lihat|lunas|siap|diambil|ambil|batal|refund|balas|pindah) #?\d{1,4}(?: (.+))?$/i.exec(/^balas /i.test(asli) ? asli : asli.replace(/[.!]+$/, ''));
+    if (!m) return false;
+    const aksi = m[1].toLowerCase();
+    if (aksi === 'pindah') return !m[2] || petaOutlet.has(m[2].trim().toUpperCase());
+    return ['batal', 'balas'].includes(aksi) || !m[2];
+  }
+
   function tangani({ jid, outlet, teks, media }) {
     if (media === 'stiker') return undefined;
     const balas = (isi) => toko.kirim(jid, isi);
@@ -41,6 +57,9 @@ function buatAlurKasir(toko, { mintaRating }) {
     const t = rapikan(asli);
     if (!t) return balas('Tulis perintahnya ya. Balas "bantuan" untuk daftar perintah.');
     if (/^(bantuan|help|perintah|halo|hai)$/.test(t)) return balas(BANTUAN);
+    if (asli.endsWith('?') && !/^(balas |lihat |pesanan|terjadwal|menu|stok)/i.test(asli)) {
+      return balas('Itu terbaca sebagai pertanyaan, jadi tidak ada yang diubah. Cek "pesanan" atau "stok". Kalau perintah, kirim tanpa tanda tanya.');
+    }
 
     if (t === 'buka') {
       toko.setOutletBuka(outlet, true);
@@ -259,7 +278,7 @@ function buatAlurKasir(toko, { mintaRating }) {
     ].filter(Boolean).join('\n'));
   }
 
-  return { tangani };
+  return { tangani, dikenali };
 }
 
 module.exports = { buatAlurKasir };
