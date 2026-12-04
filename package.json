@@ -1,0 +1,21 @@
+{
+  "name": "roscik-pos",
+  "version": "0.1.0",
+  "description": "Prototype bot pre-order Roscik via WhatsApp (multi outlet)",
+  "main": "src/index.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "sim": "node src/sim.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "better-sqlite3": "13.1.1",
+    "dotenv": "18.0.10",
+    "qrcode-terminal": "0.12.0"
+  }
+}
