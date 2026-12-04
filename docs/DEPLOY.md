@@ -111,6 +111,7 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:3100;
+        client_max_body_size 4m;   # unggah gambar QR
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -126,6 +127,17 @@ sudo certbot --nginx -d 203-0-113-5.sslip.io
 
 Kalau sertifikat untuk `sslip.io` ditolak karena batas permintaan, pakai nama gratis dari <https://www.duckdns.org>.
 Kalau port 80/443 dipegang program lain, cek dulu program apa sebelum mengubah apa pun.
+
+## Mengisi data outlet dari web
+
+Buka web, menu **Outlet**: tambah atau ubah outlet, link Maps, nomor kasir, lalu unggah QR-nya. Langsung berlaku,
+tanpa restart.
+
+- Sebelum ada simpanan pertama, bot membaca `data/outlet.json` dan `KASIR` di `.env`. Sesudahnya **database yang
+  berlaku**, dan kedua sumber itu tidak dipakai lagi.
+- QR unggahan ada di `runtime/qr/` (tidak ikut git, ikut `npm run backup`).
+- Outlet tidak dihapus, hanya bisa dinonaktifkan, supaya riwayat pesanannya tetap terbaca.
+- Siapa pun yang punya password web bisa mengganti QR. Pakai password kuat dan jangan dibagi-bagi.
 
 ## 5. Backup harian
 

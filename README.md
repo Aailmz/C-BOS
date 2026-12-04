@@ -20,7 +20,7 @@ npm run cek-ai  # uji AI asli: satu percakapan customer + ketikan kasir (butuh A
 Dengan WhatsApp:
 
 1. Salin `.env.example` menjadi `.env`, isi `KASIR`, dan `WEB_PASSWORD` untuk web pusat.
-2. Taruh gambar QR per outlet di `data/qr/<KODE>.png` (atau `.jpg`).
+2. Data outlet, nomor kasir, dan QR bisa diisi dari web (menu **Outlet**). QR bawaan di `data/qr/` hanya contoh.
 3. `npm start`, lalu scan QR dengan WhatsApp **nomor tes** (bukan nomor yang akan dipakai resmi).
 4. Dari nomor kasir kirim `buka`, lalu chat dari nomor customer.
 
@@ -51,7 +51,7 @@ Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`,
 `refund 12`, `habis <kode>`, `ada <kode>`, `habis ayam`, `ada ayam`, `stok`, `terjadwal`, `menu`, `balas 12 <pesan>`, `pindah 12 <outlet>`,
 `terima <outlet> 12`, `tolak <outlet> 12`.
 
-**Pusat (web):** ringkasan per outlet (buka/belum, stok habis, pesanan, omzet, pre-order terjadwal), "Perlu perhatian"
+**Pusat (web):** kelola outlet (data, link Maps, nomor kasir, unggah QR; langsung berlaku), ringkasan per outlet (buka/belum, stok habis, pesanan, omzet, pre-order terjadwal), "Perlu perhatian"
 (refund, kasir tidak merespons, pesanan belum tuntas, rating rendah), komplain (baca, lihat foto, balas ke WhatsApp
 customer, tutup), dan rating. Opsional lewat WhatsApp (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`,
 `balas <no> <pesan>`, `selesai <no>`.
@@ -118,7 +118,8 @@ AI tetap bisa salah menafsirkan ketikan kasir. Pengamannya adalah kasir membaca 
   `min_hari` untuk pesan beberapa hari sebelumnya, `keterangan_grup` tampil di atas daftar.
 - `data/gambar/`: foto per menu (`item/`) dan gambar daftar (`daftar/`). Setelah mengubah menu atau foto jalankan
   `python alat/gambar_daftar.py` (butuh Pillow), karena nama dan harga tertulis di gambarnya.
-- `data/outlet.json`: outlet. `lat`/`lng` dipakai untuk pencarian dari share lokasi,
+- `data/outlet.json`: data awal outlet. Sesudah ada simpanan dari web, database yang berlaku.
+  `lat`/`lng` dipakai untuk pencarian dari share lokasi,
   `maps` (link https) dikirim di konfirmasi pesanan. Yang sekarang link contoh.
 - Ubah `"dummy": true` menjadi `false` setelah diisi data asli. Perubahan data berlaku setelah bot dijalankan ulang.
 - Database SQLite di `runtime/`, berisi data customer. Jangan di-commit.
