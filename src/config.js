@@ -112,7 +112,15 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     throw new Error('Urutan jam harus: JAM_BUKA < LAST_ORDER <= JAM_TUTUP');
   }
 
+  // Web pusat hanya aktif kalau passwordnya diisi
+  let web = null;
+  if (env.WEB_PASSWORD) {
+    if (env.WEB_PASSWORD.length < 10) throw new Error('WEB_PASSWORD minimal 10 karakter');
+    web = { password: env.WEB_PASSWORD, port: angka('WEB_PORT', 3100), host: env.WEB_HOST || '127.0.0.1' };
+  }
+
   return {
+    web,
     menu,
     outlet,
     kasir,

@@ -7,6 +7,7 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true
 const { muatConfig } = require('./config');
 const { bukaDb } = require('./db');
 const { buatApp } = require('./app');
+const { buatWeb } = require('./web/server');
 
 const outlet = muatConfig({}).outlet;
 const nomorKasir = (i) => `6280000001${String(i).padStart(2, '0')}`;
@@ -20,6 +21,8 @@ const config = muatConfig({
   JAM_BUKA: '00:00',
   LAST_ORDER: '23:58',
   JAM_TUTUP: '23:59',
+  // npm run sim -- --web : dashboard pusat atas data simulasi, hanya di komputer ini
+  ...(process.argv.includes('--web') ? { WEB_PASSWORD: 'demo-roscik-123', WEB_HOST: '127.0.0.1' } : { WEB_PASSWORD: '' }),
 });
 const db = bukaDb(':memory:');
 const app = buatApp({ db, config });
@@ -51,6 +54,8 @@ Mulai dengan: /k CTH1  lalu  buka  lalu  /c  lalu  halo
 
 async function main() {
   console.log(PETUNJUK);
+  const web = config.web && buatWeb({ toko: app.toko, pusat: app.pusat, config });
+  if (web) web.listen(config.web.port, config.web.host, () => console.log(`Web pusat: http://localhost:${config.web.port}  (password: ${config.web.password})`));
   const rl = readline.createInterface({ input: process.stdin });
   const tanda = () => process.stdout.write(`\n[${namaJid.get(aktif)}]> `);
   tanda();
@@ -77,6 +82,8 @@ async function main() {
     tanda();
   }
   rl.close();
+  web?.close();
+  web?.closeAllConnections();
 }
 
 main();

@@ -71,6 +71,22 @@ function buatAlurPusat(toko) {
     ].filter(Boolean).join('\n');
   }
 
+  function balasKomplain(id, pesan, aktor) {
+    const k = db.prepare('SELECT * FROM komplain WHERE id = ?').get(id);
+    if (!k || !pesan) return false;
+    toko.kirim(k.jid, `💬 Kantor pusat Roscik: ${pesan}`);
+    toko.catat(aktor, 'BALAS_KOMPLAIN', k.pesanan_id, `${k.id}: ${pesan}`);
+    return true;
+  }
+
+  function tutupKomplain(id, aktor) {
+    const k = db.prepare('SELECT * FROM komplain WHERE id = ?').get(id);
+    if (!k) return false;
+    db.prepare('UPDATE komplain SET selesai_at = ? WHERE id = ? AND selesai_at IS NULL').run(toko.iso(), k.id);
+    toko.catat(aktor, 'KOMPLAIN_SELESAI', k.pesanan_id, String(k.id));
+    return true;
+  }
+
   function tangani({ jid, teks }) {
     const balas = (isi) => toko.kirim(jid, isi);
     const asli = String(teks || '').trim().replace(/\s+/g, ' ');
@@ -93,19 +109,18 @@ function buatAlurPusat(toko) {
       if (!k) return balas(`Komplain ${m[2]} tidak ada.`);
       if (m[1].toLowerCase() === 'balas') {
         if (!m[3]) return balas(`Tulis pesannya: balas ${k.id} <pesan>`);
-        toko.kirim(k.jid, `💬 Kantor pusat Roscik: ${m[3]}`);
+        balasKomplain(k.id, m[3], jid);
         return balas('✅ Terkirim ke customer.');
       }
       if (m[3]) return balas(`Kalau mau menutup komplain, kirim: selesai ${k.id}`);
-      db.prepare('UPDATE komplain SET selesai_at = ? WHERE id = ? AND selesai_at IS NULL').run(toko.iso(), k.id);
-      toko.catat(jid, 'KOMPLAIN_SELESAI', k.pesanan_id, String(k.id));
+      tutupKomplain(k.id, jid);
       return balas(`✅ Komplain ${k.id} ditutup.`);
     }
 
     return balas(BANTUAN);
   }
 
-  return { tangani };
+  return { tangani, ringkas, balasKomplain, tutupKomplain };
 }
 
 module.exports = { buatAlurPusat };

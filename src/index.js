@@ -7,6 +7,7 @@ const { bukaDb } = require('./db');
 const { buatApp } = require('./app');
 const { buatPengirim } = require('./kirim');
 const { buatWhatsApp } = require('./wa');
+const { buatWeb } = require('./web/server');
 
 const config = muatConfig();
 const db = bukaDb(config.dbPath);
@@ -14,8 +15,8 @@ const app = buatApp({ db, config });
 
 if (config.menu.dummy) console.warn('⚠️  data/menu.json masih DUMMY.');
 if (config.kasir.size === 0) console.warn('⚠️  KASIR belum diisi di .env: tidak ada outlet yang bisa dibuka.');
-if (config.pusat.size === 0) console.warn('⚠️  PUSAT belum diisi di .env: komplain tidak ada penerimanya.');
-console.log(config.ai ? 'AI penafsir ketikan: aktif.' : 'AI penafsir ketikan: mati (bot tetap berjalan penuh).');
+if (config.pusat.size === 0 && !config.web) console.warn('⚠️  PUSAT dan WEB_PASSWORD kosong: komplain tidak ada yang melihat.');
+console.log(config.ai ? 'AI penafsir ketikan: aktif.' : 'AI penafsir ketikan: mati (kasir pakai perintah singkat).');
 
 const wa = buatWhatsApp({
   dirAuth: path.join(AKAR, 'auth_session'),
@@ -23,6 +24,12 @@ const wa = buatWhatsApp({
   // Hanya foto dari customer yang perlu disimpan (bukti bayar / komplain)
   onPesan: (pesan, unduh) => app.terima({ ...pesan, unduh: app.peran(pesan).jenis === 'customer' ? unduh : null }),
 });
+
+if (config.web) {
+  buatWeb({ toko: app.toko, pusat: app.pusat, config, statusWa: wa.tersambung })
+    .on('error', (err) => console.error('❌ Web pusat gagal jalan (bot tetap jalan):', err.message))
+    .listen(config.web.port, config.web.host, () => console.log(`🖥️  Web pusat: http://${config.web.host}:${config.web.port}`));
+}
 
 const kosongkanOutbox = buatPengirim({ db, kirimSatu: wa.kirimSatu });
 const aman = (nama, f) => () => Promise.resolve().then(f).catch((err) => console.error(`❌ ${nama}:`, err.stack || err.message));

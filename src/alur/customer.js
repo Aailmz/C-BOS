@@ -655,15 +655,13 @@ function buatAlurCustomer(toko) {
     const p = db.prepare('SELECT * FROM pesanan WHERE jid = ? ORDER BY id DESC LIMIT 1').get(c.jid);
     const isi = String(teks || '').slice(0, 500) || '(foto)';
     const outlet = p?.outlet || c.p.outlet_terakhir || null;
-    const { lastInsertRowid } = db.prepare('INSERT INTO komplain (jid, nama, outlet, pesanan_id, teks, dibuat_at, tanggal) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(c.jid, c.p.nama, outlet, p?.id || null, isi, toko.iso(), toko.hariIni());
+    const { lastInsertRowid } = db.prepare('INSERT INTO komplain (jid, nama, outlet, pesanan_id, teks, dibuat_at, tanggal, gambar) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(c.jid, c.p.nama, outlet, p?.id || null, isi, toko.iso(), toko.hariIni(), gambar);
     toko.kirimPusat([
       `🚨 KOMPLAIN ${lastInsertRowid} | ${outlet ? petaOutlet.get(outlet)?.nama || outlet : 'outlet tidak diketahui'}${p ? ` | pesanan ${kode(p.nomor)} (${p.tanggal})` : ''}`,
       `${c.p.nama || 'Customer'} (${nomorHp(c.jid)}):`,
       `"${isi}"`,
-      '',
-      `Balas: balas ${lastInsertRowid} <pesan>  |  selesai ${lastInsertRowid}`,
-    ].join('\n'), gambar);
+    ].join('\n'), { gambar, simpan: false, petunjukWa: `Balas: balas ${lastInsertRowid} <pesan>  |  selesai ${lastInsertRowid}` });
     balas(c, 'Komplainnya sudah diterima kantor pusat. Maaf atas ketidaknyamanannya, Kak 🙏');
     return kembaliDariSisipan(c);
   }

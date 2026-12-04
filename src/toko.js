@@ -38,9 +38,11 @@ function buatToko({ db, config, sekarang }) {
     for (const n of nomor) kirim(jidDariNomor(n), teks, gambar);
   }
 
-  function kirimPusat(teks, gambar = null) {
-    if (config.pusat.size === 0) console.warn(`⚠️  Nomor PUSAT belum diisi: ${teks.split('\n')[0]}`);
-    for (const n of config.pusat) kirim(jidDariNomor(n), teks, gambar);
+  // simpan: tampil di "Perlu perhatian" web pusat. petunjukWa: baris perintah yang hanya relevan di WhatsApp.
+  function kirimPusat(teks, { gambar = null, simpan = true, petunjukWa = '' } = {}) {
+    if (simpan) db.prepare('INSERT INTO peringatan (teks, dibuat_at) VALUES (?, ?)').run(teks, iso());
+    if (config.pusat.size === 0 && !config.web) console.warn(`⚠️  PUSAT dan web belum diisi: ${teks.split('\n')[0]}`);
+    for (const n of config.pusat) kirim(jidDariNomor(n), petunjukWa ? `${teks}\n\n${petunjukWa}` : teks, gambar);
   }
 
   function catat(aktor, aksi, pesananId = null, detail = null) {
