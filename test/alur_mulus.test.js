@@ -51,3 +51,10 @@ test('menu yang ternyata habis di outlet pilihan dikeluarkan dengan pemberitahua
   assert.match(balasan, /sedang habis/);
   assert.equal(t.pesananTerakhir(), undefined);
 });
+
+test('sisa sesi alur lama yang menunggu nama tidak menahan customer', async () => {
+  const t = await buka();
+  await t.kirim(CUST, 'halo');
+  t.db.prepare('UPDATE sesi SET data = ? WHERE jid = ?').run(JSON.stringify({ langkah: 'NAMA', keranjang: [] }), CUST);
+  assert.match(await t.kirim(CUST, 'halo'), /Selamat datang[\s\S]*1\. Paket/);
+});

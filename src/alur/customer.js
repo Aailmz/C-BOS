@@ -863,6 +863,8 @@ function buatAlurCustomer(toko) {
   // Draf bisa merujuk menu atau outlet yang sudah dihapus dari data/*.json: buang, jangan sampai bot macet
   function drafMasihBerlaku(s) {
     if (s.langkah !== 'AWAL' && !LANGKAH[s.langkah]) return false;
+    // Alur lama menanyakan nama sebelum ada pesanan apa pun; sekarang nama hanya ditanya kalau keranjang terisi
+    if (s.langkah === 'NAMA' && !s.keranjang?.length) return false;
     const menu = [...(s.keranjang || []).map((k) => k.id), ...(s.daftar || []), ...(s.usulan || []).map((u) => u.id), ...(s.antrePilihan || []).map((a) => a.id)];
     const outlet = [s.outlet, s.outletBantuan, ...(s.opsi || []).flatMap((o) => o.kode)].filter(Boolean);
     if (!menu.every((id) => petaMenu.has(id)) || !outlet.every((k) => petaOutlet.has(k))) return false;
