@@ -12,7 +12,8 @@ const { jalankanTugas } = require('./tugas');
 const { normalisasiNomor } = require('./config');
 
 // ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
-function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config) }) {
+// jedaMs: chat customer yang beruntun ditunggu sebentar lalu dijawab sekaligus. 0 = langsung.
+function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0 }) {
   const toko = buatToko({ db, config, sekarang });
   const customer = buatAlurCustomer(toko);
   const kasir = buatAlurKasir(toko, { mintaRating: customer.mintaRating });
@@ -37,10 +38,11 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
 
   // Satu transaksi: tanda "sudah diproses", perubahan data, dan pesan keluar tersimpan bersama atau tidak sama sekali
   const tahapPertama = db.transaction((pesan) => {
-    if (pesan.id) {
-      const baru = db.prepare('INSERT OR IGNORE INTO pesan_masuk (id, diterima_at) VALUES (?, ?)').run(pesan.id, toko.iso());
-      if (baru.changes === 0) return undefined;
-    }
+    const tandai = db.prepare('INSERT OR IGNORE INTO pesan_masuk (id, diterima_at) VALUES (?, ?)');
+    const bagian = pesan.bagian || [pesan];
+    const baru = bagian.filter((b) => !b.id || tandai.run(b.id, toko.iso()).changes > 0);
+    if (!baru.length) return undefined;
+    if (pesan.bagian) pesan.teks = baru.map((b) => b.teks).join('\n');
     if (peran(pesan).jenis === 'customer' && pesan.teks && !pesan.media) toko.ingat(pesan.jid, 'user', pesan.teks);
     return arahkan(pesan, { bolehAI: !!ai, agen: !!agen });
   });
@@ -62,11 +64,40 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
 
   // Pesan dari pengirim yang sama diproses berurutan
   const antrean = new Map();
-  function terima(pesan) {
+  function antrekan(pesan) {
     const berikut = (antrean.get(pesan.jid) || Promise.resolve()).then(() => proses(pesan))
       .catch((err) => console.error('❌ Antrean pesan:', err.message));
     antrean.set(pesan.jid, berikut);
     return berikut.finally(() => { if (antrean.get(pesan.jid) === berikut) antrean.delete(pesan.jid); });
+  }
+
+  // Customer sering memecah satu maksud jadi beberapa bubble
+  const tertunda = new Map();
+  function lepas(jid) {
+    const t = tertunda.get(jid);
+    if (!t) return;
+    tertunda.delete(jid);
+    clearTimeout(t.timer);
+    antrekan({ ...t.daftar[0], id: undefined, bagian: t.daftar }).then(t.selesai);
+  }
+
+  function terima(pesan) {
+    const bisaDitunggu = jedaMs > 0 && agen && pesan.teks && !pesan.media && peran(pesan).jenis === 'customer';
+    if (!bisaDitunggu) {
+      lepas(pesan.jid); // yang sudah ditunggu didahulukan, supaya urutannya tetap
+      return antrekan(pesan);
+    }
+    let t = tertunda.get(pesan.jid);
+    if (!t) {
+      t = { daftar: [], batas: Date.now() + jedaMs * 4 };
+      t.janji = new Promise((selesai) => { t.selesai = selesai; });
+      tertunda.set(pesan.jid, t);
+    }
+    t.daftar.push(pesan);
+    clearTimeout(t.timer);
+    // Ditunggu sampai diam sejenak, tapi tidak lebih dari batas
+    t.timer = setTimeout(() => lepas(pesan.jid), Math.max(0, Math.min(jedaMs, t.batas - Date.now())));
+    return t.janji;
   }
 
   return { terima, jalankanTugas: () => jalankanTugas(toko), toko, pusat, peran };

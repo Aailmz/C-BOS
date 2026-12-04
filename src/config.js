@@ -119,9 +119,13 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     web = { password: env.WEB_PASSWORD, port: angka('WEB_PORT', 3100), host: env.WEB_HOST || '127.0.0.1' };
   }
 
+  const jedaBalas = Number(env.JEDA_BALAS_DETIK || 4);
+  if (!(jedaBalas >= 0 && jedaBalas <= 30)) throw new Error('JEDA_BALAS_DETIK harus 0 sampai 30');
+
   return {
     web,
     menu,
+    jedaBalasMs: Math.round(jedaBalas * 1000),
     outlet,
     kasir,
     pusat,

@@ -268,3 +268,23 @@ test('"2 paket" sesudah diambil dianggap pesanan, bukan rating', async () => {
   assert.equal(rating(t), undefined);
   assert.deepEqual(t.sesi().keranjang, [{ id: 'P1', qty: 2 }]);
 });
+
+// ---------- chat beruntun ----------
+test('chat beruntun digabung jadi satu giliran; pesan dobel diabaikan', async () => {
+  const t = await siapkan([ucap('Siap, paket apa Kak?')], { jedaMs: 30 });
+  const pesan = (id, teks) => t.app.terima({ id, jid: CUST, teks });
+  await Promise.all([pesan('x1', 'halo'), pesan('x2', 'mau pesan'), pesan('x2', 'mau pesan'), pesan('x3', 'buat nanti sore')]);
+  assert.equal(t.diterima.length, 1);
+  assert.equal(t.diterima[0].at(-1).content, 'halo\nmau pesan\nbuat nanti sore');
+  assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE tujuan = ?").get(CUST).n, 1);
+});
+
+test('foto tidak mendahului chat yang masih ditunggu', async () => {
+  const t = await siapkan([ucap('Siap')], { jedaMs: 5000 });
+  const pertama = t.app.terima({ id: 'y1', jid: CUST, teks: 'ini ya' });
+  await t.app.terima({ id: 'y2', jid: CUST, teks: '', media: 'gambar', gambar: 'x.jpg' });
+  await pertama;
+  const balasan = t.db.prepare('SELECT teks FROM outbox WHERE tujuan = ? ORDER BY id').all(CUST).map((r) => r.teks);
+  assert.equal(balasan[0], 'Siap');
+  assert.equal(balasan.length, 2);
+});

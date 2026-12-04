@@ -11,7 +11,7 @@ const { buatWeb } = require('./web/server');
 
 const config = muatConfig();
 const db = bukaDb(config.dbPath);
-const app = buatApp({ db, config });
+const app = buatApp({ db, config, jedaMs: config.jedaBalasMs });
 
 if (config.menu.dummy) console.warn('⚠️  data/menu.json masih DUMMY.');
 if (config.kasir.size === 0) console.warn('⚠️  KASIR belum diisi di .env: tidak ada outlet yang bisa dibuka.');
