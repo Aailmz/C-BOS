@@ -1,28 +1,30 @@
 # Roscik PoS: bot pre-order WhatsApp (prototype)
 
 Customer pre-order lewat WhatsApp, bayar QR statis, lalu ambil di outlet. Satu nomor untuk semua outlet.
-Kasir bekerja lewat WhatsApp, kantor pusat memantau outlet dan menerima komplain.
+Kasir bekerja lewat WhatsApp, kantor pusat memantau outlet dan menangani komplain lewat web.
 
 > Status: **prototype**. Menu dan harga sudah diisi dari halaman order Roscik. Outlet di `data/outlet.json` masih **dummy**.
 
 ## Menjalankan
 
-Butuh Node.js 20 ke atas.
+Butuh Node.js 22 ke atas.
 
 ```bash
 npm install
 npm test        # semua tes otomatis
 npm run sim     # coba semua alur di terminal, tanpa WhatsApp
+npm run sim -- --web   # sama, plus web pusat di http://localhost:3100
+npm run cek-ai  # uji AI asli dengan kalimat contoh (butuh AI_* di .env)
 ```
 
 Dengan WhatsApp:
 
-1. Salin `.env.example` menjadi `.env`, isi `KASIR` dan `PUSAT`.
+1. Salin `.env.example` menjadi `.env`, isi `KASIR`, dan `WEB_PASSWORD` untuk web pusat.
 2. Taruh gambar QR per outlet di `data/qr/<KODE>.png` (atau `.jpg`).
 3. `npm start`, lalu scan QR dengan WhatsApp **nomor tes** (bukan nomor yang akan dipakai resmi).
 4. Dari nomor kasir kirim `buka`, lalu chat dari nomor customer.
 
-Nomor kasir dan pusat tidak bisa dipakai sebagai customer.
+Nomor kasir dan pusat tidak bisa dipakai sebagai customer. Menjalankan di server: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Alur
 
@@ -30,11 +32,15 @@ Nomor kasir dan pusat tidak bisa dipakai sebagai customer.
 tunggu kasir, ambil, rating.
 Bisa diketik kapan saja: `batal`, `kembali`, `ulang`, `status`, `bantuan` (ke kasir), `komplain` (ke pusat).
 
-**Kasir:** `buka`, `tutup`, `pesanan`, `lihat 12`, `lunas 12`, `siap 12`, `diambil 12`, `batal 12 <alasan>`,
+**Kasir** boleh menulis bebas kalau AI aktif ("si budi udah transfer", "ayam abis nih"), lihat bagian AI.
+Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`, `lihat 12`, `lunas 12`, `siap 12`, `diambil 12`, `batal 12 <alasan>`,
 `refund 12`, `habis <kode>`, `ada <kode>`, `habis ayam`, `ada ayam`, `stok`, `terjadwal`, `menu`, `balas 12 <pesan>`, `pindah 12 <outlet>`,
 `terima <outlet> 12`, `tolak <outlet> 12`.
 
-**Pusat:** `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`.
+**Pusat (web):** ringkasan per outlet (buka/belum, stok habis, pesanan, omzet, pre-order terjadwal), "Perlu perhatian"
+(refund, kasir tidak merespons, pesanan belum tuntas, rating rendah), komplain (baca, lihat foto, balas ke WhatsApp
+customer, tutup), dan rating. Opsional lewat WhatsApp (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`,
+`balas <no> <pesan>`, `selesai <no>`.
 
 ## Aturan yang dipegang kode
 
@@ -51,10 +57,26 @@ Bisa diketik kapan saja: `batal`, `kembali`, `ulang`, `status`, `bantuan` (ke ka
 
 ## AI
 
-Opsional dan mati secara bawaan. Kalau `AI_*` di `.env` diisi, AI hanya dipakai saat customer mengetik bebas di
-langkah memilih menu: ia mengembalikan kode item dan jumlah, divalidasi kode, lalu **harus disetujui customer**.
-AI tidak menulis balasan, tidak menentukan harga, dan tidak mengubah status. Yang dikirim ke penyedia AI hanya
-teks ketikan itu dan daftar menu (tanpa nama atau nomor customer, kecuali customer sendiri menulisnya).
+Opsional dan mati secara bawaan, aktif kalau `AI_*` di `.env` diisi (endpoint format OpenAI). AI tidak menulis
+balasan, tidak menentukan harga, dan tidak mengubah data sendiri.
+
+**Customer:** hanya saat mengetik bebas di langkah memilih menu. AI mengembalikan kode item dan jumlah, divalidasi
+kode, lalu harus disetujui customer. Yang dikirim ke penyedia AI hanya teks ketikan dan daftar menu.
+
+**Kasir:** untuk ketikan yang bukan perintah singkat. AI hanya menerjemahkan ke salah satu perintah yang sudah ada.
+
+- Yang mengubah sesuatu (lunas, siap, diambil, batal, refund, pindah, stok, buka/tutup, balas) selalu ditanyakan
+  "ya / tidak" dulu. Pertanyaan konfirmasi berlaku 3 menit.
+- Nomor dan nama pesanan hanya dipakai kalau benar tertulis di ketikan kasir. Dua pesanan yang cocok, tafsiran yang
+  meragukan, atau nomor dan nama yang tidak sejalan membuat bot bertanya dulu.
+- Yang dikirim ke penyedia AI: ketikan kasir, daftar menu, dan daftar outlet. Data pesanan dan customer dari database
+  tidak dikirim.
+- Kalau AI gagal atau mati, tidak ada yang dijalankan dan perintah singkat tetap bisa dipakai.
+
+Perintah singkat (`lunas 12`) langsung dijalankan tanpa konfirmasi. Ketikan berakhiran tanda tanya tidak pernah
+mengubah apa pun.
+
+AI tetap bisa salah menafsirkan. Pengamannya adalah kasir membaca pertanyaan konfirmasi sebelum menjawab "ya".
 
 ## Data
 
@@ -72,7 +94,9 @@ teks ketikan itu dan daftar menu (tanpa nama atau nomor customer, kecuali custom
 
 ```
 src/app.js          router peran, antrean per pengirim, transaksi
-src/alur/           percakapan customer, perintah kasir, perintah pusat
+src/alur/           percakapan customer, perintah kasir (singkat dan bebas), pusat
+src/web/            web pusat
+src/ai.js           penafsir ketikan bebas
 src/toko.js         aturan bisnis dan akses data
 src/wa.js           satu-satunya bagian yang tahu Baileys
 src/kirim.js        pengirim outbox dengan percobaan ulang
@@ -95,7 +119,7 @@ Tentang menu, yang juga perlu dicek:
 
 ## Belum ada
 
-Integrasi POS, panel web pusat, QRIS dinamis, WhatsApp API resmi, stiker, DM Instagram, Roscik Poin, big order.
+Integrasi POS, akun web per orang (sekarang satu password), kelola menu/QR dari web, QRIS dinamis, WhatsApp API resmi, stiker, DM Instagram, Roscik Poin, big order.
 Rekap pusat hanya menghitung pesanan lewat WhatsApp, bukan seluruh penjualan outlet.
 
 Baileys bukan API resmi WhatsApp, jadi nomor bisa diblokir. Untuk rollout banyak outlet gunakan API resmi.
