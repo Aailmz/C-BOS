@@ -104,6 +104,15 @@ CREATE TABLE IF NOT EXISTS tertunda_kasir (
   data TEXT NOT NULL,
   dibuat_at TEXT NOT NULL
 );
+-- Obrolan customer untuk konteks agent. Dibersihkan setelah 3 hari.
+CREATE TABLE IF NOT EXISTS riwayat (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  jid TEXT NOT NULL,
+  peran TEXT NOT NULL,
+  isi TEXT NOT NULL,
+  waktu TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_riwayat_jid ON riwayat (jid, id);
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tujuan TEXT NOT NULL,

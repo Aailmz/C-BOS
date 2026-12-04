@@ -54,6 +54,7 @@ function jalankanTugas(toko) {
       toko.kirimPusat(`🧾 Belum tuntas dari ${p.tanggal_ambil} | ${namaOutlet(p.outlet)} | ${kode(p.nomor)} | ${p.nama} (${p.jid.split('@')[0]}) | ${rp(p.total)} | ${p.status}`);
     }
 
+    db.prepare('DELETE FROM riwayat WHERE waktu < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
     db.prepare('DELETE FROM pesan_masuk WHERE diterima_at < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
   })();
 }

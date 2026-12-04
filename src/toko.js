@@ -28,8 +28,13 @@ function buatToko({ db, config, sekarang }) {
 
   // ---------- pesan keluar ----------
   // Pesan ditulis ke outbox di transaksi yang sama dengan perubahan datanya, lalu dikirim oleh transport.
+  const jidStaf = new Set([...config.kasir.keys(), ...config.pusat].map(jidDariNomor));
+  const ingat = (jid, peran, isi) => db.prepare('INSERT INTO riwayat (jid, peran, isi, waktu) VALUES (?, ?, ?, ?)').run(jid, peran, String(isi).slice(0, 2000), iso());
+
   function kirim(tujuan, teks, gambar = null) {
     db.prepare('INSERT INTO outbox (tujuan, teks, gambar, dibuat_at) VALUES (?, ?, ?, ?)').run(tujuan, teks, gambar, iso());
+    // Semua yang dilihat customer ikut jadi konteks agent, termasuk kabar dari kasir
+    if (!jidStaf.has(tujuan)) ingat(tujuan, 'assistant', teks);
   }
 
   function kirimKasir(outlet, teks, gambar = null) {
@@ -221,7 +226,7 @@ function buatToko({ db, config, sekarang }) {
 
   return {
     db, config, sekarang, iso, hariIni, petaMenu, petaOutlet,
-    kirim, kirimKasir, kirimPusat, catat,
+    kirim, ingat, kirimKasir, kirimPusat, catat,
     outletSudahBuka, outletTerima, setOutletBuka, idHabis, setHabis, tandaHabis, daftarBahan, bermasalah, pilihanItem,
     jamTercepat, jamAmbil, tanggalDepan, labelAmbil,
     rincian, teksRincian, nomorBaru, buatPesanan, pesanan, itemPesanan, pesananNomor,
