@@ -14,7 +14,7 @@ npm install
 npm test        # semua tes otomatis
 npm run sim     # coba semua alur di terminal, tanpa WhatsApp
 npm run sim -- --web   # sama, plus web pusat di http://localhost:3100
-npm run cek-ai  # uji AI asli dengan kalimat contoh (butuh AI_* di .env)
+npm run cek-ai  # uji AI asli: satu percakapan customer + ketikan kasir (butuh AI_* di .env)
 ```
 
 Dengan WhatsApp:
@@ -28,13 +28,15 @@ Nomor kasir dan pusat tidak bisa dipakai sebagai customer. Menjalankan di server
 
 ## Alur
 
-**Customer:** disapa sambil ditawari paket / ala carte, pilih menu (rasa, minuman), saus, minum, lalu ringkasan
-sekaligus pilih bayar: QR (kirim bukti, tunggu kasir) atau cash di kasir (sebut nomor, bayar). Sesudah `lunas`
+**Customer (AI aktif):** ngobrol biasa, tanpa angka atau kata perintah. Agent memahami ketikan bebas, mengerjakan
+koreksi ("jadi 3 aja", "ganti western"), menjawab soal menu, dan menuntun sesuai urutan: paket / ala carte, saus,
+minum, ringkasan, bayar QR (kirim bukti, tunggu kasir) atau cash di kasir (sebut nomor, bayar). Sesudah `lunas`
 pesanan disiapkan, diambil, lalu rating.
 Yang ditanya hanya kalau perlu: **outlet** (kalau lebih dari satu yang buka dan belum pernah pesan), **nama** (sekali,
-sebelum ringkasan pertama; berikutnya disapa pakai nama), **tanggal** (hampers). Jam ambil bawaannya secepatnya,
-bisa diganti di ringkasan (ketik `jam` atau langsung `17.30`).
-Bisa diketik kapan saja: `batal`, `kembali`, `ulang`, `status`, `bantuan` (ke kasir), `komplain` (ke pusat).
+menjelang ringkasan pertama; berikutnya disapa pakai nama), **tanggal** (hampers).
+
+**Customer (cadangan, AI mati atau gagal):** urutan yang sama lewat menu bernomor, keranjang terbawa. Perintah yang
+berlaku di sini: `batal`, `kembali`, `ulang`, `status`, `bantuan` (ke kasir), `komplain` (ke pusat).
 
 **Kasir** boleh menulis bebas kalau AI aktif ("si budi udah transfer", "ayam abis nih"), lihat bagian AI.
 Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`, `lihat 12`, `lunas 12`, `siap 12`, `diambil 12`, `batal 12 <alasan>`,
@@ -63,11 +65,24 @@ customer, tutup), dan rating. Opsional lewat WhatsApp (`PUSAT`): `rekap`, `rekap
 
 ## AI
 
-Opsional dan mati secara bawaan, aktif kalau `AI_*` di `.env` diisi (endpoint format OpenAI). AI tidak menulis
-balasan, tidak menentukan harga, dan tidak mengubah data sendiri.
+Aktif kalau `AI_*` di `.env` diisi (endpoint format OpenAI). Untuk customer, model harus mendukung *tool calling*.
 
-**Customer:** hanya saat mengetik bebas di langkah memilih menu. AI mengembalikan kode item dan jumlah, divalidasi
-kode, lalu harus disetujui customer. Yang dikirim ke penyedia AI hanya teks ketikan dan daftar menu.
+**Customer (agent):** AI memegang obrolan dan memilih tool; **kode** yang memegang data (`src/agen/`).
+
+- Keranjang, harga, stok, outlet, dan pembuatan pesanan hanya lewat tool yang divalidasi kode. Menu karangan, stok
+  habis, dan nama yang tidak disebut customer ditolak.
+- Ringkasan, nomor pesanan, QR, dan instruksi bayar disusun kode, bukan AI.
+- Pesanan baru bisa dibuat kalau ringkasan terbaru sudah tampil di pesan sebelumnya **dan** pesan terakhir customer
+  menyebut cara bayarnya.
+- Balasan yang mengaku sudah mencatat / sudah lunas / sudah diteruskan padahal tidak, atau menyebut harga yang tidak
+  ada, ditahan dan diperbaiki sekali; kalau masih salah, diganti pesan dari kode.
+- AI tidak bisa menandai lunas. Itu tetap hanya perintah kasir.
+- Yang dikirim ke penyedia AI: isi chat customer 6 jam terakhir (termasuk balasan bot dan pesan kasir), nama,
+  keranjang, status pesanan, daftar menu dan outlet. Nomor telepon tidak dikirim, kecuali diketik di chat.
+  Riwayat chat dihapus dari database setelah 3 hari.
+
+Pengaman di atas mencegah kesalahan yang menyangkut data dan uang, tapi AI tetap bisa salah paham atau salah bicara.
+Ringkasan sebelum bayar adalah pemeriksaan terakhir oleh customer.
 
 **Kasir:** untuk ketikan yang bukan perintah singkat. AI hanya menerjemahkan ke salah satu perintah yang sudah ada.
 
@@ -82,7 +97,7 @@ kode, lalu harus disetujui customer. Yang dikirim ke penyedia AI hanya teks keti
 Perintah singkat (`lunas 12`) langsung dijalankan tanpa konfirmasi. Ketikan berakhiran tanda tanya tidak pernah
 mengubah apa pun.
 
-AI tetap bisa salah menafsirkan. Pengamannya adalah kasir membaca pertanyaan konfirmasi sebelum menjawab "ya".
+AI tetap bisa salah menafsirkan ketikan kasir. Pengamannya adalah kasir membaca pertanyaan konfirmasi sebelum menjawab "ya".
 
 ## Data
 
@@ -102,7 +117,8 @@ AI tetap bisa salah menafsirkan. Pengamannya adalah kasir membaca pertanyaan kon
 src/app.js          router peran, antrean per pengirim, transaksi
 src/alur/           percakapan customer, perintah kasir (singkat dan bebas), pusat
 src/web/            web pusat
-src/ai.js           penafsir ketikan bebas
+src/agen/           agent percakapan customer (instruksi, tool, pengaman)
+src/ai.js           penafsir ketikan kasir (dan cadangan menu customer)
 src/toko.js         aturan bisnis dan akses data
 src/wa.js           satu-satunya bagian yang tahu Baileys
 src/kirim.js        pengirim outbox dengan percobaan ulang

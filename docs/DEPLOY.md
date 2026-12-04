@@ -53,8 +53,9 @@ Cek AI sebelum bot dinyalakan:
 npm run cek-ai
 ```
 
-Baris `BEDA` berarti tafsirannya tidak sesuai harapan. Perubahan data tetap butuh "ya" dari kasir, tapi kalau banyak
-yang `BEDA`, pertimbangkan model lain.
+Pertama keluar satu percakapan customer (pesan, koreksi, sampai bayar cash), lalu terjemahan ketikan kasir. Baca
+balasannya: itu gaya bicara yang akan dilihat customer. Kalau percakapan customer `BEDA` berulang kali, atau banyak
+baris kasir `BEDA`, pertimbangkan model lain. Model harus mendukung *tool calling*.
 
 ## 3. Nyalakan
 
