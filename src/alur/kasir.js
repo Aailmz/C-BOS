@@ -81,7 +81,7 @@ function buatAlurKasir(toko, { mintaRating }) {
       const daftar = db.prepare(`SELECT * FROM pesanan WHERE tanggal_ambil = ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY jam_ambil, nomor`)
         .all(toko.hariIni(), outlet, ...STATUS_AKTIF);
       if (daftar.length === 0) return balas('Tidak ada pesanan berjalan.');
-      return balas(daftar.map((p) => `${kode(p.nomor)} | ${p.jam_ambil} | ${p.nama} | ${rp(p.total)} | ${LABEL_STATUS[p.status]}${p.status === 'MENUNGGU_BAYAR' && p.bukti_at ? ' (ada bukti, CEK)' : ''}`).join('\n'));
+      return balas(daftar.map((p) => `${kode(p.nomor)} | ${p.jam_ambil} | ${p.nama} | ${rp(p.total)} | ${LABEL_STATUS[p.status]}${p.metode === 'TUNAI' ? ' | cash' : ''}${p.status === 'MENUNGGU_BAYAR' && p.bukti_at ? ' (ada bukti, CEK)' : ''}`).join('\n'));
     }
     if (t === 'terjadwal') {
       const daftar = db.prepare(`SELECT * FROM pesanan WHERE tanggal_ambil > ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY tanggal_ambil, jam_ambil`)
@@ -130,7 +130,10 @@ function buatAlurKasir(toko, { mintaRating }) {
         // KEDALUWARSA boleh dihidupkan lagi: uangnya sudah masuk, kasir yang memutuskan
         if (!toko.ubahStatus(p.id, ['MENUNGGU_BAYAR', 'KEDALUWARSA'], 'DIPROSES', { lunas_at: toko.iso() })) return salahStatus();
         toko.catat(jid, 'LUNAS', p.id, String(p.total));
-        toko.kirim(p.jid, `✅ Pembayaran pesanan *${kode(p.nomor)}* diterima. Pesanan sedang disiapkan, ambil di ${o.nama} ${toko.labelAmbil(p.tanggal_ambil)} jam *${p.jam_ambil}* ya, Kak ${p.nama}.`);
+        // Customer cash biasanya sedang menunggu di outlet, jadi jam rencananya tidak diulang
+        toko.kirim(p.jid, p.metode === 'TUNAI'
+          ? `✅ Pembayaran pesanan *${kode(p.nomor)}* diterima. Pesanan sedang disiapkan, aku kabari kalau sudah siap ya, Kak ${p.nama}.`
+          : `✅ Pembayaran pesanan *${kode(p.nomor)}* diterima. Pesanan sedang disiapkan, ambil di ${o.nama} ${toko.labelAmbil(p.tanggal_ambil)} jam *${p.jam_ambil}* ya, Kak ${p.nama}.`);
         return balas(`✅ LUNAS ${rp(p.total)}. Kerjakan:\n${toko.teksPesanan(p)}`);
       }
 

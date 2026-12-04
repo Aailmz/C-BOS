@@ -113,7 +113,7 @@ ${tabel(['No', 'Ambil', 'Nama', 'Isi', 'Total', 'Status'], pesanan.map((p) => [
     esc(p.nama),
     p.items.map((i) => `${i.qty}x ${esc(i.nama)}`).join('<br>'),
     rp(p.total),
-    `${esc(LABEL_STATUS[p.status])}${p.batal_alasan ? `<br><span class="redup">${esc(p.batal_alasan)}</span>` : ''}${p.perlu_refund && !p.refund_at ? '<br><span class="awas">belum refund</span>' : ''}`,
+    `${esc(LABEL_STATUS[p.status])}${p.metode === 'TUNAI' ? ' · cash' : ''}${p.batal_alasan ? `<br><span class="redup">${esc(p.batal_alasan)}</span>` : ''}${p.perlu_refund && !p.refund_at ? '<br><span class="awas">belum refund</span>' : ''}`,
   ]), 'Belum ada pesanan.')}`,
   });
 }

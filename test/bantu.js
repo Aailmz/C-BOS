@@ -53,7 +53,8 @@ function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI
   async function pesan(dari = CUST, nama = 'Budi') {
     await siap;
     await banyak(dari, 'halo', nama, '1', '1', '1', '2', '0', '0', '1');
-    await kirim(dari, '1');
+    await kirim(dari, '1'); // lanjut bayar
+    await kirim(dari, '1'); // QR
     return pesananTerakhir();
   }
 

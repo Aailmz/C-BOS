@@ -152,14 +152,14 @@ function buatToko({ db, config, sekarang }) {
       .get(terjadwal ? 'TERJADWAL' : hariIni(), outlet, terjadwal ? NOMOR_TERJADWAL : 1).terakhir;
   }
 
-  function buatPesanan({ outlet, jid, nama, jam, keranjang, tanggalAmbil = null }) {
+  function buatPesanan({ outlet, jid, nama, jam, keranjang, tanggalAmbil = null, metode = 'QR' }) {
     const r = rincian(keranjang);
     const ambil = tanggalAmbil && tanggalAmbil > hariIni() ? tanggalAmbil : hariIni();
     const nomor = nomorBaru(outlet, ambil > hariIni());
     const { lastInsertRowid } = db.prepare(`INSERT INTO pesanan
-      (tanggal, tanggal_ambil, outlet, nomor, jid, nama, status, jam_ambil, subtotal, pajak, total, dibuat_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'MENUNGGU_BAYAR', ?, ?, ?, ?, ?)`)
-      .run(hariIni(), ambil, outlet, nomor, jid, nama, jam, r.subtotal, r.pajak, r.total, iso());
+      (tanggal, tanggal_ambil, outlet, nomor, jid, nama, status, jam_ambil, subtotal, pajak, total, dibuat_at, metode)
+      VALUES (?, ?, ?, ?, ?, ?, 'MENUNGGU_BAYAR', ?, ?, ?, ?, ?, ?)`)
+      .run(hariIni(), ambil, outlet, nomor, jid, nama, jam, r.subtotal, r.pajak, r.total, iso(), metode);
     const tambah = db.prepare('INSERT INTO pesanan_item (pesanan_id, menu_id, nama, harga, qty, pilihan) VALUES (?, ?, ?, ?, ?, ?)');
     for (const b of r.baris) tambah.run(lastInsertRowid, b.id, b.nama, b.harga, b.qty, b.pilihan);
     return pesanan(Number(lastInsertRowid));
@@ -191,7 +191,7 @@ function buatToko({ db, config, sekarang }) {
   function teksPesanan(p) {
     const baris = itemPesanan(p.id).map((i) => `- ${i.qty}x ${i.nama}`);
     const kapan = p.tanggal_ambil > hariIni() ? `${labelTanggal(p.tanggal_ambil)} ` : '';
-    return `${kode(p.nomor)} | ${p.nama} | ambil ${kapan}${p.jam_ambil} | ${rp(p.total)}\n${baris.join('\n')}`;
+    return `${kode(p.nomor)} | ${p.nama} | ambil ${kapan}${p.jam_ambil} | ${rp(p.total)}${p.metode === 'TUNAI' ? ' | CASH' : ''}\n${baris.join('\n')}`;
   }
 
   // ---------- pelanggan dan sesi ----------

@@ -28,8 +28,8 @@ Nomor kasir dan pusat tidak bisa dipakai sebagai customer. Menjalankan di server
 
 ## Alur
 
-**Customer:** nama, pilih outlet, paket / ala carte, kelompok menu, pilihan (rasa, minuman), saus, minum, tanggal (khusus hampers), jam ambil, ringkasan, bayar, kirim bukti,
-tunggu kasir, ambil, rating.
+**Customer:** nama, pilih outlet, paket / ala carte, kelompok menu, pilihan (rasa, minuman), saus, minum, tanggal (khusus hampers), jam ambil, ringkasan, pilih bayar:
+QR (kirim bukti, tunggu kasir) atau cash di kasir (sebut nomor, bayar), lalu disiapkan, ambil, rating.
 Bisa diketik kapan saja: `batal`, `kembali`, `ulang`, `status`, `bantuan` (ke kasir), `komplain` (ke pusat).
 
 **Kasir** boleh menulis bebas kalau AI aktif ("si budi udah transfer", "ayam abis nih"), lihat bagian AI.
@@ -46,6 +46,8 @@ customer, tutup), dan rating. Opsional lewat WhatsApp (`PUSAT`): `rekap`, `rekap
 
 - Pesanan hanya menjadi lunas lewat perintah `lunas` dari kasir outlet tersebut. Foto bukti atau pengakuan
   customer tidak mengubah status.
+- Cash: tidak dimasak sebelum kasir mengetik `lunas`. Hangus kalau belum dibayar sampai `BATAS_BAYAR_MENIT`
+  sesudah jam rencana datang. Pre-order untuk hari lain (hampers) hanya bisa QR.
 - Satu customer hanya boleh punya satu pesanan yang belum dibayar.
 - Belum dibayar dan tanpa bukti: kedaluwarsa setelah `BATAS_BAYAR_MENIT`. Dengan bukti: kasir diingatkan,
   lalu dinaikkan ke pusat.
@@ -105,7 +107,7 @@ src/tugas.js        tugas berkala (kedaluwarsa, pengingat)
 
 ## Asumsi sementara (perlu dikonfirmasi)
 
-Bayar QR di muka, pre-order hari yang sama (kecuali hampers, H-3), menu dan harga seragam, disiapkan setelah lunas,
+Bayar QR di muka atau cash di kasir (disiapkan setelah dibayar), pre-order hari yang sama (kecuali hampers, H-3), menu dan harga seragam, disiapkan setelah lunas,
 refund manual, jam 10.00-22.00 dengan pesanan terakhir 21.30, harga sudah termasuk pajak.
 
 Tentang menu, yang juga perlu dicek:

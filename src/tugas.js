@@ -16,10 +16,16 @@ function jalankanTugas(toko) {
   db.transaction(() => {
     // Belum dibayar dan tidak ada bukti/klaim apa pun
     for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'MENUNGGU_BAYAR' AND bukti_at IS NULL").all()) {
-      if (p.tanggal === hariIni && !lewat(p.dibuat_at, config.batasBayarMenit)) continue;
+      // Cash dibayar saat datang, jadi batasnya dihitung dari jam rencana datang, bukan dari saat memesan
+      const belumLewat = p.metode === 'TUNAI'
+        ? menitHari(sekarang) <= keMenit(p.jam_ambil) + config.batasBayarMenit
+        : !lewat(p.dibuat_at, config.batasBayarMenit);
+      if (p.tanggal === hariIni && belumLewat) continue;
       if (!toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'KEDALUWARSA')) continue;
       if (p.tanggal !== hariIni) continue;
-      toko.kirim(p.jid, `Pesanan ${kode(p.nomor)} kedaluwarsa karena belum ada pembayaran. Jangan dibayar ya. Ketik *pesan* untuk pesan lagi. Kalau sudah terlanjur transfer, kirim buktinya ke sini 🙏`);
+      toko.kirim(p.jid, p.metode === 'TUNAI'
+        ? `Pesanan ${kode(p.nomor)} hangus karena belum dibayar di kasir. Ketik *pesan* kalau mau pesan lagi 🙏`
+        : `Pesanan ${kode(p.nomor)} kedaluwarsa karena belum ada pembayaran. Jangan dibayar ya. Ketik *pesan* untuk pesan lagi. Kalau sudah terlanjur transfer, kirim buktinya ke sini 🙏`);
       toko.kirimKasir(p.outlet, `⌛ ${kode(p.nomor)} (${p.nama}) kedaluwarsa, belum dibayar.`);
     }
 

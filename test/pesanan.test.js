@@ -144,7 +144,7 @@ test('menu habis: yang belum bayar dibatalkan otomatis, yang sudah bayar diserah
 test('item yang habis sebelum konfirmasi tidak ikut dipesan', async () => {
   const t = buat();
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0', '1');
+  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0', '1', '1');
   await t.kirim(KASIR1, 'habis P1');
   assert.match(await t.kirim(CUST, '1'), /barusan habis/);
   assert.equal(t.pesananTerakhir(), undefined);
@@ -190,7 +190,7 @@ test('jam order habis di tengah menyusun pesanan', async () => {
   const t = buat();
   await t.siap;
   t.maju(9 * 60 + 20); // 21:20 WIB
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0', '1');
+  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0', '1', '1');
   t.maju(15);
   assert.match(await t.kirim(CUST, '1'), /Pre-order diterima jam/);
   assert.equal(t.pesananTerakhir(), undefined);
@@ -213,7 +213,7 @@ test('pelanggan lama disapa namanya dan bisa pesan seperti terakhir', async () =
   const sapaan = await t.kirim(CUST, 'halo');
   assert.match(sapaan, /Halo Kak Budi/);
   assert.match(sapaan, /Pesan seperti terakhir/);
-  await t.banyak(CUST, '3', '1', '1');
+  await t.banyak(CUST, '3', '1', '1', '1');
   assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM pesanan').get().n, 2);
   assert.equal(t.pesananTerakhir().total, 30000);
 });

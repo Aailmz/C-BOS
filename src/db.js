@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS pesanan (
   jumlah_diingatkan INTEGER NOT NULL DEFAULT 0,
   diingatkan_at TEXT,
   telat_diingatkan INTEGER NOT NULL DEFAULT 0,
+  metode TEXT NOT NULL DEFAULT 'QR',
   UNIQUE (tanggal, outlet, nomor)
 );
 CREATE INDEX IF NOT EXISTS idx_pesanan_jid ON pesanan (jid, tanggal);
@@ -137,6 +138,7 @@ function bukaDb(file) {
   if (!punya('pesanan_item', 'pilihan')) db.exec('ALTER TABLE pesanan_item ADD COLUMN pilihan TEXT');
   if (!punya('komplain', 'gambar')) db.exec('ALTER TABLE komplain ADD COLUMN gambar TEXT');
   if (!punya('pesanan', 'tanggal_ambil')) db.exec('ALTER TABLE pesanan ADD COLUMN tanggal_ambil TEXT; UPDATE pesanan SET tanggal_ambil = tanggal');
+  if (!punya('pesanan', 'metode')) db.exec("ALTER TABLE pesanan ADD COLUMN metode TEXT NOT NULL DEFAULT 'QR'");
   return db;
 }
 

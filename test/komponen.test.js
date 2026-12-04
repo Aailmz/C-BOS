@@ -67,7 +67,7 @@ test('usulan AI tidak masuk keranjang sebelum disetujui customer', async () => {
   assert.match(await t.kirim(CUST, '2'), /\*Paket\*/);
   await t.kirim(CUST, 'yang nasi mandhi dua ya');
   await t.kirim(CUST, 'ya');
-  await t.banyak(CUST, '2', '0', '0', '1', '1');
+  await t.banyak(CUST, '2', '0', '0', '1', '1', '1');
   assert.equal(t.pesananTerakhir().total, 76000);
 });
 

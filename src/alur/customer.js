@@ -154,7 +154,7 @@ function buatAlurCustomer(toko) {
   }
 
   // ---------- buat pesanan ----------
-  function konfirmasiPesanan(c) {
+  function konfirmasiPesanan(c, metode = 'QR') {
     const unpaid = toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
     if (unpaid) {
       balas(c, `Masih ada pesanan ${kode(unpaid.nomor)} yang belum dibayar. Selesaikan dulu, atau ketik *batal* untuk membatalkannya.`);
@@ -181,10 +181,17 @@ function buatAlurCustomer(toko) {
       return;
     }
 
-    const p = toko.buatPesanan({ outlet: c.s.outlet, jid: c.jid, nama: c.p.nama, jam: jamAmbil, keranjang: c.s.keranjang, tanggalAmbil: c.s.tanggal });
+    const p = toko.buatPesanan({ outlet: c.s.outlet, jid: c.jid, nama: c.p.nama, jam: jamAmbil, keranjang: c.s.keranjang, tanggalAmbil: c.s.tanggal, metode });
     const o = outletDipilih(c);
     db.prepare('UPDATE pelanggan SET outlet_terakhir = ? WHERE jid = ?').run(o.kode, c.jid);
     toko.catat(c.jid, 'BUAT_PESANAN', p.id);
+
+    if (metode === 'TUNAI') {
+      pesananTunai(c, p, o);
+      toko.resetSesi(c.jid);
+      c.buang = true;
+      return;
+    }
 
     const qr = ['png', 'jpg', 'jpeg'].map((x) => path.join(config.dirQr, `${o.kode}.${x}`)).find((f) => fs.existsSync(f));
     balas(c, [
@@ -205,6 +212,23 @@ function buatAlurCustomer(toko) {
 
     toko.resetSesi(c.jid);
     c.buang = true;
+  }
+
+  // Cash: tidak ada yang dimasak sebelum uangnya diterima kasir
+  function pesananTunai(c, p, o) {
+    balas(c, [
+      `Pesanan *${kode(p.nomor)}* di *${o.nama}* sudah dicatat 📝`,
+      `Total bayar: *${rp(p.total)}*, *cash di kasir*.`,
+      '',
+      `Datang ke ${o.alamat}, sebutkan nomor *${kode(p.nomor)}* ke kasir lalu bayar. Pesanan baru disiapkan setelah dibayar (sekitar ${config.siapMenit} menit).`,
+      `Rencana datang: jam *${p.jam_ambil}*. Belum dibayar sampai ${config.batasBayarMenit} menit sesudahnya, pesanan hangus.`,
+    ].join('\n'));
+    toko.kirimKasir(o.kode, [
+      `🆕 PESANAN BARU (bayar CASH di kasir)`,
+      toko.teksPesanan(p),
+      '',
+      `Jangan dimasak dulu. Kalau uangnya sudah diterima, balas: lunas ${p.nomor}`,
+    ].join('\n'));
   }
 
   // ---------- usulan AI ----------
@@ -543,7 +567,7 @@ function buatAlurCustomer(toko) {
           '',
           toko.teksRincian(toko.rincian(c.s.keranjang)),
           '',
-          '1. Pesan & bayar',
+          '1. Lanjut bayar',
           '2. Tambah menu',
           '3. Hapus item',
           '4. Ganti jam',
@@ -552,7 +576,8 @@ function buatAlurCustomer(toko) {
         ].join('\n'));
       },
       jawab(c, teks) {
-        if (parse.ya(teks)) return konfirmasiPesanan(c);
+        // Pre-order untuk hari lain wajib dibayar di muka, jadi tidak ditawari cash
+        if (parse.ya(teks)) return c.s.tanggal ? konfirmasiPesanan(c) : ke(c, 'BAYAR');
         switch (parse.angka(teks)) {
           case 0:
             balas(c, 'Oke, pesanan dibatalkan. Ketik *pesan* kalau mau mulai lagi 🙏');
@@ -567,6 +592,18 @@ function buatAlurCustomer(toko) {
             balas(c, 'Balas pakai angka ya 🙏');
             return LANGKAH.RINGKASAN.tampil(c);
         }
+      },
+    },
+
+    BAYAR: {
+      tampil: (c) => balas(c, 'Bayarnya mau gimana, Kak?\n1. QR (transfer sekarang)\n2. Cash di kasir\n0 untuk kembali.'),
+      jawab(c, teks) {
+        const t = parse.rapikan(teks);
+        if (t === '0') return ke(c, 'RINGKASAN');
+        if (/^(1|qr|qris|transfer|tf)$/.test(t)) return konfirmasiPesanan(c, 'QR');
+        if (/^(2|cash|tunai|kes|cash di kasir|bayar di kasir|di kasir)$/.test(t)) return konfirmasiPesanan(c, 'TUNAI');
+        balas(c, 'Balas 1 atau 2 ya 🙏');
+        return LANGKAH.BAYAR.tampil(c);
       },
     },
 
@@ -699,7 +736,7 @@ function buatAlurCustomer(toko) {
     if (p && toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'BATAL', { batal_alasan: 'dibatalkan customer' })) {
       toko.catat(c.jid, 'BATAL_OLEH_CUSTOMER', p.id);
       toko.kirimKasir(p.outlet, `❌ ${kode(p.nomor)} (${p.nama}) dibatalkan customer sebelum bayar.`);
-      return balas(c, `Pesanan ${kode(p.nomor)} dibatalkan. Kalau ternyata sudah terlanjur transfer, ketik *bantuan* ya.`);
+      return balas(c, `Pesanan ${kode(p.nomor)} dibatalkan.${p.metode === 'TUNAI' ? '' : ' Kalau ternyata sudah terlanjur transfer, ketik *bantuan* ya.'}`);
     }
     // Sudah ada uang atau sudah disiapkan: keputusan ada di kasir, bot tidak membatalkan sendiri
     const q = aktif[aktif.length - 1];
@@ -712,7 +749,9 @@ function buatAlurCustomer(toko) {
     if (aktif.length === 0) return balas(c, 'Tidak ada pesanan yang sedang berjalan. Ketik *pesan* untuk mulai.');
     return balas(c, aktif.map((p) => {
       const o = petaOutlet.get(p.outlet);
-      const status = p.status === 'MENUNGGU_BAYAR' && p.bukti_at ? 'bukti bayar sedang dicek kasir' : LABEL_STATUS[p.status];
+      let status = LABEL_STATUS[p.status];
+      if (p.status === 'MENUNGGU_BAYAR' && p.metode === 'TUNAI') status = 'menunggu pembayaran cash di kasir';
+      else if (p.status === 'MENUNGGU_BAYAR' && p.bukti_at) status = 'bukti bayar sedang dicek kasir';
       return `Pesanan ${kode(p.nomor)} di ${o?.nama || p.outlet}: *${status}*, ambil ${toko.labelAmbil(p.tanggal_ambil)} jam ${p.jam_ambil}, total ${rp(p.total)}`;
     }).join('\n'));
   }
@@ -727,7 +766,7 @@ function buatAlurCustomer(toko) {
 
   const KEMBALI = {
     OUTLET_LAGI: 'AWAL', KATEGORI: 'OUTLET', GRUP: 'KATEGORI', ITEM: 'KATEGORI', PILIHAN: 'KATEGORI', LAGI: 'KATEGORI', TAMBAHAN: 'LAGI',
-    MINUM: 'TAMBAHAN', TANGGAL: 'MINUM', JAM: 'MINUM', RINGKASAN: 'JAM', HAPUS: 'RINGKASAN',
+    MINUM: 'TAMBAHAN', TANGGAL: 'MINUM', JAM: 'MINUM', RINGKASAN: 'JAM', HAPUS: 'RINGKASAN', BAYAR: 'RINGKASAN',
   };
 
   function perintahKembali(c) {
@@ -748,6 +787,9 @@ function buatAlurCustomer(toko) {
   function diAwal(c, teks) {
     const aktif = toko.pesananAktifPelanggan(c.jid);
     const unpaid = aktif.find((p) => p.status === 'MENUNGGU_BAYAR');
+    if (unpaid?.metode === 'TUNAI') {
+      return balas(c, `Pesanan ${kode(unpaid.nomor)} (${rp(unpaid.total)}) menunggu pembayaran cash. Sebutkan nomornya ke kasir ${petaOutlet.get(unpaid.outlet)?.nama || unpaid.outlet}, atau ketik *batal*.`);
+    }
     if (unpaid) {
       return balas(c, unpaid.bukti_at
         ? `Bukti bayar pesanan ${kode(unpaid.nomor)} sedang dicek kasir ya, tunggu sebentar 🙏`
@@ -767,6 +809,7 @@ function buatAlurCustomer(toko) {
       .get(c.jid, toko.hariIni());
     const p = aktif || kedaluwarsa;
     if (!p) return balas(c, 'Maaf, aku baru bisa baca pesan teks. Untuk komplain dengan foto, ketik *komplain* dulu ya.');
+    if (p.metode === 'TUNAI') return balas(c, `Pesanan ${kode(p.nomor)} dibayar cash di kasir ya, tidak perlu kirim bukti. Mau ganti transfer? Ketik *batal* lalu pesan lagi.`);
     if (!pesan.gambar) return balas(c, 'Fotonya gagal terunduh, boleh kirim ulang ya 🙏');
 
     db.prepare('UPDATE pesanan SET bukti_at = ?, jumlah_diingatkan = 0, diingatkan_at = NULL WHERE id = ?').run(toko.iso(), p.id);
@@ -803,6 +846,10 @@ function buatAlurCustomer(toko) {
 
     if (KLAIM_BAYAR.test(t)) {
       const p = toko.pesananAktifPelanggan(c.jid).find((x) => x.status === 'MENUNGGU_BAYAR');
+      if (p?.metode === 'TUNAI') {
+        toko.kirimKasir(p.outlet, `💬 ${p.nama} bilang sudah bayar cash ${kode(p.nomor)} (${rp(p.total)}). Kalau uangnya sudah diterima, balas: lunas ${p.nomor}`);
+        return balas(c, 'Sudah aku sampaikan ke kasir ya 🙏');
+      }
       if (p) {
         if (!p.bukti_at) {
           db.prepare('UPDATE pesanan SET bukti_at = ? WHERE id = ?').run(toko.iso(), p.id);

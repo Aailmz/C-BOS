@@ -28,7 +28,7 @@ test('paket dipilih lewat kelompok, rasa ditanyakan, dan tercatat di tiket kasir
   assert.match(await t.kirim(CUST, '1x2'), /Rasa untuk \*2x Paket Mantap 1\*/);
   assert.match(await t.kirim(CUST, '3'), /pakai angka/);
   await t.kirim(CUST, '2');
-  await t.banyak(CUST, '2', '1', '0', '1', '1');
+  await t.banyak(CUST, '2', '1', '0', '1', '1', '1');
   assert.equal(t.pesananTerakhir().total, 2 * 27500 + 6000);
   assert.match(t.balasan(KASIR1), /2x Paket Mantap 1 \(Western\)\n- 1x Sambal Korek 35 ml/);
 });
@@ -36,7 +36,7 @@ test('paket dipilih lewat kelompok, rasa ditanyakan, dan tercatat di tiket kasir
 test('dua rasa berbeda jadi baris terpisah, dan pesan seperti terakhir membawa rasanya', async () => {
   const t = buat({ dirData });
   await sampaiPaket(t);
-  await t.banyak(CUST, '1', '1', '1', '1', '1', '1', '1', '2', '2', '0', '0', '1');
+  await t.banyak(CUST, '1', '1', '1', '1', '1', '1', '1', '2', '2', '0', '0', '1', '1');
   assert.match(await t.kirim(CUST, '1'), /Pesanan \*#001\*/);
   const items = t.db.prepare('SELECT nama FROM pesanan_item ORDER BY id').all().map((i) => i.nama);
   assert.deepEqual(items, ['Paket Mantap 1 (Original)', 'Paket Mantap 1 (Western)']);
@@ -99,7 +99,7 @@ test('habis ayam menutup semua menu berayam; ada ayam membukanya tanpa menghapus
 test('habis ayam: yang belum bayar dibatalkan, yang sudah bayar diserahkan ke kasir', async () => {
   const t = buat({ dirData });
   await sampaiPaket(t);
-  await t.banyak(CUST, '1', '1', '1', '2', '0', '0', '1', '1');
+  await t.banyak(CUST, '1', '1', '1', '2', '0', '0', '1', '1', '1');
   const balasan = await t.kirim(KASIR1, 'habis ayam');
   assert.match(balasan, /otomatis dibatalkan: #001/);
   assert.equal(t.pesananTerakhir().status, 'BATAL');
