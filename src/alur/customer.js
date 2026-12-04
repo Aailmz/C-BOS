@@ -182,6 +182,14 @@ function buatAlurCustomer(toko) {
     ].join('\n');
   }
 
+  // Sekali per versi ringkasan: ringkasan yang sama ditampilkan ulang tidak diberi stiker lagi
+  function stikerRingkasan(c) {
+    const versi = JSON.stringify([c.s.keranjang, c.s.outlet, c.s.jam ?? null, c.s.tanggal ?? null, c.s.ganti ?? null]);
+    if (c.s.stikerRingkasan === versi) return;
+    c.s.stikerRingkasan = versi;
+    toko.kirimStiker(c.jid, 'ringkasan');
+  }
+
   // ---------- buat pesanan ----------
   function konfirmasiPesanan(c, metode = 'QR') {
     const unpaid = toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
@@ -225,6 +233,7 @@ function buatAlurCustomer(toko) {
     if (metode === 'TUNAI') return pesananTunai(c, p, o);
 
     const qr = qrOutlet(o.kode);
+    if (qr) toko.kirimStiker(c.jid, 'qr');
     balas(c, [
       `Pesanan *${kode(p.nomor)}* di *${o.nama}* sudah dicatat 📝`,
       ...(p.tanggal_ambil > p.tanggal ? [`Diambil *${toko.labelAmbil(p.tanggal_ambil)}* jam *${p.jam_ambil}*.`] : []),
@@ -260,6 +269,7 @@ function buatAlurCustomer(toko) {
     }
     const qr = qrOutlet(p.outlet);
     if (!qr) return false;
+    toko.kirimStiker(c.jid, 'qr');
     balas(c, `Ini QR untuk pesanan *${kode(p.nomor)}*, total *${rp(p.total)}*. Sesudah bayar, kirim foto buktinya ke sini ya.`, qr);
     return true;
   }
@@ -654,6 +664,7 @@ function buatAlurCustomer(toko) {
           delete c.s.jam;
           return ke(c, 'JAM');
         }
+        stikerRingkasan(c);
         return balas(c, [
           teksRingkasan(c, jamAmbil),
           '',
@@ -1018,7 +1029,7 @@ function buatAlurCustomer(toko) {
 
   // Bagian yang dipakai bersama agent, supaya aturan dan pesannya sama persis
   const api = {
-    catatPesanan, teksRingkasan, buangYangHabis, rapikanJadwal, minHari, punyaMenuUtama, pesananSebelumnya,
+    catatPesanan, teksRingkasan, stikerRingkasan, buangYangHabis, rapikanJadwal, minHari, punyaMenuUtama, pesananSebelumnya,
     batalkanPesanan, simpanKomplain, teruskanKeKasir, gambar, kirimCaraBayar,
     bisaDiubah, bukaUntukDiubah, lepasPesananLama, gantiCaraBayar, simpanRating,
   };

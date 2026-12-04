@@ -138,6 +138,7 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     // QR yang diunggah dari web. Di luar folder repo supaya git pull tidak bentrok.
     dirQrUnggah: path.join(AKAR, 'runtime', 'qr'),
     dirGambar: path.join(dirData, 'gambar'),
+    dirStiker: path.join(dirData, 'stiker'),
     dirBukti: path.join(AKAR, 'runtime', 'bukti'),
     dbPath: path.resolve(AKAR, env.DB_PATH || 'runtime/roscik.db'),
     ai: env.AI_API_KEY && env.AI_BASE_URL && env.AI_MODEL

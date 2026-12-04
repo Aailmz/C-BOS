@@ -1,4 +1,6 @@
 // Aturan bisnis dan akses data yang dipakai bersama oleh alur customer, kasir, pusat, dan tugas berkala.
+const fs = require('fs');
+const path = require('path');
 const { tanggal, menitHari, dariMenit, tambahHari, labelTanggal } = require('./waktu');
 const { jidDariNomor } = require('./config');
 
@@ -40,6 +42,12 @@ function buatToko({ db, config, sekarang }) {
     db.prepare('INSERT INTO outbox (tujuan, teks, gambar, dibuat_at) VALUES (?, ?, ?, ?)').run(tujuan, teks, gambar, iso());
     // Semua yang dilihat customer ikut jadi konteks agent, termasuk kabar dari kasir
     if (!jidStaf.has(tujuan)) ingat(tujuan, 'assistant', teks);
+  }
+
+  // Stiker hanya pemanis: tidak masuk riwayat agent, dan dilewati kalau filenya tidak ada
+  function kirimStiker(tujuan, nama) {
+    const file = path.join(config.dirStiker, `${nama}.webp`);
+    if (fs.existsSync(file)) db.prepare("INSERT INTO outbox (tujuan, teks, gambar, dibuat_at) VALUES (?, '', ?, ?)").run(tujuan, file, iso());
   }
 
   function kirimKasir(outlet, teks, gambar = null) {
@@ -234,7 +242,7 @@ function buatToko({ db, config, sekarang }) {
 
   return {
     db, config, sekarang, iso, hariIni, petaMenu, petaOutlet,
-    kirim, ingat, kirimKasir, kirimPusat, catat, segarkanStaf, outletAktif,
+    kirim, kirimStiker, ingat, kirimKasir, kirimPusat, catat, segarkanStaf, outletAktif,
     outletSudahBuka, outletTerima, setOutletBuka, idHabis, setHabis, tandaHabis, daftarBahan, bermasalah, pilihanItem,
     jamTercepat, jamAmbil, tanggalDepan, labelAmbil,
     rincian, teksRincian, nomorBaru, buatPesanan, pesanan, itemPesanan, pesananNomor,

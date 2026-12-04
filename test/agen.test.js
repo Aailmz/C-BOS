@@ -30,14 +30,14 @@ async function siapkan(naskah = [], { jedaMs = 0, mengetik } = {}) {
   async function kirim(dari, teks) {
     const batas = db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM outbox').get().m;
     await app.terima({ id: `a${++n}`, jid: dari, teks });
-    return db.prepare('SELECT teks FROM outbox WHERE id > ? AND tujuan = ? ORDER BY id').all(batas, dari).map((r) => r.teks).join('\n---\n');
+    return db.prepare('SELECT teks FROM outbox WHERE id > ? AND tujuan = ? AND teks <> \'\' ORDER BY id').all(batas, dari).map((r) => r.teks).join('\n---\n');
   }
   await kirim(KASIR1, 'buka');
   const sesi = () => JSON.parse(db.prepare('SELECT data FROM sesi WHERE jid = ?').get(CUST).data);
   const pesanan = () => db.prepare('SELECT * FROM pesanan ORDER BY id DESC LIMIT 1').get();
   const semua = () => db.prepare('SELECT * FROM pesanan ORDER BY id').all();
   const keKasir = () => db.prepare('SELECT teks FROM outbox WHERE tujuan = ? ORDER BY id').all(KASIR1).map((r) => r.teks).join('\n---\n');
-  return { app, db, kirim, naskah, diterima, sesi, pesanan, semua, keKasir, maju };
+  return { app, db, config, kirim, naskah, diterima, sesi, pesanan, semua, keKasir, maju };
 }
 
 const sampaiRingkasan = [
@@ -358,4 +358,20 @@ test('sedang mengetik menyala sampai balasan siap; kasir dan stiker tidak', asyn
   await Promise.all([satu, dua]);
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(jejak, [[CUST, true], [CUST, false]]);
+});
+
+test('mode agent: stiker sapaan, ringkasan, dan QR dikirim tepat sebelum pesannya', async () => {
+  const t = await siapkan([...sampaiRingkasan, panggil('buat_pesanan', { cara_bayar: 'QR' })]);
+  t.config.dirStiker = path.join(__dirname, '..', 'data', 'stiker');
+  t.config.dirQr = path.join(__dirname, '..', 'data', 'qr');
+  await t.kirim(CUST, 'mau paket a dua');
+  await t.kirim(CUST, 'udah itu aja, atas nama Budi');
+  await t.kirim(CUST, 'qr aja');
+  const baris = t.db.prepare('SELECT teks, gambar FROM outbox WHERE tujuan = ? ORDER BY id').all(CUST);
+  const stiker = (i) => baris[i]?.gambar?.endsWith('.webp') && path.basename(baris[i].gambar, '.webp');
+  assert.equal(stiker(0), 'sapa');
+  assert.equal(stiker(baris.findIndex((r) => /Ringkasan pesanan/.test(r.teks)) - 1), 'ringkasan');
+  assert.equal(stiker(baris.findIndex((r) => r.gambar?.endsWith('CTH1.png')) - 1), 'qr');
+  // Stiker tidak ikut jadi konteks obrolan AI
+  assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM riwayat WHERE isi = ''").get().n, 0);
 });

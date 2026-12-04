@@ -138,6 +138,15 @@ function buatWhatsApp({ dirAuth, dirBukti, onPesan }) {
 
   async function kirimSatu({ tujuan, teks, gambar }) {
     if (!tersambung) throw new Error('belum terhubung');
+    if (gambar?.endsWith('.webp')) {
+      // Stiker yang gagal tidak boleh menahan pesan sesudahnya (misalnya QR)
+      try {
+        await sock.sendMessage(tujuan, { sticker: fs.readFileSync(gambar) });
+      } catch (err) {
+        console.warn('Stiker dilewati:', err.message);
+      }
+      return;
+    }
     if (gambar && fs.existsSync(gambar)) await sock.sendMessage(tujuan, { image: fs.readFileSync(gambar), caption: teks });
     else await sock.sendMessage(tujuan, { text: teks });
   }

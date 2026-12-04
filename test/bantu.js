@@ -31,7 +31,7 @@ function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI
   }
 
   // Teks yang dikirim ke `tujuan` sejak pesan terakhir
-  const balasan = (tujuan) => db.prepare('SELECT teks FROM outbox WHERE id > ? AND tujuan = ? ORDER BY id').all(dibaca, tujuan)
+  const balasan = (tujuan) => db.prepare('SELECT teks FROM outbox WHERE id > ? AND tujuan = ? AND teks <> \'\' ORDER BY id').all(dibaca, tujuan)
     .map((r) => r.teks).join('\n---\n');
 
   async function banyak(dari, ...pesan) {

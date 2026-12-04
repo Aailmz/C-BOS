@@ -12,6 +12,8 @@ const { jalankanTugas } = require('./tugas');
 const { buatDataOutlet } = require('./data_outlet');
 const { normalisasiNomor } = require('./config');
 
+const JEDA_SAPAAN_MS = 6 * 3600 * 1000;
+
 // ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
 // jedaMs: chat customer yang beruntun ditunggu sebentar lalu dijawab sekaligus. 0 = langsung.
 function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0, mengetik = () => {} }) {
@@ -39,6 +41,15 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
     return customer.tangani(pesan, opsi);
   }
 
+  // Sapaan = balasan pertama sesudah lama tidak ada obrolan. Yang masih punya pesanan berjalan tidak disapa ulang.
+  function sapaDenganStiker(pesan) {
+    if (!pesan.teks && !pesan.lokasi) return;
+    const batas = new Date(sekarang() - JEDA_SAPAAN_MS).toISOString();
+    if (db.prepare("SELECT 1 FROM riwayat WHERE jid = ? AND peran = 'assistant' AND waktu >= ?").get(pesan.jid, batas)) return;
+    if (toko.pesananAktifPelanggan(pesan.jid).length) return;
+    toko.kirimStiker(pesan.jid, 'sapa');
+  }
+
   // Satu transaksi: tanda "sudah diproses", perubahan data, dan pesan keluar tersimpan bersama atau tidak sama sekali
   const tahapPertama = db.transaction((pesan) => {
     const tandai = db.prepare('INSERT OR IGNORE INTO pesan_masuk (id, diterima_at) VALUES (?, ?)');
@@ -46,7 +57,10 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
     const baru = bagian.filter((b) => !b.id || tandai.run(b.id, toko.iso()).changes > 0);
     if (!baru.length) return undefined;
     if (pesan.bagian) pesan.teks = baru.map((b) => b.teks).join('\n');
-    if (peran(pesan).jenis === 'customer' && pesan.teks && !pesan.media) toko.ingat(pesan.jid, 'user', pesan.teks);
+    if (peran(pesan).jenis === 'customer') {
+      if (pesan.teks && !pesan.media) toko.ingat(pesan.jid, 'user', pesan.teks);
+      sapaDenganStiker(pesan);
+    }
     return arahkan(pesan, { bolehAI: !!ai, agen: !!agen });
   });
   const tahapKedua = db.transaction((pesan) => arahkan(pesan, { bolehAI: false }));
