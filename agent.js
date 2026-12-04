@@ -142,10 +142,10 @@ function labelItem(i) {
 
 // ========== PAGAR JAM DAN KASIR ==========
 
-// Pesanan baru hanya diterima saat buka dan sebelum last order (dicek KODE, bukan AI)
+// Pesanan baru diterima sampai last order (dicek KODE, bukan AI). Sebelum jam buka boleh dicatat, tapi ditahan (lihat pagarBelumBuka).
 function pagarJam() {
   const s = config.statusBuka();
-  if (s.bisaPesan) return null;
+  if (s.bisaPesan || config.belumBuka(s)) return null;
   return {
     sukses: false,
     resto_tutup: true,
@@ -153,6 +153,41 @@ function pagarJam() {
     pesan: s.pesan,
     catatan_untuk_ai: `Pesanan TIDAK bisa diterima sekarang. Sampaikan ramah dalam 1-2 kalimat: "${s.pesan}" Jangan mencatat pesanan. Info menu, info resto, dan booking tetap boleh dilayani.`,
   };
+}
+
+// Sebelum jam buka pesanan tidak diteruskan ke dapur: disimpan, lalu customer ditanya lagi saat resto buka (index.js).
+function pagarBelumBuka(draft) {
+  const s = config.statusBuka();
+  if (!config.belumBuka(s)) return null;
+  db.tahanSampaiBuka(draft.id);
+  return {
+    sukses: false,
+    ditahan_sampai_buka: true,
+    pesan: s.pesan,
+    catatan_untuk_ai: `Pesanan ${nomorPesanan(draft)} SUDAH disimpan tapi BELUM diteruskan ke dapur. Bilang singkat: resto buka jam ${config.fmtJam(s.jadwal.buka)}, nanti begitu buka kamu chat lagi buat lanjut ke pembayaran. JANGAN bilang sudah masuk dapur, JANGAN tanya meja, nama, atau cara bayar sekarang.`,
+  };
+}
+
+// Teks (dibuat kode) yang dikirim ke customer saat resto sudah buka untuk pesanan yang ditahan
+function siapkanTanyaLanjut(pesanan) {
+  const jid = pesanan.customer_jid;
+  const c = db.getCustomer(jid);
+  const items = db.getItemsByPesananId(pesanan.id);
+  const tagihan = nota.hitungDariItem(items);
+  db.setHargaFixPesanan(pesanan.id, tagihan.subtotal); // rincian dianggap sudah tampil: "lanjut" = teruskan
+  db.setBukaDitanya(pesanan.id, true);
+  // Dicatat sebelum buka = belum tentu sudah di resto: kedatangan ditanyakan lagi saat lanjut
+  if (!c.nomor_meja && !pesanan.jam_datang) db.setLayanan(jid, { rencana: null });
+  const sapa = [c.sapaan, c.nama].filter(Boolean).join(' ') || 'Mas/Mbak';
+  return [
+    `Halo ${sapa}, resto sudah buka 🙏 Ini pesanan yang tadi dicatat.`,
+    nota.teksNota(pesanan, items),
+    '',
+    'Mau lanjut ke pembayaran?',
+    '1. Lanjut',
+    '2. Ubah pesanan',
+    '3. Batal',
+  ].join('\n');
 }
 
 // Kirim ke SEMUA kasir. Mengembalikan [{ jid, id }] (id pesan WA) supaya balasan "reply" bisa dipetakan.
@@ -196,14 +231,16 @@ function buatKonteksDinamisCustomer(jid) {
 
   // Jam operasional: dicek kode; AI hanya perlu tahu kondisinya
   const sb = config.statusBuka();
-  if (!sb.bisaPesan) {
+  if (config.belumBuka(sb)) {
+    baris.push(`- JAM: ${sb.pesan} Sistem SUDAH memberi tahu customer soal ini, jangan diulang kecuali ditanya. Pesanan TETAP dicatat seperti biasa (buat_order, tampilkan_rincian_order), tapi BELUM diteruskan ke dapur: JANGAN tanya meja atau cara bayar sekarang, dan setelah rincian bilang begitu resto buka kamu chat lagi buat lanjut ke pembayaran.`);
+  } else if (!sb.bisaPesan) {
     baris.push(`- JAM: ${sb.pesan} Pesanan baru TIDAK diterima sekarang (jangan memanggil buat_order/tampilkan_rincian_order/teruskan_pesanan). Jawab info, menu, dan booking tetap boleh.`);
   } else {
     baris.push(`- JAM: resto buka, pesanan diterima sampai last order jam ${config.fmtJam(sb.jadwal.last_order)}, resto tutup jam ${config.fmtJam(sb.jadwal.tutup)}.`);
   }
   if (customer.cara_bayar === 'BAYAR_DEPAN' || customer.cara_bayar === 'BAYAR_BELAKANG') {
     baris.push(`- CARA BAYAR: customer memilih bayar di ${customer.cara_bayar === 'BAYAR_DEPAN' ? 'DEPAN' : 'BELAKANG'} (waiter yang menagih di meja). Tidak perlu ditanya lagi. Saat customer menyetujui rincian, panggil teruskan_pesanan.`);
-  } else {
+  } else if (!config.belumBuka()) {
     baris.push('- CARA BAYAR: BELUM dipilih. Tanyakan SEKALI setelah rincian tampil (bersamaan dengan konfirmasi rincian), lalu simpan lewat atur_cara_bayar. Pembayaran selalu ke waiter di meja, TIDAK ada QR atau transfer lewat chat.');
   }
   const openBill = db.getPesananOpenBillByCustomer(jid);
@@ -218,7 +255,9 @@ function buatKonteksDinamisCustomer(jid) {
   }
 
   // Kedatangan & layanan: default sudah di resto + dine in. Tidak ada yang ditanyakan.
-  baris.push(`- Customer ${customer.rencana_datang && customer.rencana_datang !== 'SEKARANG' ? `bilang akan datang jam ${customer.rencana_datang} (pre-order)` : 'sudah di resto'}. Layanan: ${customer.tipe_default === 'TAKE_AWAY' ? 'TAKE AWAY (customer yang memintanya)' : 'DINE IN (default, JANGAN ditanyakan)'}. Take away hanya kalau customer sendiri minta ("bungkus", "take away", "iga-nya dibungkus"): catat per menu di buat_order atau ubah_tipe_item, atau atur_layanan take_away kalau semuanya.`);
+  const draftBuka = db.getDraftAtauMenungguBayarByCustomer(jid);
+  const kedatanganBelumJelas = draftBuka?.buka_ditanya === 1 && !customer.rencana_datang;
+  baris.push(`- Customer ${customer.rencana_datang && customer.rencana_datang !== 'SEKARANG' ? `bilang akan datang jam ${customer.rencana_datang} (pre-order)` : kedatanganBelumJelas ? 'BELUM diketahui sudah di resto atau datang nanti (pesanannya dicatat sebelum resto buka)' : config.belumBuka(sb) ? 'memesan sebelum resto buka' : 'sudah di resto'}. Layanan: ${customer.tipe_default === 'TAKE_AWAY' ? 'TAKE AWAY (customer yang memintanya)' : 'DINE IN (default, JANGAN ditanyakan)'}. Take away hanya kalau customer sendiri minta ("bungkus", "take away", "iga-nya dibungkus"): catat per menu di buat_order atau ubah_tipe_item, atau atur_layanan take_away kalau semuanya.`);
 
   baris.push(customer.nomor_meja
     ? `- Nomor meja customer: ${customer.nomor_meja}.`
@@ -264,8 +303,13 @@ function buatKonteksDinamisCustomer(jid) {
   }
 
   const draft = db.getDraftAtauMenungguBayarByCustomer(jid);
+  if (draft && draft.buka_ditanya && !config.belumBuka(sb)) {
+    baris.push(`- Resto sudah buka dan sistem SUDAH menanyakan apakah pesanan ${nomorPesanan(draft)} (dicatat sebelum buka) mau lanjut ke pembayaran: "1. Lanjut", "2. Ubah pesanan", "3. Batal". Setuju / "1" -> teruskan_pesanan (kalau ada data kurang, tool memberi tahu apa yang ditanyakan). "2" -> tanya mau ubah apa. "3" -> batalkan_order.`);
+  }
   if (draft) {
-    const ket = draft.subtotal
+    const ket = config.belumBuka(sb)
+      ? 'disimpan, menunggu resto buka (sistem yang akan menanyakan lanjut atau tidak). Customer boleh menambah, mengubah, atau membatalkan. JANGAN panggil teruskan_pesanan'
+      : draft.subtotal
       ? 'rincian SUDAH ditampilkan, menunggu persetujuan customer. Kalau customer setuju (ok, ya, lanjut) -> WAJIB panggil teruskan_pesanan sekarang (kalau cara bayar belum dipilih, tool akan memberi tahu: tanyakan bayar di depan atau di belakang). Kalau customer menjawab pilihan bayar -> atur_cara_bayar (sekaligus meneruskan pesanan). JANGAN panggil tampilkan_rincian_order lagi dan JANGAN meneruskan ke kasir lewat forward_pesan_ke_kasir'
       : 'masih draft, rincian belum ditampilkan';
     baris.push(`- Pesanan ${nomorPesanan(draft)}: ${ket}.`);
@@ -1231,7 +1275,7 @@ INFO RESTO, BOOKING, WAITER, KUIS, RATING:
 - Customer minta dipanggilkan waiter / butuh bantuan di meja -> panggil_waiter (butuh nomor meja; kalau belum ada, tanyakan).
 - Kuis Banyumasan: setelah pesanan masuk dapur, sistem menawari kuis. Customer mau main -> mulai_kuis. Selama kuis berjalan, sistem yang memproses jawabannya.
 - Rating: setelah meja dikosongkan, sistem menanyakan rating 1-5. Kalau customer menjawab dengan kata dan bukan angka yang jelas, tanya ulang "1 sampai 5, berapa nilainya?" (catat_rating hanya untuk angka yang jelas).
-- Jam: resto hanya menerima pesanan saat buka dan sebelum last order (lihat baris JAM di STATE). Di luar itu sampaikan ramah dan jangan mencatat pesanan.
+- Jam: ikuti baris JAM di STATE. Sebelum jam buka pesanan tetap dicatat tapi baru dilanjutkan ke pembayaran setelah resto buka. Setelah last order atau tutup, sampaikan ramah dan jangan mencatat pesanan.
 
 CARA KERJA:
 - PILIHAN SPESIFIK MENANG: kalau customer menyebut kategori (misal "minuman tradisional", "gorengan", "sate") atau menu tertentu, itu yang dilayani (kartu kategori / catat pesanan). JANGAN balik bertanya kelompok/kopi-nonkopi lagi. Hanya kata umum seperti "kopi" (3 kategori) atau "minuman" yang menampilkan beberapa halaman.
@@ -1921,6 +1965,7 @@ function masukkanItemKeDraft(konteks, items) {
   if (!qrLamaJadiInvalid) {
     db.setStatusPesanan(pesananId, 'DRAFT_MENUNGGU_KONFIRMASI');
   }
+  if (config.belumBuka()) db.tahanSampaiBuka(pesananId);
 
   return { pesananId, qrLamaJadiInvalid };
 }
@@ -2318,8 +2363,11 @@ async function eksekusiTampilkanRincianOrder(_, konteks) {
     ppn: tagihan.ppn,
     grand_total: tagihan.grandTotal,
     cara_bayar: { BAYAR_DEPAN: 'bayar di depan', BAYAR_BELAKANG: 'bayar di belakang' }[cust.cara_bayar] || 'belum dipilih',
+    ditahan_sampai_buka: config.belumBuka() || undefined,
     catatan_untuk_ai: 'Tampilkan rincian item (nama, qty, harga satuan, subtotal tiap item) dengan format angka, lalu tiga baris: Subtotal, PPN 10%, Grand Total (angka persis dari hasil tool ini, harga menu BELUM termasuk PPN), TANPA kalimat pembuka/basa-basi. Di baris terakhir, 1 kalimat pendek: '
       + (() => {
+        const sb = config.statusBuka();
+        if (config.belumBuka(sb)) return `bilang pesanan disimpan dulu karena resto baru buka jam ${config.fmtJam(sb.jadwal.buka)}, nanti begitu buka kamu chat lagi buat lanjut ke pembayaran. JANGAN tanya meja, nama, atau cara bayar.`;
         const { kurang, petunjuk } = dataKurangUntukPesanan(db.getCustomer(konteks.jid), draft);
         if (kurang.length > 0) return petunjuk;
         return cust.cara_bayar
@@ -2622,6 +2670,8 @@ async function eksekusiTeruskanPesanan(_, konteks) {
   if (!draft) {
     return { sukses: false, pesan: 'Tidak ada draft pesanan yang menunggu konfirmasi saat ini.' };
   }
+  const tahan = pagarBelumBuka(draft);
+  if (tahan) return tahan;
   if (!draft.subtotal) {
     return {
       sukses: false,
@@ -4543,7 +4593,7 @@ module.exports = {
   client, MODEL,
   TOOLS_CUSTOMER, TOOLS_OPERATOR,
   SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR,
-  jalankanAgent,
+  jalankanAgent, siapkanTanyaLanjut,
   infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
   balasanSetelahGangguan, nomorWa, jidDariNomor, ringkasBooking,
   tangkapJawabanSapaan, tangkapJawabanKedatangan, pesanMenyetujuiRincian, pesanMengonfirmasiKedatangan, rapikanBalasanCustomer, klaimTanpaBukti, kategoriDariPesan, praRouterCustomer,
