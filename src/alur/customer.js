@@ -3,6 +3,7 @@
 // Urutan: sapa + paket/ala carte, saus, minum, ringkasan, bayar. Outlet dan nama baru ditanya kalau belum diketahui.
 const fs = require('fs');
 const path = require('path');
+const { satuPertanyaan } = require('../dialog');
 const parse = require('../parse');
 const outletPicker = require('../pilih_outlet');
 const { rp, kode, LABEL_STATUS } = require('../toko');
@@ -26,7 +27,7 @@ function buatAlurCustomer(toko) {
   const { config, db, petaMenu, petaOutlet } = toko;
 
   // ---------- bantuan umum ----------
-  const balas = (c, teks, gambar) => toko.kirim(c.jid, teks, gambar);
+  const balas = (c, teks, gambar) => toko.kirim(c.jid, satuPertanyaan(teks), gambar);
   const outletDipilih = (c) => petaOutlet.get(c.s.outlet);
   // Selama outlet belum dipilih, semua menu ditawarkan. Stok diperiksa begitu outletnya diketahui.
   const habisDi = (outlet) => (outlet ? toko.idHabis(outlet) : new Set());
@@ -466,7 +467,7 @@ function buatAlurCustomer(toko) {
         if (lama) opsi.push(`Seperti terakhir: ${lama.map((k) => `${k.qty}x ${namaItem(k)}`).join(', ')}`);
         let pembuka = c.s.keranjang.length ? 'Mau tambah apa?' : 'Mau pesan apa?';
         if (c.s.sapa) pembuka = c.p.nama ? `Halo Kak ${c.p.nama}! 👋 Mau pesan apa hari ini?` : 'Halo Kak! 👋 Selamat datang di Roscik. Mau pesan apa?';
-        const tempat = c.s.outlet && toko.outletAktif().length > 1 ? `\n\n_Ambil di ${outletDipilih(c).nama}. Mau ganti? Ketik *outlet*._` : '';
+        const tempat = c.s.outlet && toko.outletAktif().length > 1 ? `\n\n_Ambil di ${outletDipilih(c).nama}. Kalau mau ganti, ketik *outlet*._` : '';
         return balas(c, `${pembuka}\n${daftarNomor(opsi)}${tempat}`);
       },
       jawab(c, teks) {
@@ -538,7 +539,7 @@ function buatAlurCustomer(toko) {
         }
         const dimensi = m.pilihan[terpilih.length];
         c.s.opsiTampil = dimensi.opsi.filter((o) => !o.menu || !habis.has(o.menu)).map((o) => o.nama);
-        const catatan = qty > 1 ? '\n_Satu pilihan untuk semuanya. Mau campur? Pesan terpisah._' : '';
+        const catatan = qty > 1 ? '\n_Satu pilihan untuk semuanya. Kalau mau campur, pesan terpisah ya._' : '';
         return balas(c, `${dimensi.nama} untuk *${qty}x ${m.nama}*?\n${daftarNomor(c.s.opsiTampil)}${catatan}`,
           terpilih.length === 0 ? gambar(m.gambar) : null);
       },
@@ -564,7 +565,7 @@ function buatAlurCustomer(toko) {
       tampil(c) {
         const items = tersedia(c.s.outlet, ['saus', 'snack']);
         const jenis = [['saus', 'saus/sambal'], ['snack', 'snack']].filter(([k]) => items.some((m) => m.kategori === k)).map(([, label]) => label);
-        tampilDaftarItem(c, `*Mau tambah ${jenis.join(' atau ')}?*`, items, `${PETUNJUK_PILIH}\n0 kalau tidak. Mau paket atau ayam lagi? Ketik *tambah*.`, 'saus');
+        tampilDaftarItem(c, `*Tambahan: ${jenis.join(' & ')}*`, items, `${PETUNJUK_PILIH}\n0 kalau tidak. Kalau mau paket atau ayam lagi, ketik *tambah*.\n\nMau tambah ${jenis.join(' atau ')}?`, 'saus');
       },
       jawab(c, teks) {
         if (TAMBAH_MENU.test(parse.rapikan(teks))) return ke(c, 'KATEGORI');
@@ -576,7 +577,7 @@ function buatAlurCustomer(toko) {
     },
 
     MINUM: {
-      tampil: (c) => tampilDaftarItem(c, '*Minumnya?*', tersedia(c.s.outlet, ['minum']), `${PETUNJUK_PILIH}\n0 kalau tidak.`, 'minum'),
+      tampil: (c) => tampilDaftarItem(c, '*Minuman*', tersedia(c.s.outlet, ['minum']), `${PETUNJUK_PILIH}\n0 kalau tidak.\n\nMinumnya mau apa, Kak?`, 'minum'),
       jawab(c, teks) {
         if (TAMBAH_MENU.test(parse.rapikan(teks))) return ke(c, 'KATEGORI');
         if (LEWATI.test(parse.rapikan(teks))) return sesudahMinum(c);
@@ -668,10 +669,10 @@ function buatAlurCustomer(toko) {
         return balas(c, [
           teksRingkasan(c, jamAmbil),
           '',
-          // Pre-order untuk hari lain wajib dibayar di muka
-          c.s.tanggal ? 'Balas *1* untuk bayar pakai QR.' : 'Bayarnya mau gimana, Kak?\n1. QR (transfer sekarang)\n2. Cash di kasir',
+          '_Kalau mau ubah, ketik *tambah*, *saus*, *minum*, *hapus*, *jam*, *outlet*, atau *batal*._',
           '',
-          '_Mau ubah? Ketik *tambah*, *saus*, *minum*, *hapus*, *jam*, *outlet*, atau *batal*._',
+          // Pre-order untuk hari lain wajib dibayar di muka
+          c.s.tanggal ? 'Balas *1* untuk bayar pakai QR.' : '1. QR (transfer sekarang)\n2. Cash di kasir\n\nBayarnya mau gimana, Kak?',
         ].join('\n'));
       },
       jawab(c, teks) {

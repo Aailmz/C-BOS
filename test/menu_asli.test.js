@@ -71,7 +71,7 @@ test('paket Plus: rasa lalu minuman; opsi minuman yang habis tidak ditawarkan', 
   await sampaiPaket(t);
   await t.kirim(CUST, '1');
   await t.kirim(CUST, '2');
-  assert.match(await t.kirim(CUST, '1'), /Minuman untuk .*\n1\. Le Minerale\n2\. Teh Pucuk/);
+  assert.match(await t.kirim(CUST, '1'), /1\. Le Minerale\n2\. Teh Pucuk\n\nMinuman untuk .*\?$/);
   assert.match(await t.kirim(CUST, '2'), /Paket Mantap 1 Plus \(Original, Teh Pucuk\)/);
 
   await t.kirim(KASIR1, 'habis M2');

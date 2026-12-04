@@ -101,7 +101,7 @@ test('menu habis, menu karangan, dan nama karangan ditolak kode', async () => {
 
 test('klaim "sudah dicatat" dan harga karangan ditahan', async () => {
   const a = await siapkan([ucap('Sip, sudah aku catat ya!'), tambah('P1'), ucap('Beres, mau sambal?')]);
-  assert.match(await a.kirim(CUST, 'paket a satu'), /^Beres, mau sambal\?/);
+  assert.match(await a.kirim(CUST, 'paket a satu'), /Beres, mau sambal\?$/);
   assert.deepEqual(a.sesi().keranjang, [{ id: 'P1', qty: 1 }]);
 
   const b = await siapkan([ucap('Totalnya Rp12.345 ya'), ucap('Totalnya Rp12.345 kok')]);
@@ -305,7 +305,7 @@ test('daftar menu disusun kode: bernomor, pakai Rp, dan nomornya diingat', async
     tambah('M2'), ucap('Sip, air mineralnya ya'),
   ]);
   const daftar = await t.kirim(CUST, 'minumnya apa aja');
-  assert.match(daftar, /^Mau minum apa\?\n\n\*Minuman\*\n1\. Es Teh Contoh - Rp5\.000\n2\. Air Mineral Contoh - Rp4\.000\n\nMau yang mana, Kak\?$/);
+  assert.match(daftar, /^\*Minuman\*\n1\. Es Teh Contoh - Rp5\.000\n2\. Air Mineral Contoh - Rp4\.000\n\nMau minum apa\?$/);
   assert.deepEqual(t.sesi().pilihanTerakhir, ['M1 Es Teh Contoh', 'M2 Air Mineral Contoh']);
   await t.kirim(CUST, '2');
   assert.match(t.diterima[1][0].content, /1=M1 Es Teh Contoh; 2=M2 Air Mineral Contoh/);

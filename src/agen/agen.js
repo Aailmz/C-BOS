@@ -6,6 +6,7 @@ const outletPicker = require('../pilih_outlet');
 const { rp, kode, LABEL_STATUS } = require('../toko');
 const { dariMenit, keMenit, menitHari, labelTanggal } = require('../waktu');
 const { INSTRUKSI } = require('./prompt');
+const { satuPertanyaan } = require('../dialog');
 
 const MAKS_PUTARAN = 6;
 const MAKS_RIWAYAT = 24;
@@ -192,7 +193,7 @@ function buatAgen({ toko, customer, llm }) {
     if (!o || toko.outletAktif().length < 2 || !c.s.keranjang.length || c.s.outletDisebut === o.kode) return isi;
     c.s.outletDisebut = o.kode;
     if (isi.includes(o.nama)) return isi;
-    return `${isi}\n\n📍 Nanti diambil di *${o.nama}* (${o.area}) ya. Kalau mau outlet lain, bilang aja.`;
+    return satuPertanyaan(`${isi}\n\n📍 Nanti diambil di *${o.nama}* (${o.area}) ya. Kalau mau outlet lain, bilang aja.`);
   }
 
   // ---------- eksekutor tool ----------
@@ -387,7 +388,7 @@ function buatAgen({ toko, customer, llm }) {
         '',
         c.s.tanggal
           ? 'Kalau sudah pas, bayarnya pakai QR ya. Ada yang mau diubah, bilang aja 🙏'
-          : 'Bayarnya mau *QR* (transfer sekarang) atau *cash* di kasir? Kalau ada yang mau diubah, bilang aja 🙏',
+          : 'Kalau ada yang mau diubah, bilang aja 🙏\n\nBayarnya mau *QR* (transfer sekarang) atau *cash* di kasir?',
       ].join('\n'));
       c.s.ringkasan = { kunci: kunciRingkasan(c.s), giliran: c.s.giliran };
       c.s.outletDisebut = c.s.outlet;
@@ -455,7 +456,7 @@ function buatAgen({ toko, customer, llm }) {
       }
 
       const daftar = isi.length === 1 ? isi[0] : isi.map((x, i) => `${i + 1}. ${x}`).join('\n');
-      const pesan = [atas, [judul, daftar].filter(Boolean).join('\n'), bawah || 'Mau yang mana, Kak?'].filter(Boolean).join('\n\n');
+      const pesan = satuPertanyaan([atas, [judul, daftar].filter(Boolean).join('\n'), bawah || 'Mau yang mana, Kak?'].filter(Boolean).join('\n\n'));
       toko.kirim(c.jid, denganInfoOutlet(c, pesan), file);
       c.s.pilihanTerakhir = pilihan;
       c.sudahKirim = true;
@@ -619,7 +620,7 @@ function buatAgen({ toko, customer, llm }) {
         messages.push(balasan);
 
         if (!balasan.tool_calls?.length) {
-          const jawaban = rapikanJawaban(balasan.content, config);
+          const jawaban = satuPertanyaan(rapikanJawaban(balasan.content, config));
           if (!jawaban) throw new Error('jawaban kosong');
           const salah = pelanggaran(c, jawaban, berhasil);
           if (!salah) {
@@ -632,7 +633,7 @@ function buatAgen({ toko, customer, llm }) {
           if (koreksi++ >= 1) {
             db.transaction(() => toko.kirim(c.jid, c.s.keranjang.length
               ? `Maaf Kak, biar nggak salah, ini pesananmu sekarang: ${teksKeranjang(c)}. Mau lanjut atau ada yang diubah? 🙏`
-              : 'Maaf Kak, boleh diulang maunya apa? Biar aku nggak salah catat 🙏'))();
+              : 'Maaf Kak, biar aku nggak salah catat, boleh diulang maunya apa? 🙏'))();
             break;
           }
           messages.push({ role: 'user', content: `[KOREKSI SISTEM, bukan dari customer] ${salah} Panggil tool yang sesuai atau perbaiki balasanmu.` });
