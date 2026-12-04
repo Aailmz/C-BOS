@@ -8,6 +8,7 @@ const MENIT_BERLAKU = 3;
 const YA = /^(ya|y|iya|yoi|ok|oke|okay|betul|benar|bener|gas|sip|lanjut)( (kak|min|dong|deh))?$/;
 const TIDAK = /^(tidak|tdk|nggak|ngga|enggak|gak|ga|bukan|batal|jangan|salah|cancel)( (kak|min|dong|deh|jadi))?$/;
 const LANGSUNG = ['pesanan', 'terjadwal', 'stok', 'menu'];
+const AMBIL_SEMUA = /^(((udah|sudah) )?(di ?)?ambil semua(nya)?|semua(nya)? ((udah|sudah) )?(di ?)?ambil)( (kak|min))?$/;
 
 const KANDIDAT_STATUS = {
   lunas: ['MENUNGGU_BAYAR', 'KEDALUWARSA'],
@@ -196,6 +197,14 @@ function buatKasirBebas(toko, kasir) {
     };
   }
 
+  // Banyak sekaligus selalu dikonfirmasi, dengan daftar yang dikunci saat ditanyakan
+  function tanyaAmbilSemua(jid, outlet) {
+    const daftar = db.prepare("SELECT * FROM pesanan WHERE outlet = ? AND status = 'SIAP' AND tanggal_ambil = ? ORDER BY nomor").all(outlet, toko.hariIni());
+    if (!daftar.length) return toko.kirim(jid, 'Tidak ada pesanan berstatus siap diambil.');
+    return tanyaKonfirmasi(jid, `diambil semua ${daftar.map((p) => p.nomor).join(',')}`,
+      `Tandai *SUDAH DIAMBIL* ${daftar.length} pesanan ini?\n${daftar.map((p) => `${kode(p.nomor)} | ${p.nama} | ${rp(p.total)}`).join('\n')}`);
+  }
+
   function tangani(pesan, { bolehAI = false } = {}) {
     const { jid, outlet, media, tafsiran } = pesan;
     const teks = String(pesan.teks || '').trim();
@@ -207,6 +216,7 @@ function buatKasirBebas(toko, kasir) {
     if (data && jawabTertunda(jid, outlet, teks, data)) return undefined;
     lupakan(jid);
     const t = rapikan(teks);
+    if (!media && AMBIL_SEMUA.test(t)) return tanyaAmbilSemua(jid, outlet);
     if (YA.test(t) || TIDAK.test(t)) return toko.kirim(jid, 'Tidak ada yang menunggu konfirmasi. Tulis saja maunya apa, atau balas "bantuan".');
 
     if (bolehAI && !media && teks.length <= 300 && !kasir.dikenali(teks)) return { tafsir: mintaTafsir(teks) };
