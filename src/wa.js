@@ -142,7 +142,11 @@ function buatWhatsApp({ dirAuth, dirBukti, onPesan }) {
     else await sock.sendMessage(tujuan, { text: teks });
   }
 
-  return { mulai, kirimSatu, tersambung: () => tersambung };
+  async function mengetik(jid, aktif) {
+    if (tersambung) await sock.sendPresenceUpdate(aktif ? 'composing' : 'paused', jid);
+  }
+
+  return { mulai, kirimSatu, mengetik, tersambung: () => tersambung };
 }
 
 module.exports = { buatWhatsApp, normalkan };

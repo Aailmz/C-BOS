@@ -13,7 +13,7 @@ const { normalisasiNomor } = require('./config');
 
 // ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
 // jedaMs: chat customer yang beruntun ditunggu sebentar lalu dijawab sekaligus. 0 = langsung.
-function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0 }) {
+function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0, mengetik = () => {} }) {
   const toko = buatToko({ db, config, sekarang });
   const customer = buatAlurCustomer(toko);
   const kasir = buatAlurKasir(toko, { mintaRating: customer.mintaRating });
@@ -64,11 +64,30 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
 
   // Pesan dari pengirim yang sama diproses berurutan
   const antrean = new Map();
+  // "sedang mengetik…" menyala sejak chat masuk sampai semua balasan siap. WhatsApp mematikannya sendiri
+  // setelah beberapa detik, jadi diulang. Gagal menampilkannya tidak boleh mengganggu apa pun.
+  const sedangMengetik = new Map();
+  const kabari = (jid, aktif) => Promise.resolve().then(() => mengetik(jid, aktif)).catch(() => {});
+  function mulaiMengetik(jid) {
+    if (sedangMengetik.has(jid)) return;
+    kabari(jid, true);
+    sedangMengetik.set(jid, setInterval(() => kabari(jid, true), 8000));
+  }
+  function selesaiMengetik(jid) {
+    if (!sedangMengetik.has(jid)) return;
+    clearInterval(sedangMengetik.get(jid));
+    sedangMengetik.delete(jid);
+    kabari(jid, false);
+  }
+
   function antrekan(pesan) {
     const berikut = (antrean.get(pesan.jid) || Promise.resolve()).then(() => proses(pesan))
       .catch((err) => console.error('❌ Antrean pesan:', err.message));
     antrean.set(pesan.jid, berikut);
-    return berikut.finally(() => { if (antrean.get(pesan.jid) === berikut) antrean.delete(pesan.jid); });
+    return berikut.finally(() => {
+      if (antrean.get(pesan.jid) === berikut) antrean.delete(pesan.jid);
+      if (!antrean.has(pesan.jid) && !tertunda.has(pesan.jid)) selesaiMengetik(pesan.jid);
+    });
   }
 
   // Customer sering memecah satu maksud jadi beberapa bubble
@@ -82,6 +101,7 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
   }
 
   function terima(pesan) {
+    if (pesan.media !== 'stiker' && peran(pesan).jenis === 'customer') mulaiMengetik(pesan.jid);
     const bisaDitunggu = jedaMs > 0 && agen && pesan.teks && !pesan.media && peran(pesan).jenis === 'customer';
     if (!bisaDitunggu) {
       lepas(pesan.jid); // yang sudah ditunggu didahulukan, supaya urutannya tetap
