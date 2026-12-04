@@ -39,35 +39,58 @@ function buatAlurCustomer(toko) {
     LANGKAH[langkah].tampil(c);
   }
 
-  const namaItem = (k) => (k.pilihan ? `${petaMenu.get(k.id).nama} (${k.pilihan})` : petaMenu.get(k.id).nama);
+  const namaItem = (k) => (k.pilihan?.length ? `${petaMenu.get(k.id).nama} (${k.pilihan.join(', ')})` : petaMenu.get(k.id).nama);
+  const gambar = (relatif) => {
+    const file = relatif && path.join(config.dirGambar, relatif);
+    return file && fs.existsSync(file) ? file : null;
+  };
 
-  function tambahKeranjang(c, id, qty, pilihan) {
-    const ada = c.s.keranjang.find((k) => k.id === id && k.pilihan === pilihan);
+  function tambahKeranjang(c, id, qty, pilihan = []) {
+    const sama = JSON.stringify(pilihan);
+    const ada = c.s.keranjang.find((k) => k.id === id && JSON.stringify(k.pilihan || []) === sama);
     if (ada) ada.qty = Math.min(config.maksQty, ada.qty + qty);
-    else c.s.keranjang.push(pilihan ? { id, qty, pilihan } : { id, qty });
+    else c.s.keranjang.push(pilihan.length ? { id, qty, pilihan } : { id, qty });
   }
 
-  // Item yang punya pilihan rasa ditanyakan dulu satu per satu sebelum masuk keranjang
+  // Item yang punya pilihan (rasa, minuman) ditanyakan dulu satu per satu sebelum masuk keranjang
   function masukkan(c, daftar) {
-    const langsung = daftar.filter((d) => !petaMenu.get(d.id).pilihan);
+    const langsung = daftar.filter((d) => !petaMenu.get(d.id).pilihan.length);
     for (const d of langsung) tambahKeranjang(c, d.id, d.qty);
     if (langsung.length) balas(c, `Masuk ✅ ${langsung.map((d) => `${d.qty}x ${petaMenu.get(d.id).nama}`).join(', ')}`);
-    c.s.antreRasa = daftar.filter((d) => petaMenu.get(d.id).pilihan);
+    c.s.antrePilihan = daftar.filter((d) => petaMenu.get(d.id).pilihan.length).map(({ id, qty }) => ({ id, qty, terpilih: [] }));
   }
 
-  const sesudahPilihMenu = (c) => ke(c, c.s.antreRasa?.length ? 'RASA' : 'LAGI');
+  const sesudahPilihMenu = (c) => ke(c, c.s.antrePilihan?.length ? 'PILIHAN' : punyaMenuUtama(c) ? 'LAGI' : 'KATEGORI');
 
-  // Membuang item yang sudah habis di outlet terpilih. Mengembalikan nama yang dibuang.
+  // Membuang baris yang tidak bisa dipenuhi outlet terpilih. Mengembalikan nama yang dibuang.
   function buangYangHabis(c) {
     const habis = toko.idHabis(c.s.outlet);
-    const dibuang = c.s.keranjang.filter((k) => habis.has(k.id) || !petaMenu.has(k.id));
+    const dibuang = c.s.keranjang.filter((k) => toko.bermasalah(habis, k.id, k.pilihan));
     c.s.keranjang = c.s.keranjang.filter((k) => !dibuang.includes(k));
-    return dibuang.map((k) => petaMenu.get(k.id)?.nama || k.id);
+    return dibuang.map(namaItem);
   }
 
   const punyaMenuUtama = (c) => c.s.keranjang.some((k) => ['paket', 'alacarte'].includes(petaMenu.get(k.id)?.kategori));
 
-  const sesudahMinum = (c) => ke(c, c.s.jam === undefined ? 'JAM' : 'RINGKASAN');
+  // Menu tertentu (hampers) harus dipesan beberapa hari sebelumnya, jadi seluruh pesanan ikut tanggal itu
+  const minHari = (c) => Math.max(0, ...c.s.keranjang.map((k) => petaMenu.get(k.id).minHari));
+
+  function rapikanJadwal(c) {
+    const n = minHari(c);
+    if (!n) {
+      delete c.s.tanggal;
+      return n;
+    }
+    if (c.s.tanggal && c.s.tanggal < toko.tanggalDepan(n)) delete c.s.tanggal;
+    if (c.s.jam === 'SECEPATNYA') delete c.s.jam;
+    return n;
+  }
+
+  function keJadwal(c) {
+    if (rapikanJadwal(c) && !c.s.tanggal) return ke(c, 'TANGGAL');
+    return ke(c, c.s.jam === undefined ? 'JAM' : 'RINGKASAN');
+  }
+  const sesudahMinum = keJadwal;
   const keMinum = (c) => (tersedia(c.s.outlet, ['minum']).length ? ke(c, 'MINUM') : sesudahMinum(c));
   const keTambahan = (c) => (tersedia(c.s.outlet, ['saus', 'snack']).length ? ke(c, 'TAMBAHAN') : keMinum(c));
 
@@ -88,7 +111,7 @@ function buatAlurCustomer(toko) {
     delete c.s.opsi;
     const dibuang = buangYangHabis(c);
     if (dibuang.length) balas(c, `Di ${o.nama} sedang habis: ${dibuang.join(', ')}. Sudah aku keluarkan dari pesanan ya.`);
-    if (c.s.keranjang.length && punyaMenuUtama(c)) ke(c, c.s.jam === undefined ? 'JAM' : 'RINGKASAN');
+    if (c.s.keranjang.length && punyaMenuUtama(c)) keJadwal(c);
     else ke(c, 'KATEGORI');
   }
 
@@ -97,11 +120,10 @@ function buatAlurCustomer(toko) {
     const p = toko.pesananTerakhir(c.jid);
     if (!p) return null;
     const habis = toko.idHabis(outlet);
-    const items = toko.itemPesanan(p.id);
-    if (items.some((i) => !petaMenu.has(i.menu_id) || habis.has(i.menu_id))) return null;
-    // Pilihan rasanya harus masih ada di menu sekarang
-    if (items.some((i) => { const opsi = petaMenu.get(i.menu_id).pilihan; return opsi ? !opsi.includes(i.pilihan) : !!i.pilihan; })) return null;
-    return items.map((i) => (i.pilihan ? { id: i.menu_id, qty: i.qty, pilihan: i.pilihan } : { id: i.menu_id, qty: i.qty }));
+    const baris = toko.itemPesanan(p.id).map((i) => ({ id: i.menu_id, qty: i.qty, pilihan: toko.pilihanItem(i) }));
+    // Pilihannya harus masih lengkap dan masih ada di menu sekarang
+    if (baris.some((k) => toko.bermasalah(habis, k.id, k.pilihan) || k.pilihan.length !== petaMenu.get(k.id).pilihan.length)) return null;
+    return baris.map(({ id, qty, pilihan }) => (pilihan.length ? { id, qty, pilihan } : { id, qty }));
   }
 
   function mulai(c) {
@@ -150,7 +172,8 @@ function buatAlurCustomer(toko) {
       ke(c, punyaMenuUtama(c) ? 'RINGKASAN' : 'KATEGORI');
       return;
     }
-    const jamAmbil = toko.jamAmbil(c.s.jam);
+    if (rapikanJadwal(c) && !c.s.tanggal) return ke(c, 'TANGGAL');
+    const jamAmbil = toko.jamAmbil(c.s.jam, c.s.tanggal);
     if (!jamAmbil) {
       balas(c, 'Jam ambil yang tadi sudah terlalu mepet.');
       delete c.s.jam;
@@ -158,7 +181,7 @@ function buatAlurCustomer(toko) {
       return;
     }
 
-    const p = toko.buatPesanan({ outlet: c.s.outlet, jid: c.jid, nama: c.p.nama, jam: jamAmbil, keranjang: c.s.keranjang });
+    const p = toko.buatPesanan({ outlet: c.s.outlet, jid: c.jid, nama: c.p.nama, jam: jamAmbil, keranjang: c.s.keranjang, tanggalAmbil: c.s.tanggal });
     const o = outletDipilih(c);
     db.prepare('UPDATE pelanggan SET outlet_terakhir = ? WHERE jid = ?').run(o.kode, c.jid);
     toko.catat(c.jid, 'BUAT_PESANAN', p.id);
@@ -166,6 +189,7 @@ function buatAlurCustomer(toko) {
     const qr = ['png', 'jpg', 'jpeg'].map((x) => path.join(config.dirQr, `${o.kode}.${x}`)).find((f) => fs.existsSync(f));
     balas(c, [
       `Pesanan *${kode(p.nomor)}* di *${o.nama}* sudah dicatat 📝`,
+      ...(p.tanggal_ambil > p.tanggal ? [`Diambil *${toko.labelAmbil(p.tanggal_ambil)}* jam *${p.jam_ambil}*.`] : []),
       `Total bayar: *${rp(p.total)}* (bayar persis ya)`,
       '',
       qr ? 'Scan QR ini, lalu kirim foto bukti bayarnya ke sini.' : 'QR outlet ini belum tersedia di chat. Kasir akan membantu cara bayarnya, ketik *bantuan* kalau perlu.',
@@ -211,9 +235,10 @@ function buatAlurCustomer(toko) {
   }
 
   // Langkah memilih item dari satu daftar. Nomor yang ditampilkan disimpan supaya tidak bergeser kalau stok berubah.
-  function tampilDaftarItem(c, judul, items, kaki) {
+  function tampilDaftarItem(c, judul, items, kaki, kunciGambar) {
     c.s.daftar = items.map((m) => m.id);
-    balas(c, [judul, daftarNomor(items.map((m) => `${m.nama} - ${rp(m.harga)}`)), '', kaki].join('\n'));
+    const baris = items.map((m) => `${m.nama} - ${rp(m.harga)}${m.minHari ? ` _(pesan H-${m.minHari})_` : ''}`);
+    balas(c, [judul, daftarNomor(baris), '', kaki].join('\n'), gambar(config.menu.gambarDaftar[kunciGambar]));
   }
 
   function ambilDariDaftar(c, teks) {
@@ -351,7 +376,7 @@ function buatAlurCustomer(toko) {
         const items = itemKategori(c).filter((m) => !c.s.grup || m.grup === c.s.grup);
         if (items.length === 0) return ke(c, 'KATEGORI');
         const keterangan = config.menu.keteranganGrup[c.s.grup];
-        return tampilDaftarItem(c, keterangan ? `*${judul}*\n_${keterangan}_` : `*${judul}*`, items, `${PETUNJUK_PILIH}\n0 untuk kembali.`);
+        return tampilDaftarItem(c, keterangan ? `*${judul}*\n_${keterangan}_` : `*${judul}*`, items, `${PETUNJUK_PILIH}\n0 untuk kembali.`, c.s.grup || c.s.kategori);
       },
       jawab(c, teks) {
         if (parse.angka(teks) === 0) return ke(c, c.s.grup ? 'GRUP' : 'KATEGORI');
@@ -361,25 +386,36 @@ function buatAlurCustomer(toko) {
       },
     },
 
-    RASA: {
+    PILIHAN: {
       tampil(c) {
-        const { id, qty } = c.s.antreRasa[0];
+        const { id, qty, terpilih } = c.s.antrePilihan[0];
         const m = petaMenu.get(id);
-        const catatan = qty > 1 ? '\n_Satu rasa untuk semuanya. Mau campur? Pesan terpisah._' : '';
-        balas(c, `Rasa untuk *${qty}x ${m.nama}*?\n${daftarNomor(m.pilihan)}${catatan}`);
+        const habis = toko.idHabis(c.s.outlet);
+        if (habis.has(id)) {
+          balas(c, `Maaf, ${m.nama} barusan habis.`);
+          c.s.antrePilihan.shift();
+          return sesudahPilihMenu(c);
+        }
+        const dimensi = m.pilihan[terpilih.length];
+        c.s.opsiTampil = dimensi.opsi.filter((o) => !o.menu || !habis.has(o.menu)).map((o) => o.nama);
+        const catatan = qty > 1 ? '\n_Satu pilihan untuk semuanya. Mau campur? Pesan terpisah._' : '';
+        return balas(c, `${dimensi.nama} untuk *${qty}x ${m.nama}*?\n${daftarNomor(c.s.opsiTampil)}${catatan}`,
+          terpilih.length === 0 ? gambar(m.gambar) : null);
       },
       jawab(c, teks) {
-        const { id, qty } = c.s.antreRasa[0];
-        const opsi = petaMenu.get(id).pilihan;
+        const antre = c.s.antrePilihan[0];
         const n = parse.angka(teks);
-        const pilihan = n !== null ? opsi[n - 1] : opsi.find((o) => o.toLowerCase() === parse.rapikan(teks));
-        if (!pilihan) {
-          balas(c, 'Pilih rasanya pakai angka ya 🙏');
-          return LANGKAH.RASA.tampil(c);
+        const pilihan = n !== null ? c.s.opsiTampil[n - 1] : c.s.opsiTampil.find((o) => o.toLowerCase() === parse.rapikan(teks));
+        const urutan = antre.terpilih.length;
+        if (!pilihan || toko.bermasalah(toko.idHabis(c.s.outlet), antre.id, [...antre.terpilih, pilihan]) || !petaMenu.get(antre.id).pilihan[urutan]) {
+          balas(c, 'Pilih pakai angka ya 🙏');
+          return LANGKAH.PILIHAN.tampil(c);
         }
-        tambahKeranjang(c, id, qty, pilihan);
-        balas(c, `Masuk ✅ ${qty}x ${namaItem({ id, pilihan })}`);
-        c.s.antreRasa.shift();
+        antre.terpilih.push(pilihan);
+        if (antre.terpilih.length < petaMenu.get(antre.id).pilihan.length) return LANGKAH.PILIHAN.tampil(c);
+        tambahKeranjang(c, antre.id, antre.qty, antre.terpilih);
+        balas(c, `Masuk ✅ ${antre.qty}x ${namaItem({ id: antre.id, pilihan: antre.terpilih })}`);
+        c.s.antrePilihan.shift();
         return sesudahPilihMenu(c);
       },
     },
@@ -399,7 +435,7 @@ function buatAlurCustomer(toko) {
       tampil(c) {
         const items = tersedia(c.s.outlet, ['saus', 'snack']);
         const jenis = [['saus', 'saus/sambal'], ['snack', 'snack']].filter(([k]) => items.some((m) => m.kategori === k)).map(([, label]) => label);
-        tampilDaftarItem(c, `*Mau tambah ${jenis.join(' atau ')}?*`, items, `${PETUNJUK_PILIH}\n0 kalau tidak.`);
+        tampilDaftarItem(c, `*Mau tambah ${jenis.join(' atau ')}?*`, items, `${PETUNJUK_PILIH}\n0 kalau tidak.`, 'saus');
       },
       jawab(c, teks) {
         if (/^(0|lanjut|tidak|nggak|gak|ga|skip)$/.test(parse.rapikan(teks))) return keMinum(c);
@@ -410,7 +446,7 @@ function buatAlurCustomer(toko) {
     },
 
     MINUM: {
-      tampil: (c) => tampilDaftarItem(c, '*Minumnya?*', tersedia(c.s.outlet, ['minum']), `${PETUNJUK_PILIH}\n0 kalau tidak.`),
+      tampil: (c) => tampilDaftarItem(c, '*Minumnya?*', tersedia(c.s.outlet, ['minum']), `${PETUNJUK_PILIH}\n0 kalau tidak.`, 'minum'),
       jawab(c, teks) {
         if (/^(0|lanjut|tidak|nggak|gak|ga|skip)$/.test(parse.rapikan(teks))) return sesudahMinum(c);
         const hasil = ambilDariDaftar(c, teks);
@@ -443,19 +479,44 @@ function buatAlurCustomer(toko) {
       },
     },
 
-    JAM: {
+    TANGGAL: {
       tampil(c) {
-        const cepat = toko.jamAmbil('SECEPATNYA');
-        balas(c, `Diambil jam berapa?\n1. Secepatnya (sekitar ${cepat})\nAtau ketik jamnya, contoh *17.30* (paling lambat ${dariMenit(config.jam.tutup)}).`);
+        const n = minHari(c);
+        c.s.opsiTanggal = [0, 1, 2, 3, 4].map((i) => toko.tanggalDepan(n + i));
+        const penyebab = c.s.keranjang.map((k) => petaMenu.get(k.id)).filter((m) => m.minHari === n).map((m) => m.nama);
+        balas(c, `*${penyebab.join(', ')}* dipesan paling lambat ${n} hari sebelumnya, jadi semua pesanan ini diambil di tanggal yang sama.\nMau diambil kapan?\n${daftarNomor(c.s.opsiTanggal.map((t) => toko.labelAmbil(t)))}`);
       },
       jawab(c, teks) {
-        if (parse.angka(teks) === 1 || /^(secepatnya|sekarang|asap)$/.test(parse.rapikan(teks))) {
+        const n = parse.angka(teks);
+        const tanggal = n !== null ? c.s.opsiTanggal[n - 1] : null;
+        if (!tanggal || tanggal < toko.tanggalDepan(minHari(c))) {
+          balas(c, 'Pilih tanggalnya pakai angka ya 🙏');
+          return LANGKAH.TANGGAL.tampil(c);
+        }
+        c.s.tanggal = tanggal;
+        delete c.s.jam;
+        return ke(c, 'JAM');
+      },
+    },
+
+    JAM: {
+      tampil(c) {
+        const batas = `paling lambat ${dariMenit(config.jam.tutup)}`;
+        if (c.s.tanggal) {
+          return balas(c, `Diambil jam berapa pada ${toko.labelAmbil(c.s.tanggal)}?\nKetik jamnya, contoh *17.30* (buka ${dariMenit(config.jam.buka)}, ${batas}).`);
+        }
+        const cepat = toko.jamAmbil('SECEPATNYA');
+        return balas(c, `Diambil jam berapa?\n1. Secepatnya (sekitar ${cepat})\nAtau ketik jamnya, contoh *17.30* (${batas}).`);
+      },
+      jawab(c, teks) {
+        if (!c.s.tanggal && (parse.angka(teks) === 1 || /^(secepatnya|sekarang|asap)$/.test(parse.rapikan(teks)))) {
           c.s.jam = 'SECEPATNYA';
           return ke(c, 'RINGKASAN');
         }
         const menit = parse.jam(teks);
-        if (menit === null || !toko.jamAmbil(menit)) {
-          balas(c, `Jamnya belum bisa. Paling cepat ${dariMenit(toko.jamTercepat())}, paling lambat ${dariMenit(config.jam.tutup)}.`);
+        if (menit === null || !toko.jamAmbil(menit, c.s.tanggal)) {
+          const awal = c.s.tanggal ? config.jam.buka : toko.jamTercepat();
+          balas(c, `Jamnya belum bisa. Paling cepat ${dariMenit(awal)}, paling lambat ${dariMenit(config.jam.tutup)}.`);
           return LANGKAH.JAM.tampil(c);
         }
         c.s.jam = menit;
@@ -466,7 +527,8 @@ function buatAlurCustomer(toko) {
     RINGKASAN: {
       tampil(c) {
         const o = outletDipilih(c);
-        const jamAmbil = toko.jamAmbil(c.s.jam);
+        if (rapikanJadwal(c) && !c.s.tanggal) return ke(c, 'TANGGAL');
+        const jamAmbil = toko.jamAmbil(c.s.jam, c.s.tanggal);
         if (!jamAmbil) {
           delete c.s.jam;
           return ke(c, 'JAM');
@@ -476,6 +538,7 @@ function buatAlurCustomer(toko) {
           `Nama: ${c.p.nama}`,
           `Ambil di: *${o.nama}*`,
           `${o.alamat}, ${o.area}, ${o.kota}`,
+          ...(c.s.tanggal ? [`Tanggal ambil: *${toko.labelAmbil(c.s.tanggal)}*`] : []),
           `Jam ambil: *${jamAmbil}*`,
           '',
           toko.teksRincian(toko.rincian(c.s.keranjang)),
@@ -498,7 +561,7 @@ function buatAlurCustomer(toko) {
             return undefined;
           case 2: return ke(c, 'KATEGORI');
           case 3: return ke(c, 'HAPUS');
-          case 4: return ke(c, 'JAM');
+          case 4: return ke(c, minHari(c) ? 'TANGGAL' : 'JAM');
           case 5: return mulaiPilihOutlet(c);
           default:
             balas(c, 'Balas pakai angka ya 🙏');
@@ -652,7 +715,7 @@ function buatAlurCustomer(toko) {
     return balas(c, aktif.map((p) => {
       const o = petaOutlet.get(p.outlet);
       const status = p.status === 'MENUNGGU_BAYAR' && p.bukti_at ? 'bukti bayar sedang dicek kasir' : LABEL_STATUS[p.status];
-      return `Pesanan ${kode(p.nomor)} di ${o?.nama || p.outlet}: *${status}*, jam ambil ${p.jam_ambil}, total ${rp(p.total)}`;
+      return `Pesanan ${kode(p.nomor)} di ${o?.nama || p.outlet}: *${status}*, ambil ${toko.labelAmbil(p.tanggal_ambil)} jam ${p.jam_ambil}, total ${rp(p.total)}`;
     }).join('\n'));
   }
 
@@ -665,8 +728,8 @@ function buatAlurCustomer(toko) {
   }
 
   const KEMBALI = {
-    OUTLET_LAGI: 'AWAL', KATEGORI: 'OUTLET', GRUP: 'KATEGORI', ITEM: 'KATEGORI', RASA: 'KATEGORI', LAGI: 'KATEGORI', TAMBAHAN: 'LAGI',
-    MINUM: 'TAMBAHAN', JAM: 'MINUM', RINGKASAN: 'JAM', HAPUS: 'RINGKASAN',
+    OUTLET_LAGI: 'AWAL', KATEGORI: 'OUTLET', GRUP: 'KATEGORI', ITEM: 'KATEGORI', PILIHAN: 'KATEGORI', LAGI: 'KATEGORI', TAMBAHAN: 'LAGI',
+    MINUM: 'TAMBAHAN', TANGGAL: 'MINUM', JAM: 'MINUM', RINGKASAN: 'JAM', HAPUS: 'RINGKASAN',
   };
 
   function perintahKembali(c) {
@@ -675,7 +738,8 @@ function buatAlurCustomer(toko) {
     // Lewati langkah yang daftarnya sedang kosong
     while (['TAMBAHAN', 'MINUM'].includes(tujuan) && !tersedia(c.s.outlet, KATEGORI_PER_LANGKAH[tujuan]).length) tujuan = KEMBALI[tujuan];
     if (!tujuan) return LANGKAH[c.s.langkah] ? LANGKAH[c.s.langkah].tampil(c) : mulai(c);
-    if (c.s.langkah === 'RASA') delete c.s.antreRasa;
+    if (c.s.langkah === 'PILIHAN') delete c.s.antrePilihan;
+    if (c.s.langkah === 'JAM' && c.s.tanggal) tujuan = 'TANGGAL';
     if (c.s.langkah === 'ITEM' && c.s.grup) tujuan = 'GRUP';
     if (tujuan === 'AWAL') return mulai(c);
     if (tujuan === 'OUTLET') return mulaiPilihOutlet(c);
@@ -760,9 +824,15 @@ function buatAlurCustomer(toko) {
 
   // Draf bisa merujuk menu atau outlet yang sudah dihapus dari data/*.json: buang, jangan sampai bot macet
   function drafMasihBerlaku(s) {
-    const menu = [...(s.keranjang || []).map((k) => k.id), ...(s.daftar || []), ...(s.usulan || []).map((u) => u.id), ...(s.antreRasa || []).map((a) => a.id)];
+    if (s.langkah !== 'AWAL' && !LANGKAH[s.langkah]) return false;
+    const menu = [...(s.keranjang || []).map((k) => k.id), ...(s.daftar || []), ...(s.usulan || []).map((u) => u.id), ...(s.antrePilihan || []).map((a) => a.id)];
     const outlet = [s.outlet, s.outletBantuan, ...(s.opsi || []).flatMap((o) => o.kode)].filter(Boolean);
-    return menu.every((id) => petaMenu.has(id)) && outlet.every((k) => petaOutlet.has(k));
+    if (!menu.every((id) => petaMenu.has(id)) || !outlet.every((k) => petaOutlet.has(k))) return false;
+    // Pilihan di keranjang harus masih cocok dengan menu sekarang
+    return (s.keranjang || []).every((k) => {
+      const dimensi = petaMenu.get(k.id).pilihan;
+      return (k.pilihan || []).length === dimensi.length && dimensi.every((d, i) => d.opsi.some((o) => o.nama === k.pilihan[i]));
+    });
   }
 
   // Mengembalikan { tafsir } kalau butuh bantuan AI; selain itu undefined.
