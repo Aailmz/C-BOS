@@ -226,8 +226,21 @@ async function resolveVersion() {
   return fallback.version;
 }
 
+// Nomor WA bot untuk tautkan pakai kode. Angka saja berawalan kode negara; "08..." diubah jadi "628...".
+function nomorPairing() {
+  return (process.env.PAIRING_NUMBER || '').replace(/\D/g, '').replace(/^0/, '62');
+}
+
+async function muatSesi() {
+  const sesi = await useMultiFileAuthState('auth_session');
+  // Pairing yang tidak selesai meninggalkan sesi setengah jadi yang ditolak WA: hapus supaya bisa minta kode baru
+  if (!sesi.state.creds.me || sesi.state.creds.account) return sesi;
+  fs.rmSync('auth_session', { recursive: true, force: true });
+  return useMultiFileAuthState('auth_session');
+}
+
 async function startBot() {
-  const { state, saveCreds } = await useMultiFileAuthState('auth_session');
+  const { state, saveCreds } = await muatSesi();
   const version = await resolveVersion();
 
   sock = makeWASocket({
@@ -238,12 +251,26 @@ async function startBot() {
 
   sock.ev.on('creds.update', saveCreds);
 
-  sock.ev.on('connection.update', (update) => {
+  let kodeDiminta = false;
+  sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update;
 
+    // 'qr' hanya muncul kalau belum tertaut. Ada PAIRING_NUMBER: pakai kode, kalau kosong: pakai QR.
     if (qr) {
-      console.log('\nScan QR code ini dengan WhatsApp kamu (Linked Devices):\n');
-      qrcode.generate(qr, { small: true });
+      const nomor = nomorPairing();
+      if (!nomor) {
+        console.log('\nScan QR code ini dengan WhatsApp kamu (Linked Devices):\n');
+        qrcode.generate(qr, { small: true });
+      } else if (!kodeDiminta) {
+        kodeDiminta = true; // event qr berulang, kodenya cukup diminta sekali per koneksi
+        try {
+          const kode = await sock.requestPairingCode(nomor);
+          console.log(`\n🔑 Kode pairing untuk ${nomor}: ${kode.slice(0, 4)}-${kode.slice(4)}`);
+          console.log('Di HP bot: WhatsApp > Perangkat Tertaut > Tautkan Perangkat > "Tautkan dengan nomor telepon saja".\n');
+        } catch (err) {
+          console.error('❌ Gagal minta kode pairing:', err.message);
+        }
+      }
     }
 
     if (connection === 'close') {
