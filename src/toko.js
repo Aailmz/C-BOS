@@ -1,5 +1,5 @@
 // Aturan bisnis dan akses data yang dipakai bersama oleh alur customer, kasir, pusat, dan tugas berkala.
-const { tanggal, menitHari, dariMenit } = require('./waktu');
+const { tanggal, menitHari, dariMenit, tambahHari, labelTanggal } = require('./waktu');
 const { jidDariNomor } = require('./config');
 
 const STATUS_AKTIF = ['MENUNGGU_BAYAR', 'DIPROSES', 'SIAP'];
@@ -12,6 +12,10 @@ const LABEL_STATUS = {
   BATAL: 'dibatalkan',
   KEDALUWARSA: 'kedaluwarsa (belum dibayar)',
 };
+
+// Pre-order untuk hari lain memakai nomor 901 ke atas yang tidak pernah diulang, supaya tidak tertukar
+// dengan nomor harian
+const NOMOR_TERJADWAL = 901;
 
 const rp = (n) => `Rp${Number(n).toLocaleString('id-ID')}`;
 const kode = (nomor) => `#${String(nomor).padStart(3, '0')}`;
@@ -62,11 +66,42 @@ function buatToko({ db, config, sekarang }) {
     }
   }
 
-  const idHabis = (k) => new Set(db.prepare('SELECT menu_id FROM stok_habis WHERE outlet = ?').all(k).map((r) => r.menu_id));
+  // stok_habis menyimpan id menu, atau "*bahan" kalau satu bahan habis
+  const tandaHabis = (k) => db.prepare('SELECT menu_id FROM stok_habis WHERE outlet = ? ORDER BY menu_id').all(k).map((r) => r.menu_id);
+  const daftarBahan = [...new Set(config.menu.item.flatMap((m) => m.bahan))];
 
-  function setHabis(k, menuId, habis) {
-    if (habis) db.prepare('INSERT OR IGNORE INTO stok_habis (outlet, menu_id, sejak) VALUES (?, ?, ?)').run(k, menuId, iso());
-    else db.prepare('DELETE FROM stok_habis WHERE outlet = ? AND menu_id = ?').run(k, menuId);
+  // Semua menu yang tidak bisa dipesan: ditandai langsung, bahannya habis, atau salah satu pilihannya kosong semua
+  function idHabis(k) {
+    const tanda = new Set(tandaHabis(k));
+    const habis = new Set(config.menu.item.filter((m) => tanda.has(m.id) || m.bahan.some((b) => tanda.has(`*${b}`))).map((m) => m.id));
+    for (const m of config.menu.item) {
+      if (m.pilihan.some((d) => d.opsi.every((o) => o.menu && habis.has(o.menu)))) habis.add(m.id);
+    }
+    return habis;
+  }
+
+  // Apakah satu baris pesanan (menu + pilihan yang diambil) tidak bisa dipenuhi
+  function bermasalah(habis, menuId, pilihan = []) {
+    const m = petaMenu.get(menuId);
+    if (!m || habis.has(menuId)) return true;
+    return (pilihan || []).some((nama, i) => {
+      const o = m.pilihan[i]?.opsi.find((x) => x.nama === nama);
+      return !o || (!!o.menu && habis.has(o.menu));
+    });
+  }
+
+  const pilihanItem = (baris) => {
+    try {
+      const p = JSON.parse(baris.pilihan || '[]');
+      return Array.isArray(p) ? p : [];
+    } catch {
+      return [];
+    }
+  };
+
+  function setHabis(k, tanda, habis) {
+    if (habis) db.prepare('INSERT OR IGNORE INTO stok_habis (outlet, menu_id, sejak) VALUES (?, ?, ?)').run(k, tanda, iso());
+    else db.prepare('DELETE FROM stok_habis WHERE outlet = ? AND menu_id = ?').run(k, tanda);
   }
 
   // ---------- jam ambil ----------
@@ -74,8 +109,14 @@ function buatToko({ db, config, sekarang }) {
     return Math.ceil((menitHari(sekarang()) + config.siapMenit) / 5) * 5;
   }
 
+  const tanggalDepan = (n) => tambahHari(hariIni(), n);
+  const labelAmbil = (tgl) => (tgl > hariIni() ? labelTanggal(tgl) : 'hari ini');
+
   // 'SECEPATNYA' atau menit sejak 00:00. Mengembalikan "HH:MM" atau null kalau sudah tidak bisa dipenuhi.
-  function jamAmbil(pilihan) {
+  function jamAmbil(pilihan, tanggalAmbil = null) {
+    if (tanggalAmbil && tanggalAmbil > hariIni()) {
+      return Number.isInteger(pilihan) && pilihan >= config.jam.buka && pilihan <= config.jam.tutup ? dariMenit(pilihan) : null;
+    }
     const tercepat = jamTercepat();
     const menit = pilihan === 'SECEPATNYA' ? Math.min(tercepat, config.jam.tutup) : pilihan;
     if (!Number.isInteger(menit) || menit > config.jam.tutup) return null;
@@ -87,8 +128,8 @@ function buatToko({ db, config, sekarang }) {
   function rincian(keranjang) {
     const baris = keranjang.map((k) => {
       const m = petaMenu.get(k.id);
-      const nama = k.pilihan ? `${m.nama} (${k.pilihan})` : m.nama;
-      return { id: m.id, nama, pilihan: k.pilihan || null, harga: m.harga, qty: k.qty };
+      const nama = k.pilihan?.length ? `${m.nama} (${k.pilihan.join(', ')})` : m.nama;
+      return { id: m.id, nama, pilihan: k.pilihan?.length ? JSON.stringify(k.pilihan) : null, harga: m.harga, qty: k.qty };
     });
     const subtotal = baris.reduce((s, b) => s + b.harga * b.qty, 0);
     const pajak = Math.round((subtotal * config.menu.pajakPersen) / 100);
@@ -103,18 +144,20 @@ function buatToko({ db, config, sekarang }) {
     return [...daftar, '', ...bawah].join('\n');
   }
 
-  function nomorBaru(outlet) {
-    return db.prepare(`INSERT INTO nomor_urut (tanggal, outlet, terakhir) VALUES (?, ?, 1)
-      ON CONFLICT(tanggal, outlet) DO UPDATE SET terakhir = terakhir + 1 RETURNING terakhir`).get(hariIni(), outlet).terakhir;
+  function nomorBaru(outlet, terjadwal = false) {
+    return db.prepare(`INSERT INTO nomor_urut (tanggal, outlet, terakhir) VALUES (?, ?, ?)
+      ON CONFLICT(tanggal, outlet) DO UPDATE SET terakhir = terakhir + 1 RETURNING terakhir`)
+      .get(terjadwal ? 'TERJADWAL' : hariIni(), outlet, terjadwal ? NOMOR_TERJADWAL : 1).terakhir;
   }
 
-  function buatPesanan({ outlet, jid, nama, jam, keranjang }) {
+  function buatPesanan({ outlet, jid, nama, jam, keranjang, tanggalAmbil = null }) {
     const r = rincian(keranjang);
-    const nomor = nomorBaru(outlet);
+    const ambil = tanggalAmbil && tanggalAmbil > hariIni() ? tanggalAmbil : hariIni();
+    const nomor = nomorBaru(outlet, ambil > hariIni());
     const { lastInsertRowid } = db.prepare(`INSERT INTO pesanan
-      (tanggal, outlet, nomor, jid, nama, status, jam_ambil, subtotal, pajak, total, dibuat_at)
-      VALUES (?, ?, ?, ?, ?, 'MENUNGGU_BAYAR', ?, ?, ?, ?, ?)`)
-      .run(hariIni(), outlet, nomor, jid, nama, jam, r.subtotal, r.pajak, r.total, iso());
+      (tanggal, tanggal_ambil, outlet, nomor, jid, nama, status, jam_ambil, subtotal, pajak, total, dibuat_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'MENUNGGU_BAYAR', ?, ?, ?, ?, ?)`)
+      .run(hariIni(), ambil, outlet, nomor, jid, nama, jam, r.subtotal, r.pajak, r.total, iso());
     const tambah = db.prepare('INSERT INTO pesanan_item (pesanan_id, menu_id, nama, harga, qty, pilihan) VALUES (?, ?, ?, ?, ?, ?)');
     for (const b of r.baris) tambah.run(lastInsertRowid, b.id, b.nama, b.harga, b.qty, b.pilihan);
     return pesanan(Number(lastInsertRowid));
@@ -122,11 +165,13 @@ function buatToko({ db, config, sekarang }) {
 
   const pesanan = (id) => db.prepare('SELECT * FROM pesanan WHERE id = ?').get(id);
   const itemPesanan = (id) => db.prepare('SELECT * FROM pesanan_item WHERE pesanan_id = ? ORDER BY id').all(id);
-  const pesananNomor = (outlet, nomor) => db.prepare('SELECT * FROM pesanan WHERE tanggal = ? AND outlet = ? AND nomor = ?')
-    .get(hariIni(), outlet, nomor);
+  const pesananNomor = (outlet, nomor) => (nomor >= NOMOR_TERJADWAL
+    ? db.prepare('SELECT * FROM pesanan WHERE outlet = ? AND nomor = ? ORDER BY id DESC LIMIT 1').get(outlet, nomor)
+    : db.prepare('SELECT * FROM pesanan WHERE tanggal = ? AND outlet = ? AND nomor = ?').get(hariIni(), outlet, nomor));
 
+  // Aktif = belum tuntas dan tanggal ambilnya belum lewat
   function pesananAktifPelanggan(jid) {
-    return db.prepare(`SELECT * FROM pesanan WHERE jid = ? AND tanggal = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY id`)
+    return db.prepare(`SELECT * FROM pesanan WHERE jid = ? AND tanggal_ambil >= ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY id`)
       .all(jid, hariIni(), ...STATUS_AKTIF);
   }
 
@@ -143,7 +188,8 @@ function buatToko({ db, config, sekarang }) {
 
   function teksPesanan(p) {
     const baris = itemPesanan(p.id).map((i) => `- ${i.qty}x ${i.nama}`);
-    return `${kode(p.nomor)} | ${p.nama} | ambil ${p.jam_ambil} | ${rp(p.total)}\n${baris.join('\n')}`;
+    const kapan = p.tanggal_ambil > hariIni() ? `${labelTanggal(p.tanggal_ambil)} ` : '';
+    return `${kode(p.nomor)} | ${p.nama} | ambil ${kapan}${p.jam_ambil} | ${rp(p.total)}\n${baris.join('\n')}`;
   }
 
   // ---------- pelanggan dan sesi ----------
@@ -174,8 +220,8 @@ function buatToko({ db, config, sekarang }) {
   return {
     db, config, sekarang, iso, hariIni, petaMenu, petaOutlet,
     kirim, kirimKasir, kirimPusat, catat,
-    outletSudahBuka, outletTerima, setOutletBuka, idHabis, setHabis,
-    jamTercepat, jamAmbil,
+    outletSudahBuka, outletTerima, setOutletBuka, idHabis, setHabis, tandaHabis, daftarBahan, bermasalah, pilihanItem,
+    jamTercepat, jamAmbil, tanggalDepan, labelAmbil,
     rincian, teksRincian, nomorBaru, buatPesanan, pesanan, itemPesanan, pesananNomor,
     pesananAktifPelanggan, pesananTerakhir, ubahStatus, teksPesanan,
     pelanggan, sesi, simpanSesi, resetSesi,
