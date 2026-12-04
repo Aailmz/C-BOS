@@ -11,7 +11,7 @@ const PASSWORD = 'rahasia-sekali-123';
 
 async function siapkan(t) {
   const aplikasi = buat({ env: { WEB_PASSWORD: PASSWORD, PUSAT: '' } });
-  const server = buatWeb({ toko: aplikasi.app.toko, pusat: aplikasi.app.pusat, config: aplikasi.config });
+  const server = buatWeb({ toko: aplikasi.app.toko, pusat: aplikasi.app.pusat, dataOutlet: aplikasi.app.dataOutlet, config: aplikasi.config });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.close(); server.closeAllConnections(); });
   const dasar = `http://127.0.0.1:${server.address().port}`;

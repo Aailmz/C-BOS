@@ -29,6 +29,10 @@ tr:last-child td{border-bottom:0}
 .buka{color:var(--hijau);font-weight:600}.tutup{color:var(--redup)}
 .awas{color:var(--merah);font-weight:600}
 .kartu{margin-bottom:10px}
+label{display:block;font-size:13px;color:var(--redup);margin-top:10px}
+label input,label textarea{display:block;width:100%;max-width:560px;color:#1f1d19;font-size:15px}
+label.centang{color:#1f1d19;font-size:15px}label.centang input{display:inline;width:auto;margin-right:6px}
+img.qr{max-width:240px;border:1px solid var(--garis);border-radius:6px;display:block;margin:8px 0}
 input,textarea,button{font:inherit;padding:8px 10px;border:1px solid var(--garis);border-radius:6px}
 textarea{width:100%;min-height:60px}
 button{background:var(--kuning);border-color:var(--kuning);cursor:pointer;font-weight:600}
@@ -39,7 +43,7 @@ img.bukti{max-width:240px;border-radius:6px;display:block}
 `;
 
 function halaman({ judul, aktif, csrf, isi, segarkan = false }) {
-  const menu = [['/', 'Ringkasan'], ['/komplain', 'Komplain'], ['/rating', 'Rating']]
+  const menu = [['/', 'Ringkasan'], ['/kelola', 'Outlet'], ['/komplain', 'Komplain'], ['/rating', 'Rating']]
     .map(([href, label]) => `<a href="${href}"${aktif === href ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   return `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -83,7 +87,7 @@ ${peringatan.length ? `<h2>Perlu perhatian (${peringatan.length})</h2>${peringat
 <h2>Outlet</h2>
 <form class="baris" method="get" action="/"><input name="cari" value="${esc(cari)}" placeholder="Cari outlet atau daerah"><button class="polos">Cari</button></form>
 ${tabel(['Outlet', 'Status', 'Pesanan', 'Omzet WA', 'Rating', 'Perhatian'], tampil.map(({ o, r }) => [
-    `<a href="/outlet?kode=${esc(o.kode)}">${esc(o.nama)}</a><br><span class="redup">${esc(o.kode)} · ${esc(o.area)}</span>`,
+    `<a href="/outlet?kode=${esc(o.kode)}">${esc(o.nama)}</a><br><span class="redup">${esc(o.kode)} · ${esc(o.area)}${o.aktif === false ? ' · nonaktif' : ''}</span>`,
     r.buka ? '<span class="buka">Buka</span>' : '<span class="tutup">Belum buka</span>',
     `${r.masuk}<br><span class="redup">jalan ${r.berjalan} · selesai ${r.selesai} · batal ${r.batal}${r.mendatang ? ` · terjadwal ${r.mendatang}` : ''}</span>`,
     rp(r.omzet),
@@ -103,7 +107,7 @@ function outlet({ o, r, pesanan, csrf }) {
   return halaman({
     judul: o.nama, aktif: '', csrf, segarkan: true,
     isi: `<p><a href="/">&larr; Semua outlet</a></p><h1>${esc(o.nama)} ${r.buka ? '<span class="buka">Buka</span>' : '<span class="tutup">Belum buka</span>'}</h1>
-<p class="redup">${esc(o.alamat)}, ${esc(o.area)}, ${esc(o.kota)}</p>
+<p class="redup">${esc(o.alamat)}, ${esc(o.area)}, ${esc(o.kota)} · <a href="/kelola/edit?kode=${esc(o.kode)}">Ubah data outlet</a></p>
 <p>Omzet WA hari ini <b>${rp(r.omzet)}</b></p>
 <h2>Stok</h2><p>${r.habis.length ? `Ditandai habis: ${esc(r.habis.join(', '))}` : 'Semua menu tersedia.'}</p>
 <h2>Pesanan hari ini dan mendatang</h2>
@@ -149,4 +153,51 @@ ${tabel(['Waktu', 'Outlet', 'Nilai', 'Ulasan'], terbaru.map((r) => [waktu(r.dibu
   });
 }
 
-module.exports = { esc, login, ringkasan, outlet, komplain, rating };
+const LABEL_QR = {
+  unggahan: 'sudah diunggah',
+  bawaan: '<span class="awas">contoh bawaan, ganti</span>',
+};
+
+function kelola({ daftar, csrf }) {
+  return halaman({
+    judul: 'Outlet', aktif: '/kelola', csrf,
+    isi: `<h1>Data outlet</h1>
+<p><a href="/kelola/edit">+ Tambah outlet</a></p>
+${tabel(['Outlet', 'Alamat', 'Nomor kasir', 'QR', 'Maps', ''], daftar.map(({ o, kasir, qr }) => [
+    `<b>${esc(o.nama)}</b><br><span class="redup">${esc(o.kode)}${o.aktif === false ? ' · nonaktif' : ''}</span>`,
+    `${esc(o.alamat)}<br><span class="redup">${esc(o.area)}, ${esc(o.kota)}</span>`,
+    kasir.length ? kasir.map(esc).join('<br>') : '<span class="awas">belum ada</span>',
+    qr ? LABEL_QR[qr.asal] : '<span class="awas">belum ada</span>',
+    o.maps ? 'ada' : '<span class="redup">-</span>',
+    `<a href="/kelola/edit?kode=${esc(o.kode)}">Ubah</a>`,
+  ]), 'Belum ada outlet.')}`,
+  });
+}
+
+function isianOutlet({ isian, baru, galat = [], pesan, qr, csrf }) {
+  const kolom = (nama, label, tambahan = '') => `<label>${label}<input name="${nama}" value="${esc(isian[nama] ?? '')}" ${tambahan}></label>`;
+  return halaman({
+    judul: baru ? 'Tambah outlet' : isian.nama, aktif: '/kelola', csrf,
+    isi: `<p><a href="/kelola">&larr; Data outlet</a></p><h1>${baru ? 'Tambah outlet' : `Ubah ${esc(isian.nama)}`}</h1>
+${pesan ? `<p class="buka">${esc(pesan)}</p>` : ''}${galat.map((g) => `<p class="awas">${esc(g)}</p>`).join('')}
+<form method="post" action="/kelola/simpan"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="baru" value="${baru ? '1' : '0'}">
+${kolom('kode', 'Kode outlet (misal BKS01, tidak bisa diubah sesudah disimpan)', baru ? 'required maxlength="8"' : 'readonly')}
+${kolom('nama', 'Nama outlet', 'required')}
+${kolom('alamat', 'Alamat', 'required')}
+${kolom('area', 'Area / kecamatan', 'required')}
+${kolom('kota', 'Kota', 'required')}
+${kolom('maps', 'Link Google Maps (https://...)', 'inputmode="url"')}
+${kolom('lat', 'Latitude (untuk cari outlet terdekat dari share lokasi, boleh kosong)', 'inputmode="decimal"')}
+${kolom('lng', 'Longitude', 'inputmode="decimal"')}
+<label>Nomor WhatsApp kasir, satu per baris<textarea name="kasir">${esc(isian.kasir ?? '')}</textarea></label>
+<label class="centang"><input type="checkbox" name="aktif" value="1"${isian.aktif === false ? '' : ' checked'}>Aktif (ditawarkan ke customer)</label>
+<div class="baris"><button>Simpan</button></div></form>
+${baru ? '<p class="redup">QR pembayaran bisa diunggah sesudah outlet disimpan.</p>' : `<h2>QR pembayaran</h2>
+${qr ? `<p>${LABEL_QR[qr.asal]}</p><img class="qr" src="/kelola/qr?kode=${esc(isian.kode)}" alt="QR ${esc(isian.nama)}">` : '<p class="awas">Belum ada QR. Customer yang memilih QR tidak menerima gambar apa pun.</p>'}
+<form method="post" action="/kelola/qr" enctype="multipart/form-data" class="baris"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
+<input type="file" name="qr" accept="image/png,image/jpeg" required><button>Ganti QR</button></form>
+<p class="redup">Cek nama merchant di gambar sebelum mengunggah. Kasir outlet akan menerima salinannya di WhatsApp.</p>`}`,
+  });
+}
+
+module.exports = { esc, login, ringkasan, outlet, komplain, rating, kelola, isianOutlet };
