@@ -25,7 +25,7 @@ function jalankanTugas(toko) {
       if (p.tanggal !== hariIni) continue;
       toko.kirim(p.jid, p.metode === 'TUNAI'
         ? `Pesanan ${kode(p.nomor)} hangus karena belum dibayar di kasir. Kalau masih mau, chat aja ya 🙏`
-        : `Pesanan ${kode(p.nomor)} kedaluwarsa karena belum ada pembayaran, jadi jangan dibayar ya. Masih mau? Chat aja. Kalau sudah terlanjur transfer, kirim buktinya ke sini 🙏`);
+        : `Pesanan ${kode(p.nomor)} kedaluwarsa karena belum ada pembayaran, jadi jangan dibayar ya. Kalau masih mau, chat aja. Kalau sudah terlanjur transfer, kirim buktinya ke sini 🙏`);
       toko.kirimKasir(p.outlet, `⌛ ${kode(p.nomor)} (${p.nama}) kedaluwarsa, belum dibayar.`);
     }
 

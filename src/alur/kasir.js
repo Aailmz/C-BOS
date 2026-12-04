@@ -269,7 +269,7 @@ function buatAlurKasir(toko, { mintaRating }) {
       if (p.status === 'MENUNGGU_BAYAR' && !p.bukti_at
         && toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'BATAL', { batal_alasan: `${kena.nama} habis` })) {
         dibatalkan.push(kode(p.nomor));
-        toko.kirim(p.jid, `Maaf Kak ${p.nama}, ${kena.nama} ternyata habis, jadi pesanan ${kode(p.nomor)} dibatalkan. Jangan dibayar ya. Mau pilih menu lain? Chat aja 🙏`);
+        toko.kirim(p.jid, `Maaf Kak ${p.nama}, ${kena.nama} ternyata habis, jadi pesanan ${kode(p.nomor)} dibatalkan. Jangan dibayar ya. Kalau mau pilih menu lain, chat aja ya 🙏`);
       } else {
         perluDicek.push(kode(p.nomor));
       }
