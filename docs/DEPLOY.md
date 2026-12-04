@@ -1,0 +1,166 @@
+# Menjalankan di VPS (berdampingan dengan bot lain, pakai PM2)
+
+Roscik punya folder, `.env`, database, sesi WhatsApp, dan proses PM2 sendiri, jadi tidak menyentuh bot lain.
+
+## 0. Periksa VPS dulu
+
+```bash
+free -h                  # sisa RAM: sediakan 300 MB ke atas
+df -h /                  # sisa disk: 2 GB ke atas
+node -v                  # harus 22 ke atas
+pm2 list
+sudo ss -tlnp | grep -E ':80 |:443 |:3100 '
+```
+
+Kalau Node di bawah 22, **jangan langsung upgrade global**, karena bot lain ikut kena. Pasang versi 22 terpisah dengan
+`nvm install 22`, lalu isi `interpreter` di `ecosystem.config.js` dengan hasil `nvm which 22` dan jalankan `npm ci`
+dengan Node yang sama. Kalau port 3100 sudah dipakai, pilih port lain di `WEB_PORT`.
+
+## 1. Ambil kode
+
+Repo privat, jadi VPS butuh akses. Cara paling sempit adalah *deploy key* (hanya baca, hanya repo ini):
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/roscik_deploy -N ""
+cat ~/.ssh/roscik_deploy.pub     # tempel di GitHub: repo > Settings > Deploy keys (tanpa write access)
+GIT_SSH_COMMAND="ssh -i ~/.ssh/roscik_deploy" git clone git@github.com:Aailmz/Roscik-PoS.git ~/roscik-bot
+cd ~/roscik-bot
+git config core.sshCommand "ssh -i ~/.ssh/roscik_deploy"
+npm ci --omit=dev
+```
+
+## 2. Isi rahasia (langsung di VPS, jangan lewat git atau chat)
+
+```bash
+cp .env.example .env
+chmod 600 .env
+openssl rand -base64 18          # hasilnya untuk WEB_PASSWORD
+nano .env
+```
+
+Yang perlu diisi: `KASIR`, `WEB_PASSWORD`, dan `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`. Tiga yang terakhir
+namanya sama dengan di bot Banjoemas, jadi bisa disalin dari `.env` bot itu. `PUSAT` boleh kosong.
+
+Gambar QR dikirim dari laptop (tidak ikut git):
+
+```bash
+scp data/qr/CTH1.png user@IP_VPS:~/roscik-bot/data/qr/
+```
+
+Cek AI sebelum bot dinyalakan:
+
+```bash
+npm run cek-ai
+```
+
+Baris `BEDA` berarti tafsirannya tidak sesuai harapan. Perubahan data tetap butuh "ya" dari kasir, tapi kalau banyak
+yang `BEDA`, pertimbangkan model lain.
+
+## 3. Nyalakan
+
+Matikan dulu bot Roscik di laptop. Satu nomor hanya boleh dipakai satu bot.
+
+```bash
+pm2 start ecosystem.config.js
+pm2 logs roscik-bot --raw        # scan QR dengan nomor tes, lalu Ctrl+C
+pm2 save
+```
+
+Sesi WhatsApp tersimpan di `auth_session/`. Kalau logout: hapus folder itu, `pm2 restart roscik-bot`, scan lagi.
+
+## 4. Membuka web pusat
+
+Web hanya mendengarkan di `127.0.0.1`. **Jangan** buka port 3100 ke internet: tanpa HTTPS, password terkirim polos.
+
+### Cara cepat, tanpa setting apa pun (SSH tunnel)
+
+Dari laptop:
+
+```bash
+ssh -L 3100:127.0.0.1:3100 user@IP_VPS
+```
+
+Selama terminal itu terbuka, web ada di `http://localhost:3100`. Cukup untuk demo dari laptop sendiri.
+
+### Supaya bisa dibuka orang lain: HTTPS tanpa punya domain
+
+`sslip.io` memberi nama gratis dari alamat IP. Untuk IP `203.0.113.5` namanya `203-0-113-5.sslip.io`.
+Port 80 dan 443 harus terbuka di firewall VPS dan di panel penyedia.
+
+**Port 80/443 kosong: pakai Caddy** (sertifikat otomatis). Pasang sesuai petunjuk resmi
+<https://caddyserver.com/docs/install>, lalu isi `/etc/caddy/Caddyfile`:
+
+```
+203-0-113-5.sslip.io {
+    reverse_proxy 127.0.0.1:3100
+}
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+**Nginx sudah dipakai: tambahkan server block**, jangan pasang Caddy. File `/etc/nginx/sites-available/roscik`:
+
+```nginx
+server {
+    listen 80;
+    server_name 203-0-113-5.sslip.io;
+
+    location / {
+        proxy_pass http://127.0.0.1:3100;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/roscik /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d 203-0-113-5.sslip.io
+```
+
+Kalau sertifikat untuk `sslip.io` ditolak karena batas permintaan, pakai nama gratis dari <https://www.duckdns.org>.
+Kalau port 80/443 dipegang program lain, cek dulu program apa sebelum mengubah apa pun.
+
+## 5. Backup harian
+
+```bash
+npm run backup     # coba sekali
+crontab -e
+```
+
+```
+0 16 * * * cd /home/USER/roscik-bot && /usr/bin/env node alat/backup.js >> runtime/backup.log 2>&1
+```
+
+Jam cron mengikuti jam server (cek dengan `date`; kalau UTC, `0 16` berarti 23.00 WIB). Kalau Node dipasang lewat nvm,
+ganti `/usr/bin/env node` dengan jalur lengkap dari `which node`.
+
+Salinan di VPS yang sama tidak menolong kalau VPS-nya hilang. Ambil berkala dari laptop:
+
+```bash
+scp "user@IP_VPS:~/roscik-bot/runtime/backup/*.db" ./backup-roscik/
+```
+
+Database berisi nama dan nomor customer, jadi simpan di tempat tertutup.
+
+## 6. Memperbarui
+
+```bash
+cd ~/roscik-bot
+git pull
+npm ci --omit=dev
+pm2 restart roscik-bot
+```
+
+## Kalau ada masalah
+
+| Gejala | Periksa |
+| --- | --- |
+| Web menulis "Bot sedang tidak terhubung" | `pm2 logs roscik-bot --lines 50` |
+| "Sesi ini dibuka di tempat lain" | Ada bot lain dengan nomor yang sama (laptop masih jalan) |
+| Web tidak bisa dibuka | `WEB_PASSWORD` terisi? `curl -I http://127.0.0.1:3100/login` di VPS |
+| Restart terus | `pm2 logs roscik-bot`, biasanya `.env` salah isi atau versi Node beda dari saat `npm ci` |
