@@ -1,4 +1,5 @@
 // Rangka uji: aplikasi lengkap dengan database di memori dan jam yang bisa diatur.
+const path = require('path');
 const { muatConfig } = require('../src/config');
 const { bukaDb } = require('../src/db');
 const { buatApp } = require('../src/app');
@@ -13,8 +14,10 @@ const PUSAT = jid('628333000001');
 // 12:00 WIB
 const SIANG = '2026-12-06T05:00:00.000Z';
 
-function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3] } = {}) {
-  const config = muatConfig({ KASIR: 'CTH1:08222000001,CTH3:08222000003', PUSAT: '08333000001', ...env });
+const DATA_UJI = path.join(__dirname, 'data');
+
+function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI } = {}) {
+  const config = muatConfig({ KASIR: 'CTH1:08222000001,CTH3:08222000003', PUSAT: '08333000001', ...env }, dirData);
   const db = bukaDb(':memory:');
   let waktu = new Date(SIANG);
   const app = buatApp({ db, config, sekarang: () => waktu, ai });

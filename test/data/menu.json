@@ -1,0 +1,18 @@
+{
+  "dummy": true,
+  "pajak_persen": 0,
+  "item": [
+    { "id": "P1", "kategori": "paket", "nama": "Paket Contoh A (ayam, nasi, minum)", "harga": 30000 },
+    { "id": "P2", "kategori": "paket", "nama": "Paket Contoh B (ayam, nasi mandhi, minum)", "harga": 38000 },
+    { "id": "P3", "kategori": "paket", "nama": "Paket Contoh C (ayam, nasi kebuli, minum)", "harga": 40000 },
+    { "id": "A1", "kategori": "alacarte", "nama": "Ayam Panggang Contoh 1/4", "harga": 24000 },
+    { "id": "A2", "kategori": "alacarte", "nama": "Ayam Panggang Contoh 1/2", "harga": 45000 },
+    { "id": "A3", "kategori": "alacarte", "nama": "Ayam Panggang Contoh Utuh", "harga": 85000 },
+    { "id": "S1", "kategori": "saus", "nama": "Saus Contoh Pedas", "harga": 3000 },
+    { "id": "S2", "kategori": "saus", "nama": "Saus Contoh Keju", "harga": 5000 },
+    { "id": "N1", "kategori": "snack", "nama": "Snack Contoh Kentang", "harga": 12000 },
+    { "id": "N2", "kategori": "snack", "nama": "Snack Contoh Kulit", "harga": 10000 },
+    { "id": "M1", "kategori": "minum", "nama": "Es Teh Contoh", "harga": 5000 },
+    { "id": "M2", "kategori": "minum", "nama": "Air Mineral Contoh", "harga": 4000 }
+  ]
+}
