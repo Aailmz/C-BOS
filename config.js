@@ -85,6 +85,8 @@ function pengaturan() {
     eskalasiBatasMenit: angkaPengaturan('ESKALASI_BATAS_MENIT', 'eskalasi_batas_menit', 120), // 0 = tidak pernah aktif sendiri
     jedaGabungMs: angkaPengaturan('JEDA_GABUNG_MS', 'jeda_gabung_ms', 2500),                  // 0 = tiap chat langsung diproses
     broadcastJedaMs: angkaPengaturan('BROADCAST_JEDA_MS', 'broadcast_jeda_ms', 3000),
+    konfirmasiTiketMenit: angkaPengaturan('KONFIRMASI_TIKET_MENIT', 'konfirmasi_tiket_menit', 3), // 0 = tanpa konfirmasi tiket
+    pesanSusulanMenit: angkaPengaturan('PESAN_SUSULAN_MENIT', 'pesan_susulan_menit', 30),         // batas umur chat susulan yang masih dibalas
   };
 }
 

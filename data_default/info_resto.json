@@ -85,5 +85,7 @@
     "dawet_banjarnegara"
   ],
   "timeout_meja_jam": 3,
-  "pengingat_qr_menit": 3
+  "pengingat_qr_menit": 3,
+  "konfirmasi_tiket_menit": 3,
+  "pesan_susulan_menit": 30
 }
