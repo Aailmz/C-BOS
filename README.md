@@ -116,6 +116,9 @@ AI tetap bisa salah menafsirkan ketikan kasir. Pengamannya adalah kasir membaca 
   kalau ternyata belum, isi persennya. `grup` mengelompokkan daftar panjang, `pilihan` ditanyakan ke customer
   (rasa, minuman paket Plus; opsi bisa mengikuti stok menu lain), `bahan` dipakai perintah `habis <bahan>`,
   `min_hari` untuk pesan beberapa hari sebelumnya, `keterangan_grup` tampil di atas daftar.
+- `data/stiker/`: stiker WhatsApp (`.webp` 512x512, di bawah 100 KB). Yang dipakai: `sapa` (balasan pertama sesudah
+  6 jam tidak ada obrolan), `ringkasan` (sebelum ringkasan pesanan), `qr` (sebelum QR). File `cadangan-*` belum
+  dipakai. Ganti stiker cukup dengan menimpa filenya; hapus filenya kalau tidak mau dikirim.
 - `data/gambar/`: foto per menu (`item/`) dan gambar daftar (`daftar/`). Setelah mengubah menu atau foto jalankan
   `python alat/gambar_daftar.py` (butuh Pillow), karena nama dan harga tertulis di gambarnya.
 - `data/outlet.json`: data awal outlet. Sesudah ada simpanan dari web, database yang berlaku.
@@ -154,7 +157,7 @@ Tentang menu, yang juga perlu dicek:
 
 ## Belum ada
 
-Integrasi POS, akun web per orang (sekarang satu password), kelola menu/QR dari web, QRIS dinamis, WhatsApp API resmi, stiker, DM Instagram, Roscik Poin, big order.
+Integrasi POS, akun web per orang (sekarang satu password), kelola menu dari web, QRIS dinamis, WhatsApp API resmi, DM Instagram, Roscik Poin, big order.
 Rekap pusat hanya menghitung pesanan lewat WhatsApp, bukan seluruh penjualan outlet.
 
 Baileys bukan API resmi WhatsApp, jadi nomor bisa diblokir. Untuk rollout banyak outlet gunakan API resmi.
