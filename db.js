@@ -285,6 +285,30 @@ db.exec(`
   )
 `);
 
+// Konfirmasi tiket: kasir/dapur membalas "ok <nomor>". Yang belum dibalas diingatkan.
+tambahKolomJikaBelum('pesanan', 'tiket_dikirim_at', 'TEXT');                  // ISO, diisi saat ada yang harus dimasak
+tambahKolomJikaBelum('pesanan', 'tiket_dilihat_at', 'TEXT');
+tambahKolomJikaBelum('pesanan', 'tiket_dilihat_oleh', 'TEXT');                // jid kasir
+tambahKolomJikaBelum('pesanan', 'tiket_pengingat', 'INTEGER DEFAULT 0');
+tambahKolomJikaBelum('pesanan', 'tiket_pengingat_at', 'TEXT');
+
+// Pesan WA ke kasir -> pesanan yang dibahasnya, supaya kasir cukup me-reply tiketnya
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pesan_tiket (
+    msg_id TEXT PRIMARY KEY,
+    pesanan_ids TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )
+`);
+
+// Id pesan masuk yang sudah diproses, supaya pesan susulan setelah reconnect tidak diproses dua kali
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pesan_masuk (
+    id TEXT PRIMARY KEY,
+    diterima_at INTEGER NOT NULL
+  )
+`);
+
 // Backfill pesanan lama: tanggal (zona bot) dan nomor harian berurutan per tanggal
 {
   const lama = db.prepare('SELECT id, created_at FROM pesanan WHERE tanggal IS NULL ORDER BY id').all();
@@ -648,6 +672,52 @@ function getAntreanKasir() {
 
 function hapusAntreanKasir(id) {
   db.prepare('DELETE FROM antrean_kasir WHERE id = ?').run(id);
+}
+
+// ========== KONFIRMASI TIKET & PESAN MASUK ==========
+function tandaiTiketPerluKonfirmasi(pesananId) {
+  db.prepare(`UPDATE pesanan SET tiket_dikirim_at = ?, tiket_dilihat_at = NULL, tiket_dilihat_oleh = NULL,
+    tiket_pengingat = 0, tiket_pengingat_at = NULL WHERE id = ?`).run(new Date().toISOString(), pesananId);
+}
+
+// true kalau tiketnya memang masih menunggu (belum dikonfirmasi siapa pun)
+function tandaiTiketDilihat(pesananId, olehJid) {
+  return db.prepare(`UPDATE pesanan SET tiket_dilihat_at = ?, tiket_dilihat_oleh = ?
+    WHERE id = ? AND tiket_dikirim_at IS NOT NULL AND tiket_dilihat_at IS NULL`).run(new Date().toISOString(), olehJid || null, pesananId).changes > 0;
+}
+
+// Hanya 12 jam terakhir. Pre-order yang belum waktunya dimasak atau batal datang tidak ikut.
+function getTiketBelumDikonfirmasi() {
+  return db.prepare(`
+    SELECT p.*, c.nama, c.sapaan, c.nomor_meja AS nomor_meja_customer FROM pesanan p
+    JOIN customers c ON c.jid = p.customer_jid
+    WHERE p.tiket_dikirim_at >= ? AND p.tiket_dilihat_at IS NULL
+      AND p.status IN ('OPEN_BILL', 'SELESAI')
+      AND (p.jadwal_status IS NULL OR p.jadwal_status = 'DIKONFIRMASI')
+    ORDER BY p.tiket_dikirim_at
+  `).all(new Date(Date.now() - 12 * 3600 * 1000).toISOString());
+}
+
+function catatPengingatTiket(pesananId) {
+  db.prepare('UPDATE pesanan SET tiket_pengingat = tiket_pengingat + 1, tiket_pengingat_at = ? WHERE id = ?')
+    .run(new Date().toISOString(), pesananId);
+}
+
+function catatPesanTiket(msgId, pesananIds) {
+  if (!msgId || !pesananIds?.length) return;
+  db.prepare('INSERT OR REPLACE INTO pesan_tiket (msg_id, pesanan_ids, created_at) VALUES (?, ?, ?)')
+    .run(msgId, JSON.stringify(pesananIds), new Date().toISOString());
+}
+
+function getPesananDariPesanTiket(msgId) {
+  const row = msgId && db.prepare('SELECT pesanan_ids FROM pesan_tiket WHERE msg_id = ?').get(msgId);
+  return row ? JSON.parse(row.pesanan_ids).map(getPesananById).filter(Boolean) : [];
+}
+
+// true = pesan ini belum pernah diproses
+function catatPesanMasuk(id) {
+  db.prepare('DELETE FROM pesan_masuk WHERE diterima_at < ?').run(Date.now() - 2 * 24 * 3600 * 1000);
+  return db.prepare('INSERT OR IGNORE INTO pesan_masuk (id, diterima_at) VALUES (?, ?)').run(id, Date.now()).changes > 0;
 }
 
 // ========== MENU ==========
@@ -1510,6 +1580,8 @@ module.exports = {
   buatPermintaanQr, getPermintaanQr, getPermintaanQrMenunggu, getPermintaanQrByPesanan, getPermintaanQrByRef,
   setPermintaanQrTerkirim, setPermintaanQrBatal, setPermintaanQrLunas, catatPengingatQr, batalkanPermintaanQrPesanan,
   simpanTiketKasir, getPermintaanDariTiket,
+  tandaiTiketPerluKonfirmasi, tandaiTiketDilihat, getTiketBelumDikonfirmasi, catatPengingatTiket,
+  catatPesanTiket, getPesananDariPesanTiket, catatPesanMasuk,
   getPesananOpenBillByCustomer, getPesananBelumLunas, setCaraBayar, setLayananDitanya,
   getKunjunganAktif, mulaiKunjungan, updateKunjungan, getKunjunganPerluDitanya, getKunjunganRating,
   getKunjunganAktifByMeja, getKunjunganMenungguKosong,
