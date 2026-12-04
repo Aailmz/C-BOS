@@ -228,6 +228,8 @@ function buatAlurCustomer(toko) {
     balas(c, [
       `Pesanan *${kode(p.nomor)}* di *${o.nama}* sudah dicatat 📝`,
       ...(p.tanggal_ambil > p.tanggal ? [`Diambil *${toko.labelAmbil(p.tanggal_ambil)}* jam *${p.jam_ambil}*.`] : []),
+      `Ambil di ${o.alamat}, ${o.area}`,
+      ...(o.maps ? [`📍 ${o.maps}`] : []),
       `Total bayar: *${rp(p.total)}* (bayar persis ya)`,
       '',
       qr ? 'Scan QR ini, lalu kirim foto bukti bayarnya ke sini.' : 'QR outlet ini belum tersedia di chat, jadi kasir yang akan bantu cara bayarnya.',
@@ -327,6 +329,7 @@ function buatAlurCustomer(toko) {
       `Total bayar: *${rp(p.total)}*, *cash di kasir*.`,
       '',
       `Datang ke ${o.alamat}, sebutkan nomor *${kode(p.nomor)}* ke kasir lalu bayar. Pesanan baru disiapkan setelah dibayar (sekitar ${config.siapMenit} menit).`,
+      ...(o.maps ? [`📍 ${o.maps}`] : []),
       `Rencana datang: jam *${p.jam_ambil}*. Belum dibayar sampai ${config.batasBayarMenit} menit sesudahnya, pesanan hangus.`,
     ].join('\n'));
     toko.kirimKasir(o.kode, [

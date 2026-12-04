@@ -1,9 +1,9 @@
 {
   "dummy": true,
   "outlet": [
-    { "kode": "CTH1", "nama": "Outlet Contoh 1", "kota": "Bekasi", "area": "Bekasi Timur", "alamat": "Jl. Contoh Satu No. 1", "lat": -6.2400, "lng": 107.0100 },
-    { "kode": "CTH2", "nama": "Outlet Contoh 2", "kota": "Bekasi", "area": "Tarumajaya", "alamat": "Jl. Contoh Dua No. 2", "lat": -6.1500, "lng": 106.9900 },
-    { "kode": "CTH3", "nama": "Outlet Contoh 3", "kota": "Depok", "area": "Margonda", "alamat": "Jl. Contoh Tiga No. 3", "lat": -6.3700, "lng": 106.8330 },
-    { "kode": "CTH4", "nama": "Outlet Contoh 4", "kota": "Depok", "area": "Sawangan", "alamat": "Jl. Contoh Empat No. 4", "lat": -6.4050, "lng": 106.7700 }
+    { "kode": "CTH1", "nama": "Outlet Contoh 1", "kota": "Bekasi", "area": "Bekasi Timur", "alamat": "Jl. Contoh Satu No. 1", "lat": -6.2400, "lng": 107.0100, "maps": "https://maps.google.com/?q=-6.2400,107.0100" },
+    { "kode": "CTH2", "nama": "Outlet Contoh 2", "kota": "Bekasi", "area": "Tarumajaya", "alamat": "Jl. Contoh Dua No. 2", "lat": -6.1500, "lng": 106.9900, "maps": "https://maps.google.com/?q=-6.1500,106.9900" },
+    { "kode": "CTH3", "nama": "Outlet Contoh 3", "kota": "Depok", "area": "Margonda", "alamat": "Jl. Contoh Tiga No. 3", "lat": -6.3700, "lng": 106.8330, "maps": "https://maps.google.com/?q=-6.3700,106.8330" },
+    { "kode": "CTH4", "nama": "Outlet Contoh 4", "kota": "Depok", "area": "Sawangan", "alamat": "Jl. Contoh Empat No. 4", "lat": -6.4050, "lng": 106.7700, "maps": "https://maps.google.com/?q=-6.4050,106.7700" }
   ]
 }

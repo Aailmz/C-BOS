@@ -73,6 +73,7 @@ function validasiOutlet(data) {
     if (kode.has(o.kode)) throw new Error(`${label}: kode dobel`);
     kode.add(o.kode);
     for (const f of ['nama', 'kota', 'area', 'alamat']) if (!o[f]) throw new Error(`${label}: ${f} kosong`);
+    if (o.maps !== undefined && !/^https:\/\/\S+$/.test(o.maps)) throw new Error(`${label}: maps harus link https://`);
   }
   return data.outlet;
 }

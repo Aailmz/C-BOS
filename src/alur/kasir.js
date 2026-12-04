@@ -140,7 +140,7 @@ function buatAlurKasir(toko, { mintaRating }) {
       case 'siap': {
         if (!toko.ubahStatus(p.id, ['DIPROSES'], 'SIAP', { siap_at: toko.iso() })) return salahStatus();
         toko.catat(jid, 'SIAP', p.id);
-        toko.kirim(p.jid, `🍗 Pesanan *${kode(p.nomor)}* sudah siap diambil di ${o.nama} (${o.alamat}). Sebutkan nomor pesanannya ke kasir ya.`);
+        toko.kirim(p.jid, `🍗 Pesanan *${kode(p.nomor)}* sudah siap diambil di ${o.nama} (${o.alamat}). Sebutkan nomor pesanannya ke kasir ya.${o.maps ? `\n📍 ${o.maps}` : ''}`);
         return balas(`✅ ${kode(p.nomor)} siap, customer sudah dikabari.`);
       }
 
@@ -223,7 +223,7 @@ function buatAlurKasir(toko, { mintaRating }) {
     db.prepare('UPDATE pesanan SET outlet = ?, nomor = ?, pindah_ke = NULL, telat_diingatkan = 0 WHERE id = ?').run(outlet, nomorBaru, p.id);
     toko.catat(jid, 'PINDAH', p.id, `${asal} ${kode(p.nomor)} -> ${outlet} ${kode(nomorBaru)}`);
     toko.kirimKasir(asal, `✅ ${kode(p.nomor)} dipindah ke ${ke.nama}. Jangan dimasak.`);
-    toko.kirim(p.jid, `Pesananmu dipindah ke *${ke.nama}* (${ke.alamat}). Nomor barunya *${kode(nomorBaru)}*, jam ambil ${p.jam_ambil} ya 🙏`);
+    toko.kirim(p.jid, `Pesananmu dipindah ke *${ke.nama}* (${ke.alamat}). Nomor barunya *${kode(nomorBaru)}*, jam ambil ${p.jam_ambil} ya 🙏${ke.maps ? `\n📍 ${ke.maps}` : ''}`);
     toko.kirimPusat(`🔀 Pesanan dipindah | uang ${rp(p.total)} masuk di ${dari.nama}, dikerjakan ${ke.nama} (${kode(nomorBaru)})`);
     return balas(`✅ Diterima. Kerjakan:\n${toko.teksPesanan(toko.pesanan(p.id))}`);
   }
