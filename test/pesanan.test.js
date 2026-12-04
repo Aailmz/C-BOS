@@ -144,7 +144,7 @@ test('menu habis: yang belum bayar dibatalkan otomatis, yang sudah bayar diserah
 test('item yang habis sebelum konfirmasi tidak ikut dipesan', async () => {
   const t = buat();
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0', '1', '1');
+  await t.banyak(CUST, 'halo', '1', '1', '0', '0', '1', 'Budi');
   await t.kirim(KASIR1, 'habis P1');
   assert.match(await t.kirim(CUST, '1'), /barusan habis/);
   assert.equal(t.pesananTerakhir(), undefined);
@@ -190,7 +190,7 @@ test('jam order habis di tengah menyusun pesanan', async () => {
   const t = buat();
   await t.siap;
   t.maju(9 * 60 + 20); // 21:20 WIB
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0', '1', '1');
+  await t.banyak(CUST, 'halo', '1', '1', '0', '0', '1', 'Budi');
   t.maju(15);
   assert.match(await t.kirim(CUST, '1'), /Pre-order diterima jam/);
   assert.equal(t.pesananTerakhir(), undefined);
@@ -199,7 +199,7 @@ test('jam order habis di tengah menyusun pesanan', async () => {
 test('jam ambil terlalu mepet atau melewati tutup ditolak', async () => {
   const t = buat();
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0');
+  await t.banyak(CUST, 'halo', '1', '1', '0', '0', '1', 'Budi', 'jam');
   assert.match(await t.kirim(CUST, '12.05'), /belum bisa/);
   assert.match(await t.kirim(CUST, '22.30'), /belum bisa/);
   assert.match(await t.kirim(CUST, '17.30'), /Jam ambil: \*17:30\*/);
@@ -212,8 +212,8 @@ test('pelanggan lama disapa namanya dan bisa pesan seperti terakhir', async () =
   await t.kirim(KASIR1, 'diambil 1');
   const sapaan = await t.kirim(CUST, 'halo');
   assert.match(sapaan, /Halo Kak Budi/);
-  assert.match(sapaan, /Pesan seperti terakhir/);
-  await t.banyak(CUST, '3', '1', '1', '1');
+  assert.match(sapaan, /Seperti terakhir/);
+  await t.banyak(CUST, '3', '1');
   assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM pesanan').get().n, 2);
   assert.equal(t.pesananTerakhir().total, 30000);
 });
@@ -221,20 +221,20 @@ test('pelanggan lama disapa namanya dan bisa pesan seperti terakhir', async () =
 test('draf lama dibuang setelah dua jam', async () => {
   const t = buat();
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1');
+  await t.banyak(CUST, 'halo', '1', '1');
   t.maju(121);
-  assert.match(await t.kirim(CUST, '2'), /Halo Kak Budi/);
+  assert.match(await t.kirim(CUST, '2'), /Selamat datang/);
 });
 
 test('komplain di tengah pesanan masuk ke pusat tanpa menghilangkan draf', async () => {
   const t = buat();
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1');
+  await t.banyak(CUST, 'halo', '1', '1');
   await t.kirim(CUST, 'komplain');
   const balasan = await t.kirim(CUST, 'kasirnya jutek');
   assert.match(t.balasan(PUSAT), /KOMPLAIN 1/);
   assert.doesNotMatch(t.balasan(KASIR1), /jutek/, 'komplain tidak diteruskan ke outlet');
-  assert.match(balasan, /Tambah menu lain/);
+  assert.match(balasan, /tambah saus/);
   await t.kirim(PUSAT, 'balas 1 Mohon maaf ya, Kak!');
   assert.match(t.balasan(CUST), /Mohon maaf ya, Kak!/);
   await t.kirim(PUSAT, 'selesai 1');
@@ -279,8 +279,8 @@ test('foto bukti diproses sebelum chat yang dikirim sesudahnya, walau unduhannya
 test('draf yang merujuk menu yang sudah dihapus tidak membuat bot macet', async () => {
   const t = buat();
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1');
+  await t.banyak(CUST, 'halo', '1');
   t.db.prepare('UPDATE sesi SET data = ? WHERE jid = ?')
     .run(JSON.stringify({ langkah: 'RINGKASAN', outlet: 'CTH1', jam: 'SECEPATNYA', keranjang: [{ id: 'X9', qty: 1 }] }), CUST);
-  assert.match(await t.kirim(CUST, '1'), /Halo Kak Budi/);
+  assert.match(await t.kirim(CUST, '1'), /Selamat datang/);
 });

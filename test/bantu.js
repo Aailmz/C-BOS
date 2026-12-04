@@ -52,8 +52,8 @@ function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI
   // Pesan 1x paket A di CTH1 sampai pesanan tercatat (customer baru)
   async function pesan(dari = CUST, nama = 'Budi') {
     await siap;
-    await banyak(dari, 'halo', nama, '1', '1', '1', '2', '0', '0', '1');
-    await kirim(dari, '1'); // lanjut bayar
+    // sapaan, paket, item, tanpa saus, tanpa minum, outlet, nama
+    await banyak(dari, 'halo', '1', '1', '0', '0', '1', nama);
     await kirim(dari, '1'); // QR
     return pesananTerakhir();
   }

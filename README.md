@@ -28,8 +28,12 @@ Nomor kasir dan pusat tidak bisa dipakai sebagai customer. Menjalankan di server
 
 ## Alur
 
-**Customer:** nama, pilih outlet, paket / ala carte, kelompok menu, pilihan (rasa, minuman), saus, minum, tanggal (khusus hampers), jam ambil, ringkasan, pilih bayar:
-QR (kirim bukti, tunggu kasir) atau cash di kasir (sebut nomor, bayar), lalu disiapkan, ambil, rating.
+**Customer:** disapa sambil ditawari paket / ala carte, pilih menu (rasa, minuman), saus, minum, lalu ringkasan
+sekaligus pilih bayar: QR (kirim bukti, tunggu kasir) atau cash di kasir (sebut nomor, bayar). Sesudah `lunas`
+pesanan disiapkan, diambil, lalu rating.
+Yang ditanya hanya kalau perlu: **outlet** (kalau lebih dari satu yang buka dan belum pernah pesan), **nama** (sekali,
+sebelum ringkasan pertama; berikutnya disapa pakai nama), **tanggal** (hampers). Jam ambil bawaannya secepatnya,
+bisa diganti di ringkasan (ketik `jam` atau langsung `17.30`).
 Bisa diketik kapan saja: `batal`, `kembali`, `ulang`, `status`, `bantuan` (ke kasir), `komplain` (ke pusat).
 
 **Kasir** boleh menulis bebas kalau AI aktif ("si budi udah transfer", "ayam abis nih"), lihat bagian AI.

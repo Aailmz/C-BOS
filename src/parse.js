@@ -42,7 +42,7 @@ const ya = (teks) => /^(1|ya|iya|y|ok|oke|okay|betul|benar|bener|sip|gas)$/.test
 function nama(teks) {
   const n = String(teks || '').trim().replace(/\s+/g, ' ').replace(/^(nama (saya|aku|ku)|namaku|saya|aku)\s+/i, '').replace(/[.!]+$/, '');
   if (!/^\p{L}[\p{L}' .-]{1,29}$/u.test(n)) return null;
-  if (sapaanAtauMulai(n) || /^(batal|kembali|status|bantuan|komplain|ulang|ya|tidak|nggak|gak)$/i.test(n)) return null;
+  if (sapaanAtauMulai(n) || /^(batal|kembali|status|bantuan|komplain|ulang|ya|tidak|nggak|gak|tambah|hapus|outlet|jam|saus|sambal|minum|minuman|lanjut|paket|cash|tunai|qr|qris|transfer)$/i.test(n)) return null;
   return n.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 }
 

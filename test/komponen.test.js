@@ -60,21 +60,21 @@ test('usulan AI tidak masuk keranjang sebelum disetujui customer', async () => {
   const diterima = [];
   const t = buat({ ai: async (x) => { diterima.push(x); return [{ id: 'P2', qty: 2 }]; } });
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1');
+  await t.banyak(CUST, 'halo', '1');
   assert.match(await t.kirim(CUST, 'yang nasi mandhi dua ya'), /Maksud Kakak/);
   assert.deepEqual(Object.keys(diterima[0]).sort(), ['katalog', 'teks'], 'identitas customer tidak dikirim ke AI');
 
   assert.match(await t.kirim(CUST, '2'), /\*Paket\*/);
   await t.kirim(CUST, 'yang nasi mandhi dua ya');
   await t.kirim(CUST, 'ya');
-  await t.banyak(CUST, '2', '0', '0', '1', '1', '1');
+  await t.banyak(CUST, '0', '0', '1', 'Budi', '1');
   assert.equal(t.pesananTerakhir().total, 76000);
 });
 
 test('usulan AI di luar daftar langkah itu diabaikan', async () => {
   const t = buat({ ai: async () => [{ id: 'M1', qty: 1 }] });
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1');
+  await t.banyak(CUST, 'halo', '1');
   assert.match(await t.kirim(CUST, 'apa aja deh'), /belum paham/);
 });
 

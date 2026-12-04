@@ -6,8 +6,8 @@ const { buat, CUST, KASIR1 } = require('./bantu');
 async function sampaiBayar() {
   const t = buat();
   await t.siap;
-  await t.banyak(CUST, 'halo', 'Budi', '1', '1', '1', '2', '0', '0', '1');
-  const tanya = await t.kirim(CUST, '1');
+  await t.banyak(CUST, 'halo', '1', '1', '0', '0', '1');
+  const tanya = await t.kirim(CUST, 'Budi');
   return { ...t, tanya };
 }
 
@@ -21,7 +21,7 @@ test('sesudah ringkasan customer memilih QR atau cash, belum ada pesanan sebelum
   const t = await sampaiBayar();
   assert.match(t.tanya, /1\. QR[\s\S]*2\. Cash di kasir/);
   assert.equal(t.pesananTerakhir(), undefined);
-  assert.match(await t.kirim(CUST, 'ok'), /Balas 1 atau 2/);
+  assert.match(await t.kirim(CUST, 'ok'), /Mau bayar pakai apa/);
   assert.equal(t.pesananTerakhir(), undefined);
 });
 
