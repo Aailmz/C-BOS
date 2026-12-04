@@ -56,6 +56,22 @@ Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`,
 customer, tutup), dan rating. Opsional lewat WhatsApp (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`,
 `balas <no> <pesan>`, `selesai <no>`.
 
+## Pengingat otomatis
+
+Dikirim ke WhatsApp kasir. Bot hanya mengingatkan, status pesanan tidak diubah sendiri.
+
+| Keadaan | Pengingat |
+| --- | --- |
+| Bukti bayar belum dicek | 3x tiap 5 menit, lalu pusat |
+| Lewat jam ambil, belum `siap` | 3x tiap 10 menit, lalu pusat |
+| Sudah siap, belum `diambil` | 30 menit sesudah jam ambil, maksimal 3x tiap 30 menit |
+| Cash hampir hangus | sekali, 10 menit sebelumnya |
+| Permintaan pindah belum dijawab | 2x tiap 5 menit, lalu outlet asal dikabari |
+| 30 menit sebelum jam tutup | satu daftar pesanan yang belum tuntas |
+
+`diambil semua` menandai semua yang berstatus siap, sesudah dikonfirmasi. Rating tidak diminta kalau `diambil`
+baru ditandai lebih dari 2 jam sesudah siap.
+
 ## Aturan yang dipegang kode
 
 - Pesanan hanya menjadi lunas lewat perintah `lunas` dari kasir outlet tersebut. Foto bukti atau pengakuan
