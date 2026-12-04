@@ -80,6 +80,8 @@ Aktif kalau `AI_*` di `.env` diisi (endpoint format OpenAI). Untuk customer, mod
 - Keranjang, harga, stok, outlet, dan pembuatan pesanan hanya lewat tool yang divalidasi kode. Menu karangan, stok
   habis, dan nama yang tidak disebut customer ditolak.
 - Ringkasan, nomor pesanan, QR, dan instruksi bayar disusun kode, bukan AI.
+- Satu balasan paling banyak satu pertanyaan, selalu di paling akhir (`src/dialog.js`). Teks buatan AI yang
+  melanggar disusun ulang oleh kode.
 - Pesanan baru bisa dibuat kalau ringkasan terbaru sudah tampil di pesan sebelumnya **dan** pesan terakhir customer
   menyebut cara bayarnya.
 - Balasan yang mengaku sudah mencatat / sudah lunas / sudah diteruskan padahal tidak, atau menyebut harga yang tidak
