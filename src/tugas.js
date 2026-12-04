@@ -24,7 +24,7 @@ function jalankanTugas(toko) {
     }
 
     // Ada bukti tapi kasir belum memutuskan: ingatkan, lalu naikkan ke pusat
-    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'MENUNGGU_BAYAR' AND bukti_at IS NOT NULL AND tanggal = ?").all(hariIni)) {
+    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'MENUNGGU_BAYAR' AND bukti_at IS NOT NULL AND tanggal_ambil >= ?").all(hariIni)) {
       if (p.jumlah_diingatkan > MAKS_INGATKAN || !lewat(p.diingatkan_at || p.bukti_at, JEDA_INGATKAN_MENIT)) continue;
       db.prepare('UPDATE pesanan SET jumlah_diingatkan = jumlah_diingatkan + 1, diingatkan_at = ? WHERE id = ?').run(toko.iso(), p.id);
       if (p.jumlah_diingatkan < MAKS_INGATKAN) {
@@ -36,16 +36,16 @@ function jalankanTugas(toko) {
     }
 
     // Lewat jam ambil tapi belum ditandai siap
-    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'DIPROSES' AND telat_diingatkan = 0 AND tanggal = ?").all(hariIni)) {
+    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'DIPROSES' AND telat_diingatkan = 0 AND tanggal_ambil = ?").all(hariIni)) {
       if (menitHari(sekarang) <= keMenit(p.jam_ambil)) continue;
       db.prepare('UPDATE pesanan SET telat_diingatkan = 1 WHERE id = ?').run(p.id);
       toko.kirimKasir(p.outlet, `⏰ ${kode(p.nomor)} (${p.nama}) sudah lewat jam ambil ${p.jam_ambil} dan belum "siap". Kalau sudah, balas: siap ${p.nomor}`);
     }
 
     // Sisa hari sebelumnya yang belum dituntaskan: lapor pusat sekali
-    for (const p of db.prepare("SELECT * FROM pesanan WHERE tanggal < ? AND telat_diingatkan < 2 AND (status IN ('DIPROSES','SIAP') OR (status = 'MENUNGGU_BAYAR' AND bukti_at IS NOT NULL))").all(hariIni)) {
+    for (const p of db.prepare("SELECT * FROM pesanan WHERE tanggal_ambil < ? AND telat_diingatkan < 2 AND (status IN ('DIPROSES','SIAP') OR (status = 'MENUNGGU_BAYAR' AND bukti_at IS NOT NULL))").all(hariIni)) {
       db.prepare('UPDATE pesanan SET telat_diingatkan = 2 WHERE id = ?').run(p.id);
-      toko.kirimPusat(`🧾 Belum tuntas dari ${p.tanggal} | ${namaOutlet(p.outlet)} | ${kode(p.nomor)} | ${p.nama} (${p.jid.split('@')[0]}) | ${rp(p.total)} | ${p.status}`);
+      toko.kirimPusat(`🧾 Belum tuntas dari ${p.tanggal_ambil} | ${namaOutlet(p.outlet)} | ${kode(p.nomor)} | ${p.nama} (${p.jid.split('@')[0]}) | ${rp(p.total)} | ${p.status}`);
     }
 
     db.prepare('DELETE FROM pesan_masuk WHERE diterima_at < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());

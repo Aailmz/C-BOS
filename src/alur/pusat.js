@@ -24,16 +24,17 @@ function buatAlurPusat(toko) {
         COALESCE(SUM(status IN ('BATAL','KEDALUWARSA')), 0) AS batal,
         COALESCE(SUM(CASE WHEN status IN ('DIPROSES','SIAP','DIAMBIL') THEN total END), 0) AS omzet,
         COALESCE(SUM(perlu_refund = 1 AND refund_at IS NULL), 0) AS refund
-      FROM pesanan WHERE tanggal = ? AND outlet = ?`).get(tgl, outlet);
+      FROM pesanan WHERE tanggal_ambil = ? AND outlet = ?`).get(tgl, outlet);
+    const mendatang = db.prepare("SELECT COUNT(*) AS n FROM pesanan WHERE tanggal_ambil > ? AND outlet = ? AND status IN ('MENUNGGU_BAYAR','DIPROSES','SIAP')").get(tgl, outlet).n;
     const r = db.prepare('SELECT COUNT(*) AS n, AVG(nilai) AS rata FROM rating WHERE tanggal = ? AND outlet = ?').get(tgl, outlet);
     const k = db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE outlet = ? AND selesai_at IS NULL').get(outlet).n;
-    return { ...p, ratingJumlah: r.n, ratingRata: r.rata, komplain: k, habis: [...toko.idHabis(outlet)], buka: toko.outletSudahBuka(outlet) };
+    return { ...p, ratingJumlah: r.n, ratingRata: r.rata, komplain: k, mendatang, habis: toko.tandaHabis(outlet).map((t) => t.replace('*', '')), buka: toko.outletSudahBuka(outlet) };
   }
 
   function rekapSemua() {
     const data = config.outlet.map((o) => ({ o, r: ringkas(o.kode) }));
     const buka = data.filter((d) => d.r.buka);
-    const aktif = data.filter((d) => d.r.buka || d.r.masuk || d.r.komplain);
+    const aktif = data.filter((d) => d.r.buka || d.r.masuk || d.r.komplain || d.r.mendatang);
     const belum = data.filter((d) => !d.r.buka).map((d) => d.o.kode);
     const total = data.reduce((s, d) => s + d.r.omzet, 0);
     return [
@@ -48,6 +49,7 @@ function buatAlurPusat(toko) {
           r.komplain ? `komplain terbuka ${r.komplain}` : '',
           r.habis.length ? `habis ${r.habis.join(', ')}` : '',
           r.refund ? `refund belum beres ${r.refund}` : '',
+          r.mendatang ? `terjadwal ${r.mendatang}` : '',
         ].filter(Boolean).join(' | '),
       ].filter(Boolean).join('\n')),
       belum.length ? `\nTidak buka: ${belum.slice(0, 30).join(', ')}${belum.length > 30 ? ` dan ${belum.length - 30} lainnya` : ''}` : '',
@@ -59,11 +61,12 @@ function buatAlurPusat(toko) {
     const o = petaOutlet.get(kodeOutlet);
     if (!o) return `Outlet ${kodeOutlet} tidak ada.`;
     const r = ringkas(o.kode);
-    const daftar = db.prepare('SELECT * FROM pesanan WHERE tanggal = ? AND outlet = ? ORDER BY nomor DESC LIMIT 15').all(toko.hariIni(), o.kode);
+    const daftar = db.prepare('SELECT * FROM pesanan WHERE tanggal_ambil = ? AND outlet = ? ORDER BY nomor DESC LIMIT 15').all(toko.hariIni(), o.kode);
     return [
       `*${o.nama}* ${r.buka ? '🟢 buka' : '🔴 tidak buka'}`,
       `Omzet WA: ${rp(r.omzet)} | selesai ${r.selesai} | berjalan ${r.berjalan} | batal ${r.batal}`,
       r.habis.length ? `Habis: ${r.habis.map((id) => toko.petaMenu.get(id)?.nama || id).join(', ')}` : '',
+      r.mendatang ? `Pre-order hari mendatang: ${r.mendatang}` : '',
       ...daftar.map((p) => `${kode(p.nomor)} ${p.status} ${rp(p.total)}`),
     ].filter(Boolean).join('\n');
   }

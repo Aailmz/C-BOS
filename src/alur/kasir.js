@@ -1,11 +1,13 @@
 // Perintah singkat kasir. Hanya berlaku untuk outlet si kasir, dan hanya pesanan hari ini. Tanpa AI.
 const { rp, kode, LABEL_STATUS, STATUS_AKTIF } = require('../toko');
 const { rapikan } = require('../parse');
+const { labelTanggal } = require('../waktu');
 
 const BANTUAN = [
   '*Perintah kasir*',
   'buka / tutup',
-  'pesanan : daftar pesanan berjalan',
+  'pesanan : daftar pesanan hari ini',
+  'terjadwal : pre-order untuk hari lain',
   'lihat 12',
   'lunas 12 : uang sudah masuk',
   'siap 12 : siap diambil',
@@ -13,6 +15,7 @@ const BANTUAN = [
   'batal 12 <alasan>',
   'refund 12 : uang sudah dikembalikan',
   'habis <kode/nama> / ada <kode/nama>',
+  'habis ayam / ada ayam : semua menu berayam',
   'stok : daftar yang habis',
   'menu : daftar kode menu',
   'balas 12 <pesan ke customer>',
@@ -42,28 +45,41 @@ function buatAlurKasir(toko, { mintaRating }) {
     if (t === 'buka') {
       toko.setOutletBuka(outlet, true);
       toko.catat(jid, 'BUKA', null, outlet);
-      return balas(`✅ ${o.nama} BUKA, menerima pre-order hari ini.`);
+      const terjadwal = db.prepare(`SELECT * FROM pesanan WHERE tanggal_ambil = ? AND tanggal < ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY jam_ambil`)
+        .all(toko.hariIni(), toko.hariIni(), outlet, ...STATUS_AKTIF);
+      balas(`✅ ${o.nama} BUKA, menerima pre-order hari ini.`);
+      if (terjadwal.length) balas(`📅 Pre-order terjadwal untuk HARI INI:\n\n${terjadwal.map((p) => `${toko.teksPesanan(p)}\n${LABEL_STATUS[p.status]}`).join('\n\n')}`);
+      return undefined;
     }
     if (t === 'tutup') {
       toko.setOutletBuka(outlet, false);
       toko.catat(jid, 'TUTUP', null, outlet);
-      const sisa = db.prepare(`SELECT * FROM pesanan WHERE tanggal = ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY nomor`)
+      const sisa = db.prepare(`SELECT * FROM pesanan WHERE tanggal_ambil = ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY nomor`)
         .all(toko.hariIni(), outlet, ...STATUS_AKTIF);
       return balas(`🔒 ${o.nama} TUTUP, tidak menerima pre-order baru.${sisa.length ? `\nMasih ada ${sisa.length} pesanan berjalan: ${sisa.map((p) => kode(p.nomor)).join(', ')}` : ''}`);
     }
     if (t === 'pesanan') {
-      const daftar = db.prepare(`SELECT * FROM pesanan WHERE tanggal = ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY jam_ambil, nomor`)
+      const daftar = db.prepare(`SELECT * FROM pesanan WHERE tanggal_ambil = ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY jam_ambil, nomor`)
         .all(toko.hariIni(), outlet, ...STATUS_AKTIF);
       if (daftar.length === 0) return balas('Tidak ada pesanan berjalan.');
       return balas(daftar.map((p) => `${kode(p.nomor)} | ${p.jam_ambil} | ${p.nama} | ${rp(p.total)} | ${LABEL_STATUS[p.status]}${p.status === 'MENUNGGU_BAYAR' && p.bukti_at ? ' (ada bukti, CEK)' : ''}`).join('\n'));
+    }
+    if (t === 'terjadwal') {
+      const daftar = db.prepare(`SELECT * FROM pesanan WHERE tanggal_ambil > ? AND outlet = ? AND status IN (${STATUS_AKTIF.map(() => '?').join(',')}) ORDER BY tanggal_ambil, jam_ambil`)
+        .all(toko.hariIni(), outlet, ...STATUS_AKTIF);
+      return balas(daftar.length
+        ? daftar.map((p) => `${kode(p.nomor)} | ${labelTanggal(p.tanggal_ambil)} ${p.jam_ambil} | ${p.nama} | ${rp(p.total)} | ${LABEL_STATUS[p.status]}`).join('\n')
+        : 'Tidak ada pre-order untuk hari lain.');
     }
     if (t === 'menu') {
       const habis = toko.idHabis(outlet);
       return balas(config.menu.item.map((m) => `${m.id} ${m.nama}${habis.has(m.id) ? ' (HABIS)' : ''}`).join('\n'));
     }
     if (t === 'stok') {
-      const habis = [...toko.idHabis(outlet)];
-      return balas(habis.length ? `Sedang habis:\n${habis.map((id) => `${id} ${petaMenu.get(id)?.nama || ''}`).join('\n')}` : 'Semua menu tersedia.');
+      const tanda = toko.tandaHabis(outlet);
+      return balas(tanda.length
+        ? `Ditandai habis:\n${tanda.map((x) => (x.startsWith('*') ? `bahan ${x.slice(1)}` : `${x} ${petaMenu.get(x)?.nama || ''}`)).join('\n')}`
+        : 'Semua menu tersedia.');
     }
 
     let m = /^(habis|ada) (.+)$/.exec(t);
@@ -77,7 +93,10 @@ function buatAlurKasir(toko, { mintaRating }) {
     const aksi = m[1].toLowerCase();
     const lanjutan = m[3]?.trim();
     const p = toko.pesananNomor(outlet, Number(m[2]));
-    if (!p) return balas(`Pesanan ${kode(Number(m[2]))} tidak ada di ${o.nama} hari ini.`);
+    if (!p || p.outlet !== outlet) return balas(`Pesanan ${kode(Number(m[2]))} tidak ada di ${o.nama}.`);
+    if (['siap', 'diambil', 'ambil'].includes(aksi) && p.tanggal_ambil > toko.hariIni()) {
+      return balas(`${kode(p.nomor)} dijadwalkan untuk ${labelTanggal(p.tanggal_ambil)}, belum bisa ditandai ${aksi}.`);
+    }
     const salahStatus = () => balas(`${kode(p.nomor)} (${p.nama}) statusnya "${LABEL_STATUS[toko.pesanan(p.id).status]}", jadi tidak bisa di-"${aksi}".`);
     // "lunas 12 nanti ya" bukan konfirmasi: perintah yang mengubah status tidak boleh berekor
     if (lanjutan && ['lihat', 'lunas', 'siap', 'diambil', 'ambil', 'refund'].includes(aksi)) {
@@ -92,7 +111,7 @@ function buatAlurKasir(toko, { mintaRating }) {
         // KEDALUWARSA boleh dihidupkan lagi: uangnya sudah masuk, kasir yang memutuskan
         if (!toko.ubahStatus(p.id, ['MENUNGGU_BAYAR', 'KEDALUWARSA'], 'DIPROSES', { lunas_at: toko.iso() })) return salahStatus();
         toko.catat(jid, 'LUNAS', p.id, String(p.total));
-        toko.kirim(p.jid, `✅ Pembayaran pesanan *${kode(p.nomor)}* diterima. Pesanan sedang disiapkan, ambil di ${o.nama} jam *${p.jam_ambil}* ya, Kak ${p.nama}.`);
+        toko.kirim(p.jid, `✅ Pembayaran pesanan *${kode(p.nomor)}* diterima. Pesanan sedang disiapkan, ambil di ${o.nama} ${toko.labelAmbil(p.tanggal_ambil)} jam *${p.jam_ambil}* ya, Kak ${p.nama}.`);
         return balas(`✅ LUNAS ${rp(p.total)}. Kerjakan:\n${toko.teksPesanan(p)}`);
       }
 
@@ -160,7 +179,7 @@ function buatAlurKasir(toko, { mintaRating }) {
     const nama = petaOutlet.get(tujuan).nama;
     if (!toko.outletSudahBuka(tujuan)) return `${nama} belum buka.`;
     const habis = toko.idHabis(tujuan);
-    const kosong = toko.itemPesanan(p.id).filter((i) => habis.has(i.menu_id));
+    const kosong = toko.itemPesanan(p.id).filter((i) => toko.bermasalah(habis, i.menu_id, toko.pilihanItem(i)));
     return kosong.length ? `Di ${nama} sedang habis: ${kosong.map((i) => i.nama).join(', ')}.` : null;
   }
 
@@ -178,7 +197,7 @@ function buatAlurKasir(toko, { mintaRating }) {
     }
     const masalah = alasanTidakBisaPindah(p, outlet);
     if (masalah) return balas(masalah);
-    const nomorBaru = toko.nomorBaru(outlet);
+    const nomorBaru = toko.nomorBaru(outlet, p.tanggal_ambil > p.tanggal);
     db.prepare('UPDATE pesanan SET outlet = ?, nomor = ?, pindah_ke = NULL, telat_diingatkan = 0 WHERE id = ?').run(outlet, nomorBaru, p.id);
     toko.catat(jid, 'PINDAH', p.id, `${asal} ${kode(p.nomor)} -> ${outlet} ${kode(nomorBaru)}`);
     toko.kirimKasir(asal, `✅ ${kode(p.nomor)} dipindah ke ${ke.nama}. Jangan dimasak.`);
@@ -188,31 +207,53 @@ function buatAlurKasir(toko, { mintaRating }) {
   }
 
   function ubahStok(jid, outlet, balas, cari, habis) {
-    const cocok = cariMenu(cari);
-    if (cocok.length === 0) return balas(`Menu "${cari}" tidak ketemu. Balas "menu" untuk daftar kodenya.`);
-    if (cocok.length > 1) return balas(`Ada beberapa yang cocok, pakai kodenya:\n${cocok.map((x) => `${x.id} ${x.nama}`).join('\n')}`);
-    const item = cocok[0];
-    toko.setHabis(outlet, item.id, habis);
-    toko.catat(jid, habis ? 'HABIS' : 'ADA', null, `${outlet} ${item.id}`);
-    if (!habis) return balas(`✅ ${item.nama} tersedia lagi.`);
+    let tanda;
+    let label;
+    if (toko.daftarBahan.includes(cari)) {
+      tanda = `*${cari}`;
+      label = `Semua menu berbahan ${cari}`;
+    } else {
+      const cocok = cariMenu(cari);
+      if (cocok.length === 0) return balas(`Menu "${cari}" tidak ketemu. Balas "menu" untuk daftar kodenya.`);
+      if (cocok.length > 1) return balas(`Ada beberapa yang cocok, pakai kodenya:\n${cocok.map((x) => `${x.id} ${x.nama}`).join('\n')}`);
+      tanda = cocok[0].id;
+      label = cocok[0].nama;
+    }
+    const sebelum = toko.idHabis(outlet);
+    toko.setHabis(outlet, tanda, habis);
+    toko.catat(jid, habis ? 'HABIS' : 'ADA', null, `${outlet} ${tanda}`);
+    const sesudah = toko.idHabis(outlet);
 
-    const terdampak = db.prepare(`SELECT DISTINCT p.* FROM pesanan p JOIN pesanan_item i ON i.pesanan_id = p.id
-      WHERE p.tanggal = ? AND p.outlet = ? AND i.menu_id = ? AND p.status IN ('MENUNGGU_BAYAR','DIPROSES') ORDER BY p.nomor`)
-      .all(toko.hariIni(), outlet, item.id);
+    if (!habis) {
+      const masih = petaMenu.has(tanda) && sesudah.has(tanda);
+      return balas(masih
+        ? `Tanda habis ${label} dicabut, tapi masih tertutup karena bahannya habis. Cek "stok".`
+        : `✅ ${label} tersedia lagi.`);
+    }
+
+    // Hanya pesanan hari ini yang baru jadi tidak bisa dipenuhi karena perubahan ini
+    const aktif = db.prepare("SELECT * FROM pesanan WHERE tanggal_ambil = ? AND outlet = ? AND status IN ('MENUNGGU_BAYAR','DIPROSES') ORDER BY nomor")
+      .all(toko.hariIni(), outlet);
     const dibatalkan = [];
     const perluDicek = [];
-    for (const p of terdampak) {
+    for (const p of aktif) {
+      const kena = toko.itemPesanan(p.id).find((i) => {
+        const pilihan = toko.pilihanItem(i);
+        return toko.bermasalah(sesudah, i.menu_id, pilihan) && !toko.bermasalah(sebelum, i.menu_id, pilihan);
+      });
+      if (!kena) continue;
       // Belum ada uang sama sekali: dibatalkan otomatis supaya customer tidak membayar menu yang habis
       if (p.status === 'MENUNGGU_BAYAR' && !p.bukti_at
-        && toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'BATAL', { batal_alasan: `${item.nama} habis` })) {
+        && toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'BATAL', { batal_alasan: `${kena.nama} habis` })) {
         dibatalkan.push(kode(p.nomor));
-        toko.kirim(p.jid, `Maaf Kak ${p.nama}, ${item.nama} ternyata habis, jadi pesanan ${kode(p.nomor)} dibatalkan. Jangan dibayar ya. Ketik *pesan* untuk pesan lagi 🙏`);
+        toko.kirim(p.jid, `Maaf Kak ${p.nama}, ${kena.nama} ternyata habis, jadi pesanan ${kode(p.nomor)} dibatalkan. Jangan dibayar ya. Ketik *pesan* untuk pesan lagi 🙏`);
       } else {
         perluDicek.push(kode(p.nomor));
       }
     }
+    const jumlah = sesudah.size - sebelum.size;
     return balas([
-      `✅ ${item.nama} ditandai habis.`,
+      tanda.startsWith('*') ? `✅ ${label} ditutup (${jumlah} menu). Buka lagi: ada ${cari}` : `✅ ${label} ditandai habis.`,
       dibatalkan.length ? `Belum dibayar, otomatis dibatalkan: ${dibatalkan.join(', ')}` : '',
       perluDicek.length ? `⚠️ Sudah ada pembayaran, cek: ${perluDicek.join(', ')}. Hubungi customernya (balas <no> <pesan>) atau batal <no> <alasan>.` : '',
     ].filter(Boolean).join('\n'));
