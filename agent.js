@@ -208,6 +208,31 @@ async function kirimKeSemuaKasir(konteks, pesan, { kecuali = null, antreUlang = 
   return hasil;
 }
 
+// Pesan ke kasir tentang pesanan tertentu: id pesan WA dicatat supaya reply-nya dikenali
+async function kirimTiketKeKasir(konteks, pesan, pesananIds, opsi) {
+  const terkirim = await kirimKeSemuaKasir(konteks, pesan, opsi);
+  for (const t of terkirim) db.catatPesanTiket(t.id, pesananIds);
+  return terkirim;
+}
+
+// Ada yang harus dimasak: tiketnya menunggu "ok <nomor>" dari kasir/dapur
+function mintaKonfirmasiTiket(pesanan) {
+  if (config.pengaturan().konfirmasiTiketMenit === 0) return [];
+  db.tandaiTiketPerluKonfirmasi(pesanan.id);
+  return [`Balas "ok ${pesanan.no_harian}" (atau reply pesan ini "ok") kalau sudah diterima dapur.`];
+}
+
+function sebutKasir(jid) {
+  const op = db.getAllOperators().find((o) => o.jid === jid);
+  return op?.nama || `kasir ...${String(jid || '').split('@')[0].slice(-4)}`;
+}
+
+// Tindakan satu kasir dikabarkan ke kasir lain supaya tidak dikerjakan dua kali
+async function kabariKasirLain(konteks, teks) {
+  if (!konteks?.jid || !db.isOperator(konteks.jid)) return;
+  await kirimKeSemuaKasir(konteks, `👥 ${teks} (oleh ${sebutKasir(konteks.jid)})`, { kecuali: konteks.jid });
+}
+
 const sebutCustomer = (c, jid) => [c.sapaan, c.nama].filter(Boolean).join(' ') || (jid ? jid.split('@')[0] : '-');
 
 // Blok teks yang ditempel ke akhir system prompt customer, supaya LLM tahu kondisi
@@ -1329,6 +1354,8 @@ CARA KERJA:
 - Chat biasa/basa-basi -> balas natural tanpa tool.
 - Setelah tool jalan, sampaikan hasilnya dengan jelas dan natural, bukan data mentah.
 - Kalau kasir bilang kekurangan bayar/selisih (karena customer ganti menu lebih mahal) sudah dibayar -> panggil konfirmasi_bayar_kekurangan, bukan konfirmasi_bayar.
+- Tiket yang harus dimasak menunggu balasan "ok <nomor pesanan>" (diproses sistem, bukan tool). Kalau kasir bilang sudah terima tiket dengan kalimat lain, minta balas "ok <nomor>".
+- Pesan yang diawali "(balasan untuk ...)" berarti kasir me-reply pesan itu: pakai nomor pesanan/meja di dalam kurung.
 - Sistem melaporkan pesanan hari sebelumnya yang belum tercatat lunas sebagai "tunggakan 12". Kasir membalas "tunggakan 12 lunas" atau "tunggakan 12 batal" -> selesaikan_tunggakan, bukan konfirmasi_bayar.
 - Broadcast: kamu HANYA menyiapkan draf (broadcast_promo). Yang mengirim sistem, setelah kasir membalas persis "kirim broadcast". JANGAN pernah bilang broadcast sudah terkirim.
 - Kalau kasir/staf membalas tiket pesanan dengan "habis <menu> meja X" (lihat tiketnya di histori), panggil lapor_menu_habis_setelah_bayar dengan nama_menu dan nomor_meja itu.
@@ -2582,9 +2609,11 @@ async function laporGantiMenuKeKasir(konteks, pesanan, itemLama, menuBaru, infoS
       ? `Refund ke customer ${rp(infoSelisih.nominal)}`
       : 'Tidak ada selisih harga';
 
-  await kirimKeSemuaKasir(
+  const konfirmasi = mintaKonfirmasiTiket(pesanan);
+  await kirimTiketKeKasir(
     konteks,
-    `🔄 GANTI MENU -- Pesanan ${nomorPesanan(pesanan)} (meja ${pesanan.nomor_meja || '-'}, ${customer.nama || 'customer'})\n${itemLama.nama_snapshot} -> ${menuBaru.nama}${itemLama.tipe === 'TAKE_AWAY' ? ' [TAKE AWAY]' : ''}\n${infoSelisihTeks}`
+    [`🔄 GANTI MENU -- Pesanan ${nomorPesanan(pesanan)} (meja ${pesanan.nomor_meja || '-'}, ${customer.nama || 'customer'})\n${itemLama.nama_snapshot} -> ${menuBaru.nama}${itemLama.tipe === 'TAKE_AWAY' ? ' [TAKE AWAY]' : ''}\n${infoSelisihTeks}`, ...konfirmasi].join('\n'),
+    [pesanan.id]
   );
 }
 
@@ -2616,10 +2645,11 @@ async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK'
       baris.push('Jangan dimasak dulu. 30 menit sebelum jam datang Kang Bawor menanyakan ke customer, kamu dapat "MULAI MASAK" kalau customer konfirmasi.');
     }
     const acuan = meja && !preOrder ? `meja ${meja}` : `pesanan ${pesanan.no_harian}`;
+    if (mode === 'MASAK') baris.push(...mintaKonfirmasiTiket(pesanan));
     baris.push(`Kalau ada menu kosong, balas: "habis <menu> ${acuan}"`);
     baris.push(`Kalau sudah dibayar ke waiter, balas: "${acuan} udah bayar"`);
 
-    const terkirim = await kirimKeSemuaKasir(konteks, baris.join('\n'), { kecuali: konteks.jid });
+    const terkirim = await kirimTiketKeKasir(konteks, baris.join('\n'), [pesanan.id], { kecuali: konteks.jid });
     return terkirim.length;
   } catch (err) {
     console.error('❌ Gagal kirim tiket ke staf:', err.message);
@@ -2655,8 +2685,6 @@ function pesananUntukCatatan(jid) {
   const preOrder = db.getPreOrderAktifByCustomer(jid).filter((p) => p.jadwal_status === 'MENUNGGU' || p.jadwal_status === 'DITANYA');
   return preOrder.length > 0 ? preOrder[preOrder.length - 1] : null;
 }
-
-const kirimKeSemuaOperator = (konteks, pesan) => kirimKeSemuaKasir(konteks, pesan);
 
 // Meneruskan pesanan ke dapur dan staf. TIDAK ada QRIS/pembayaran lewat chat: waiter yang mendatangi meja dan menagih,
 // "bayar di depan" (ditagih lebih dulu) atau "bayar di belakang" (ditagih setelah selesai makan).
@@ -2995,12 +3023,14 @@ async function eksekusiKonfirmasiKedatangan({ nomor_meja, nama }, konteks) {
     if (sudahDiSini && sudahDimasak) continue; // sudah diumumkan, nomor meja yang sama disebut lagi
     db.setJadwalPesanan(p.id, { jadwalStatus: 'DIKONFIRMASI' });
     db.setNomorMejaPesanan(p.id, meja); // pesanan yang sudah diteruskan tidak ikut ter-update oleh setNomorMeja
-    await kirimKeSemuaOperator(konteks, [
+    const konfirmasi = sudahDimasak ? [] : mintaKonfirmasiTiket(p);
+    await kirimTiketKeKasir(konteks, [
       `📍 SUDAH SAMPAI | Meja ${meja} | ${namaLengkap}`,
       `Pesanan ${nomorPesanan(p)} (janji datang ${p.jam_datang}).`,
       sudahDimasak ? 'Sudah dimasak sebelumnya, siap disajikan.' : 'Belum dikonfirmasi sebelumnya: MULAI MASAK sekarang.',
       ...ringkasItemStaf(p.id),
-    ].join('\n'));
+      ...konfirmasi,
+    ].join('\n'), [p.id]);
   }
   const nomorPreOrder = preOrder.map(nomorPesanan);
 
@@ -3477,11 +3507,13 @@ async function eksekusiJadwalKedatangan({ aksi, jam_baru }, konteks) {
     const baru = daftar.filter((p) => p.jadwal_status !== 'DIKONFIRMASI');
     for (const p of baru) {
       db.setJadwalPesanan(p.id, { jadwalStatus: 'DIKONFIRMASI' });
-      await kirimKeSemuaOperator(konteks, [
+      const konfirmasi = mintaKonfirmasiTiket(p);
+      await kirimTiketKeKasir(konteks, [
         `🔥 MULAI MASAK | Pesanan ${nomorPesanan(p)} | ${nama}`,
         `Customer konfirmasi tetap sampai jam ${p.jam_datang}.`,
         ...ringkasItemStaf(p.id),
-      ].join('\n'));
+        ...konfirmasi,
+      ].join('\n'), [p.id]);
     }
     return {
       sukses: true,
@@ -3497,13 +3529,13 @@ async function eksekusiJadwalKedatangan({ aksi, jam_baru }, konteks) {
       db.setJadwalPesanan(p.id, { jadwalStatus: 'BATAL' });
       // Belum dimasak dan belum dibayar: pesanan dibatalkan supaya tidak ikut tagihan. Kalau sudah dimasak, kasir yang memutuskan tagihannya.
       if (p.status === 'OPEN_BILL' && !dimasak) db.setStatusPesanan(p.id, 'DIBATALKAN');
-      await kirimKeSemuaOperator(konteks, [
+      await kirimTiketKeKasir(konteks, [
         `❌ TIDAK JADI DATANG | Pesanan ${nomorPesanan(p)} | ${nama}`,
         dimasak
           ? `Sudah sempat dikonfirmasi/dimasak. Pesanan masih tercatat di tagihan: kasir putuskan ditagih atau tidak (kalau tidak, balas "batalkan pesanan ${p.no_harian}").`
           : 'Belum dimasak, JANGAN dimasak. Pesanan dibatalkan, tidak ada tagihan.',
         ...ringkasItemStaf(p.id),
-      ].join('\n'));
+      ].join('\n'), [p.id]);
     }
     return {
       sukses: true,
@@ -3525,11 +3557,13 @@ async function eksekusiJadwalKedatangan({ aksi, jam_baru }, konteks) {
     const dekat = menit - menitSekarangBot() <= 30;
     for (const p of daftar) {
       db.setJadwalPesanan(p.id, { jamDatang: formatJam(menit), jadwalStatus: dekat ? 'DIKONFIRMASI' : 'MENUNGGU' });
-      await kirimKeSemuaOperator(konteks, [
+      const konfirmasi = dekat ? mintaKonfirmasiTiket(p) : [];
+      await kirimTiketKeKasir(konteks, [
         `🕒 JAM DATANG BERUBAH | Pesanan ${nomorPesanan(p)} | ${nama}`,
         dekat ? `Sekarang jam ${formatJam(menit)}, sudah dekat: MULAI MASAK.` : `Jadi jam ${formatJam(menit)}. Tahan dulu, Kang Bawor akan konfirmasi 30 menit sebelumnya.`,
         ...ringkasItemStaf(p.id),
-      ].join('\n'));
+        ...konfirmasi,
+      ].join('\n'), [p.id]);
     }
     db.setLayanan(konteks.jid, { rencana: formatJam(menit) });
     return {
@@ -3769,7 +3803,7 @@ async function eksekusiMintaBill(_, konteks) {
   const barusan = terakhir && Date.now() - terakhir.at < 2 * 60 * 1000;
   if (!barusan) {
     db.setPendingState(konteks.jid, 'minta_bill', { at: Date.now() });
-    await kirimKeSemuaKasir(konteks, [
+    await kirimTiketKeKasir(konteks, [
       `🔔 MINTA BILL | Meja ${meja} | ${sebutCustomer(c, konteks.jid)}`,
       teks,
       '',
@@ -3777,7 +3811,7 @@ async function eksekusiMintaBill(_, konteks) {
       db.getCustomerDiMeja(meja).length > 1
         ? `Meja ini dipakai lebih dari satu nomor. Kalau sudah dibayar, balas per pesanan: ${open.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')}`
         : `Kalau sudah dibayar, bilang: "meja ${meja} udah bayar" (semua pesanan meja ini lunas sekaligus)`,
-    ].join('\n'));
+    ].join('\n'), open.map((p) => p.id));
   }
 
   const draftBaru = db.getDraftAtauMenungguBayarByCustomer(konteks.jid);
@@ -3992,6 +4026,7 @@ async function eksekusiKonfirmasiBooking({ nomor_booking, aksi, alasan }, kontek
     const kabar = `Maaf ${sebutCustomer(db.getCustomer(b.customer_jid), b.customer_jid)}, reservasi ${ringkasBooking(b)} dibatalkan${alasan ? `: ${alasan}` : ''} 🙏`;
     await konteks.kirimPesan(b.customer_jid, kabar);
     db.simpanChatHistory(b.customer_jid, 'assistant', kabar);
+    await kabariKasirLain(konteks, `Booking #${b.id} dibatalkan`);
     return { sukses: true, nomor_booking: b.id, status: 'dibatalkan', customer_dikabari: true, dp_sudah_masuk: b.deposit > 0 ? b.deposit : undefined };
   }
   if (b.status !== 'MENUNGGU_KONFIRMASI') return { sukses: false, pesan: `Booking #${b.id} statusnya ${b.status}, bukan menunggu konfirmasi.` };
@@ -4004,6 +4039,7 @@ async function eksekusiKonfirmasiBooking({ nomor_booking, aksi, alasan }, kontek
     const pesan = `Maaf ${sapa}, reservasi ${ringkas} belum bisa kami terima${alasan ? `: ${alasan}` : ''}. Boleh pilih tanggal atau jam lain? 🙏`;
     await konteks.kirimPesan(b.customer_jid, pesan);
     db.simpanChatHistory(b.customer_jid, 'assistant', pesan);
+    await kabariKasirLain(konteks, `Booking #${b.id} ditolak`);
     return { sukses: true, nomor_booking: b.id, status: 'ditolak', customer_dikabari: true };
   }
 
@@ -4033,6 +4069,7 @@ async function eksekusiKonfirmasiBooking({ nomor_booking, aksi, alasan }, kontek
   const pesan = `Kabar baik ${sapa}, reservasi ${ringkas} dikonfirmasi 🎉 Tanpa DP, tinggal datang sesuai jadwal.${alasan ? ` ${alasan}` : ''}`;
   await konteks.kirimPesan(b.customer_jid, pesan);
   db.simpanChatHistory(b.customer_jid, 'assistant', pesan);
+  await kabariKasirLain(konteks, `Booking #${b.id} dikonfirmasi`);
   return { sukses: true, nomor_booking: b.id, status: 'dikonfirmasi', customer_dikabari: true };
 }
 
@@ -4046,6 +4083,7 @@ async function eksekusiKonfirmasiDepositBooking({ nomor_booking }, konteks) {
   const pesan = `Makasih ${sapa}, DP ${rp(deposit)} udah masuk. Reservasi ${(NAMA_JENIS_BOOKING[b.jenis] || b.jenis).toLowerCase()} hari ${tanggalIndo(b.tanggal)} jam ${b.jam} resmi terkunci ✅ Sampai ketemu!`;
   await konteks.kirimPesan(b.customer_jid, pesan);
   db.simpanChatHistory(b.customer_jid, 'assistant', pesan);
+  await kabariKasirLain(konteks, `DP booking #${b.id} (${rp(deposit)}) sudah dicatat masuk`);
   return { sukses: true, nomor_booking: b.id, deposit, customer_dikabari: true };
 }
 
@@ -4118,6 +4156,7 @@ async function lunasiOpenBill(pesananList, konteks) {
     }
     if (menggantung.length > 0) db.hitungUlangSubtotalAktif(p.id);
     db.setPesananLunas(p.id);
+    db.tandaiTiketDilihat(p.id, konteks.jid); // sudah ditangani: tidak perlu diingatkan lagi
     const perm = db.getPermintaanQrByPesanan(p.id);
     if (perm) db.setPermintaanQrLunas(perm.id);
   }
@@ -4126,6 +4165,7 @@ async function lunasiOpenBill(pesananList, konteks) {
     + (gugur.length > 0 ? `\n${gugur.join(', ')} yang habis tidak ikut ditagih.` : '');
   await konteks.kirimPesan(jid, pesan);
   db.simpanChatHistory(jid, 'assistant', pesan);
+  await kabariKasirLain(konteks, `LUNAS: pesanan ${pesananList.map((p) => nomorPesanan(p)).join(', ')} (meja ${pesananList[0].nomor_meja || customer.nomor_meja || '-'}), ${rp(total.grandTotal)}`);
   return {
     sukses: true,
     open_bill_lunas: true,
@@ -4190,6 +4230,7 @@ async function eksekusiKonfirmasiBayarKekurangan({ pesanan_id, nomor_meja }, kon
     `Makasih${t.nama ? ` ${t.nama}` : ' Mas/Mbak'}, kekurangan ${rp(t.nominal)} udah masuk ya 🙏`
   );
 
+  await kabariKasirLain(konteks, `LUNAS: kekurangan bayar ${t.nama || 'customer'} (meja ${t.meja || '-'}), ${rp(t.nominal)}`);
   return { sukses: true, pesanan_id: t.pesanan_id, customer: t.nama, nominal: t.nominal };
 }
 
@@ -4297,7 +4338,7 @@ async function eksekusiBatalkanOrderPaksa({ pesanan_id, nomor_pesanan, alasan },
   return { sukses: true, pesanan_id, customer: customer.nama, alasan };
 }
 
-async function eksekusiUpdateStatusMenu({ teks_mentah }) {
+async function eksekusiUpdateStatusMenu({ teks_mentah }, konteks) {
   const hasil = await ai.prosesUpdateStatusMenu(teks_mentah);
 
   if (hasil.perubahan.length === 0 && hasil.tidakDikenali.length === 0) {
@@ -4306,6 +4347,9 @@ async function eksekusiUpdateStatusMenu({ teks_mentah }) {
 
   for (const p of hasil.perubahan) {
     db.setMenuTersedia(p.menu.id, p.tersedia);
+  }
+  if (hasil.perubahan.length > 0) {
+    await kabariKasirLain(konteks, `Stok: ${hasil.perubahan.map((p) => `${p.menu.nama} ${p.tersedia ? 'tersedia lagi' : 'habis'}`).join(', ')}`);
   }
 
   return {
@@ -4543,6 +4587,8 @@ async function eksekusiSelesaikanMeja({ nomor_meja, paksa }, konteks) {
     try { if (await mintaRating(konteks, c.jid)) ratingDitanya++; } catch (err) { console.error('❌ Gagal minta rating:', err.message); }
   }
 
+  await kabariKasirLain(konteks, `Meja ${meja} dikosongkan${dibatalkan.length > 0 ? `, pesanan ${dibatalkan.join(', ')} dibatalkan` : ''}`);
+
   return {
     sukses: true,
     nomor_meja: meja,
@@ -4594,7 +4640,7 @@ module.exports = {
   TOOLS_CUSTOMER, TOOLS_OPERATOR,
   SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR,
   jalankanAgent, siapkanTanyaLanjut,
-  infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
+  infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kirimTiketKeKasir, kabariKasirLain, sebutKasir, lunasiOpenBill, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
   balasanSetelahGangguan, nomorWa, jidDariNomor, ringkasBooking,
   tangkapJawabanSapaan, tangkapJawabanKedatangan, pesanMenyetujuiRincian, pesanMengonfirmasiKedatangan, rapikanBalasanCustomer, klaimTanpaBukti, kategoriDariPesan, praRouterCustomer,
   EKSEKUTOR_CUSTOMER, EKSEKUTOR_OPERATOR,
