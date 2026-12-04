@@ -32,13 +32,17 @@ function validasiMenu(menu) {
     if (!m.nama) throw new Error(`${label}: nama kosong`);
     if (!KATEGORI.includes(m.kategori)) throw new Error(`${label}: kategori harus salah satu dari ${KATEGORI.join(', ')}`);
     if (!Number.isInteger(m.harga) || m.harga < 0) throw new Error(`${label}: harga harus bilangan bulat >= 0`);
+    if (m.pilihan && !(Array.isArray(m.pilihan) && m.pilihan.length >= 2 && m.pilihan.every((x) => typeof x === 'string' && x))) {
+      throw new Error(`${label}: pilihan harus daftar berisi minimal 2 teks`);
+    }
+    if (m.pilihan && !['paket', 'alacarte'].includes(m.kategori)) throw new Error(`${label}: pilihan hanya untuk paket dan alacarte`);
   }
   if (!menu.item.some((m) => m.kategori === 'paket' || m.kategori === 'alacarte')) {
     throw new Error('menu.json: minimal satu paket atau ala carte');
   }
   const pajak = menu.pajak_persen ?? 0;
   if (typeof pajak !== 'number' || pajak < 0 || pajak > 100) throw new Error('menu.json: pajak_persen 0-100');
-  return { item: menu.item, pajakPersen: pajak, dummy: !!menu.dummy };
+  return { item: menu.item, pajakPersen: pajak, dummy: !!menu.dummy, keteranganGrup: menu.keterangan_grup || {} };
 }
 
 function validasiOutlet(data) {

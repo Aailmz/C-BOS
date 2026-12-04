@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS pesanan_item (
   menu_id TEXT NOT NULL,
   nama TEXT NOT NULL,
   harga INTEGER NOT NULL,
-  qty INTEGER NOT NULL CHECK (qty > 0)
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  pilihan TEXT
 );
 -- Nomor urut per outlet per hari. Dipisah dari tabel pesanan supaya nomor tidak pernah dipakai ulang
 -- setelah pesanan dipindah ke outlet lain.
@@ -116,6 +117,10 @@ function bukaDb(file) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SKEMA);
+  // Database yang dibuat versi sebelumnya belum punya kolom ini
+  if (!db.prepare('PRAGMA table_info(pesanan_item)').all().some((k) => k.name === 'pilihan')) {
+    db.exec('ALTER TABLE pesanan_item ADD COLUMN pilihan TEXT');
+  }
   return db;
 }
 

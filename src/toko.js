@@ -87,7 +87,8 @@ function buatToko({ db, config, sekarang }) {
   function rincian(keranjang) {
     const baris = keranjang.map((k) => {
       const m = petaMenu.get(k.id);
-      return { id: m.id, nama: m.nama, harga: m.harga, qty: k.qty };
+      const nama = k.pilihan ? `${m.nama} (${k.pilihan})` : m.nama;
+      return { id: m.id, nama, pilihan: k.pilihan || null, harga: m.harga, qty: k.qty };
     });
     const subtotal = baris.reduce((s, b) => s + b.harga * b.qty, 0);
     const pajak = Math.round((subtotal * config.menu.pajakPersen) / 100);
@@ -114,8 +115,8 @@ function buatToko({ db, config, sekarang }) {
       (tanggal, outlet, nomor, jid, nama, status, jam_ambil, subtotal, pajak, total, dibuat_at)
       VALUES (?, ?, ?, ?, ?, 'MENUNGGU_BAYAR', ?, ?, ?, ?, ?)`)
       .run(hariIni(), outlet, nomor, jid, nama, jam, r.subtotal, r.pajak, r.total, iso());
-    const tambah = db.prepare('INSERT INTO pesanan_item (pesanan_id, menu_id, nama, harga, qty) VALUES (?, ?, ?, ?, ?)');
-    for (const b of r.baris) tambah.run(lastInsertRowid, b.id, b.nama, b.harga, b.qty);
+    const tambah = db.prepare('INSERT INTO pesanan_item (pesanan_id, menu_id, nama, harga, qty, pilihan) VALUES (?, ?, ?, ?, ?, ?)');
+    for (const b of r.baris) tambah.run(lastInsertRowid, b.id, b.nama, b.harga, b.qty, b.pilihan);
     return pesanan(Number(lastInsertRowid));
   }
 
