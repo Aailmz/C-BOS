@@ -16,7 +16,7 @@ const app = buatApp({ db, config });
 if (config.menu.dummy) console.warn('⚠️  data/menu.json masih DUMMY.');
 if (config.kasir.size === 0) console.warn('⚠️  KASIR belum diisi di .env: tidak ada outlet yang bisa dibuka.');
 if (config.pusat.size === 0 && !config.web) console.warn('⚠️  PUSAT dan WEB_PASSWORD kosong: komplain tidak ada yang melihat.');
-console.log(config.ai ? 'AI penafsir ketikan: aktif.' : 'AI penafsir ketikan: mati (kasir pakai perintah singkat).');
+console.log(config.ai ? `AI aktif (${config.ai.model}): percakapan customer dan ketikan kasir.` : 'AI MATI: customer dapat menu bernomor, kasir pakai perintah singkat. Isi AI_* di .env.');
 
 const wa = buatWhatsApp({
   dirAuth: path.join(AKAR, 'auth_session'),

@@ -6,15 +6,19 @@ const { buatAlurKasir } = require('./alur/kasir');
 const { buatKasirBebas } = require('./alur/kasir_bebas');
 const { buatAlurPusat } = require('./alur/pusat');
 const { buatAI } = require('./ai');
+const { buatLLM } = require('./agen/llm');
+const { buatAgen } = require('./agen/agen');
 const { jalankanTugas } = require('./tugas');
 const { normalisasiNomor } = require('./config');
 
-function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config) }) {
+// ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
+function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config) }) {
   const toko = buatToko({ db, config, sekarang });
   const customer = buatAlurCustomer(toko);
   const kasir = buatAlurKasir(toko, { mintaRating: customer.mintaRating });
   const kasirBebas = buatKasirBebas(toko, kasir);
   const pusat = buatAlurPusat(toko);
+  const agen = llm ? buatAgen({ toko, customer, llm }) : null;
 
   function peran(pesan) {
     const kandidat = [pesan.jid, ...(pesan.nomorLain || [])].map(normalisasiNomor).filter(Boolean);
@@ -37,7 +41,8 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config) 
       const baru = db.prepare('INSERT OR IGNORE INTO pesan_masuk (id, diterima_at) VALUES (?, ?)').run(pesan.id, toko.iso());
       if (baru.changes === 0) return undefined;
     }
-    return arahkan(pesan, { bolehAI: !!ai });
+    if (peran(pesan).jenis === 'customer' && pesan.teks && !pesan.media) toko.ingat(pesan.jid, 'user', pesan.teks);
+    return arahkan(pesan, { bolehAI: !!ai, agen: !!agen });
   });
   const tahapKedua = db.transaction((pesan) => arahkan(pesan, { bolehAI: false }));
 
@@ -48,6 +53,7 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config) 
       if (pesan.unduh) pesan = { ...pesan, gambar: await pesan.unduh() };
       const hasil = tahapPertama(pesan);
       if (hasil?.tafsir) tahapKedua({ ...pesan, tafsiran: await ai(hasil.tafsir) });
+      if (hasil?.agen && !(await agen.jalankan(pesan))) tahapKedua(pesan);
     } catch (err) {
       console.error('❌ Gagal memproses pesan:', err.stack || err.message);
       toko.kirim(pesanMasuk.jid, 'Maaf, ada kendala di sistem kami. Boleh dikirim ulang sebentar lagi ya 🙏');

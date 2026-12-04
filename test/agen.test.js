@@ -1,0 +1,156 @@
+// Agent diuji dengan model tiruan: yang diperiksa adalah pengaman di KODE, bukan kepintaran model.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { muatConfig } = require('../src/config');
+const { bukaDb } = require('../src/db');
+const { buatApp } = require('../src/app');
+const path = require('path');
+const { CUST, KASIR1 } = require('./bantu');
+
+const panggil = (nama, argumen = {}) => ({ role: 'assistant', content: null, tool_calls: [{ id: `t${Math.random()}`, type: 'function', function: { name: nama, arguments: JSON.stringify(argumen) } }] });
+const sekaligus = (...daftar) => ({ role: 'assistant', content: null, tool_calls: daftar.flatMap((d) => d.tool_calls) });
+const ucap = (content) => ({ role: 'assistant', content });
+const tambah = (menu_id, jumlah = 1, pilihan) => panggil('ubah_pesanan', { operasi: [{ aksi: 'tambah', menu_id, jumlah, pilihan }] });
+
+// naskah: daftar balasan model, dipakai berurutan
+async function siapkan(naskah = []) {
+  const config = muatConfig({ KASIR: 'CTH1:08222000001' }, path.join(__dirname, 'data'));
+  const db = bukaDb(':memory:');
+  const diterima = [];
+  const llm = async (messages) => {
+    diterima.push(JSON.parse(JSON.stringify(messages)));
+    const berikut = naskah.shift();
+    if (!berikut || berikut instanceof Error) throw berikut || new Error('naskah habis');
+    return berikut;
+  };
+  const app = buatApp({ db, config, sekarang: () => new Date('2026-12-06T05:00:00.000Z'), ai: null, llm });
+  let n = 0;
+  async function kirim(dari, teks) {
+    const batas = db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM outbox').get().m;
+    await app.terima({ id: `a${++n}`, jid: dari, teks });
+    return db.prepare('SELECT teks FROM outbox WHERE id > ? AND tujuan = ? ORDER BY id').all(batas, dari).map((r) => r.teks).join('\n---\n');
+  }
+  await kirim(KASIR1, 'buka');
+  const sesi = () => JSON.parse(db.prepare('SELECT data FROM sesi WHERE jid = ?').get(CUST).data);
+  const pesanan = () => db.prepare('SELECT * FROM pesanan ORDER BY id DESC LIMIT 1').get();
+  return { app, db, kirim, naskah, diterima, sesi, pesanan };
+}
+
+const sampaiRingkasan = [
+  tambah('P1', 2), ucap('Sip, mau sambalnya sekalian?'),
+  panggil('simpan_nama', { nama: 'Budi' }), panggil('tampilkan_ringkasan'),
+];
+
+async function dengan(...tambahan) {
+  const t = await siapkan([...sampaiRingkasan, ...tambahan]);
+  await t.kirim(CUST, 'mau paket a dua');
+  t.ringkasan = await t.kirim(CUST, 'udah itu aja, atas nama Budi');
+  return t;
+}
+
+test('obrolan bebas: keranjang diisi lewat tool, ringkasan dari kode, tanpa teks tambahan AI', async () => {
+  const t = await dengan();
+  assert.match(t.ringkasan, /Ringkasan pesanan[\s\S]*2x[\s\S]*QR[\s\S]*cash/i);
+  assert.equal(t.pesanan(), undefined);
+  assert.equal(t.naskah.length, 0);
+});
+
+test('pesanan dibuat sesudah customer memilih cara bayar', async () => {
+  const t = await dengan(panggil('buat_pesanan', { cara_bayar: 'CASH' }));
+  assert.match(await t.kirim(CUST, 'cash aja deh'), /cash di kasir/);
+  assert.equal(t.pesanan().metode, 'TUNAI');
+  assert.equal(t.pesanan().nama, 'Budi');
+});
+
+test('AI tidak bisa membuat pesanan di giliran yang sama dengan ringkasan, atau tanpa pilihan customer', async () => {
+  const t = await siapkan([
+    tambah('P1'), panggil('simpan_nama', { nama: 'Budi' }), sekaligus(panggil('buat_pesanan', { cara_bayar: 'QR' }), panggil('tampilkan_ringkasan')),
+    panggil('buat_pesanan', { cara_bayar: 'QR' }), ucap('Bayarnya mau QR atau cash?'),
+    panggil('buat_pesanan', { cara_bayar: 'CASH' }), ucap('Bisa kok. Jadi mau cash?'),
+  ]);
+  await t.kirim(CUST, 'Budi, paket a satu, qr');
+  assert.equal(t.pesanan(), undefined);
+  assert.match(await t.kirim(CUST, 'hmm bentar ya'), /QR atau cash/);
+  assert.match(await t.kirim(CUST, 'bisa cash ga?'), /mau cash/);
+  assert.equal(t.pesanan(), undefined);
+});
+
+test('koreksi mengubah baris yang ada, bukan menambah dobel', async () => {
+  const t = await siapkan([
+    tambah('P1', 2), ucap('oke'),
+    panggil('ubah_pesanan', { operasi: [{ aksi: 'ubah_jumlah', baris: 1, jumlah: 3 }] }), ucap('Jadi 3 ya'),
+  ]);
+  await t.kirim(CUST, 'paket a 2');
+  await t.kirim(CUST, 'eh jadi 3 aja');
+  assert.deepEqual(t.sesi().keranjang, [{ id: 'P1', qty: 3 }]);
+});
+
+test('menu habis, menu karangan, dan nama karangan ditolak kode', async () => {
+  const t = await siapkan([
+    tambah('ZZ9'), tambah('P1'), panggil('simpan_nama', { nama: 'Joko' }), ucap('Boleh tahu atas nama siapa?'),
+  ]);
+  await t.app.terima({ id: 'h', jid: KASIR1, teks: 'habis P1' });
+  await t.kirim(CUST, 'mau paket a');
+  assert.deepEqual(t.sesi().keranjang, []);
+  assert.equal(t.db.prepare('SELECT nama FROM pelanggan WHERE jid = ?').get(CUST).nama, null);
+});
+
+test('klaim "sudah dicatat" dan harga karangan ditahan', async () => {
+  const a = await siapkan([ucap('Sip, sudah aku catat ya!'), tambah('P1'), ucap('Beres, mau sambal?')]);
+  assert.equal(await a.kirim(CUST, 'paket a satu'), 'Beres, mau sambal?');
+  assert.deepEqual(a.sesi().keranjang, [{ id: 'P1', qty: 1 }]);
+
+  const b = await siapkan([ucap('Totalnya Rp12.345 ya'), ucap('Totalnya Rp12.345 kok')]);
+  assert.doesNotMatch(await b.kirim(CUST, 'berapa?'), /12\.345/);
+});
+
+test('riwayat obrolan ikut dikirim ke AI, nomor telepon tidak', async () => {
+  const t = await siapkan([ucap('Halo Kak! Paket atau ala carte?'), ucap('Siap')]);
+  await t.kirim(CUST, 'halo');
+  await t.kirim(CUST, 'yang tadi apa aja');
+  const isi = JSON.stringify(t.diterima[1]);
+  assert.match(isi, /Paket atau ala carte/);
+  assert.doesNotMatch(isi, /628111000001/);
+});
+
+test('AI mati: customer tetap dilayani lewat menu, keranjang terbawa', async () => {
+  const t = await siapkan([tambah('P1'), ucap('Ada lagi?'), new Error('down')]);
+  await t.kirim(CUST, 'paket a');
+  const balasan = await t.kirim(CUST, 'tambah apa ya');
+  assert.match(balasan, /1\. Paket/);
+  assert.deepEqual(t.sesi().keranjang, [{ id: 'P1', qty: 1 }]);
+});
+
+test('kasir tidak masuk agent, klaim sudah bayar tetap ditangani kode', async () => {
+  const t = await dengan(panggil('buat_pesanan', { cara_bayar: 'QR' }));
+  await t.kirim(CUST, 'qr');
+  const sebelum = t.diterima.length;
+  await t.kirim(CUST, 'udah transfer kak');
+  await t.kirim(KASIR1, 'lunas 1');
+  assert.equal(t.diterima.length, sebelum);
+  assert.equal(t.pesanan().status, 'DIPROSES');
+});
+
+test('harga singkat karangan ditahan, harga asli boleh', async () => {
+  const t = await siapkan([ucap('Paket itu cuma 7rb kok'), ucap('Cek daftar menunya ya Kak')]);
+  assert.equal(await t.kirim(CUST, 'berapa?'), 'Cek daftar menunya ya Kak');
+});
+
+test('lokasi diteruskan ke agent, bukan ditolak', async () => {
+  const t = await siapkan([ucap('Sip, aku cek yang paling dekat ya. Daerah mana?')]);
+  const batas = t.db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM outbox').get().m;
+  await t.app.terima({ id: 'lok', jid: CUST, teks: '', media: 'lokasi', lokasi: { lat: -6.2, lng: 106.8 } });
+  assert.match(t.db.prepare('SELECT teks FROM outbox WHERE id > ?').get(batas).teks, /Daerah mana/);
+  assert.match(t.diterima[0][0].content, /mengirim lokasi/);
+});
+
+test('rating tetap diminta sesudah customer sekadar ngobrol', async () => {
+  const t = await dengan(panggil('buat_pesanan', { cara_bayar: 'QR' }), ucap('Sama-sama Kak'));
+  await t.kirim(CUST, 'qr');
+  await t.kirim(CUST, 'makasih');
+  await t.kirim(KASIR1, 'lunas 1');
+  await t.kirim(KASIR1, 'siap 1');
+  const balasan = await t.app.terima({ id: 'amb', jid: KASIR1, teks: 'ambil 1' });
+  assert.equal(balasan, undefined);
+  assert.match(t.db.prepare('SELECT teks FROM outbox WHERE tujuan = ? ORDER BY id DESC LIMIT 1').get(CUST).teks, /Gimana pesanannya/);
+});
