@@ -149,6 +149,14 @@ function statusBuka(d = new Date()) {
   return { buka: true, bisaPesan: true, alasan: null, jadwal: j, hari, pesan: '' };
 }
 
+// Sebelum jam buka: pesanan tetap boleh dicatat (ditahan), diteruskan ke dapur setelah resto buka.
+// Sesudah last order / tutup tidak termasuk: pesanan baru tetap ditolak.
+const belumBuka = (s = statusBuka()) => s.alasan === 'BELUM_BUKA';
+
+function teksInfoBelumBuka(s = statusBuka()) {
+  return `Info dulu ya Mas/Mbak, resto belum buka. Hari ini (${NAMA_HARI[s.hari]}) buka jam ${fmtJam(s.jadwal.buka)}, last order ${fmtJam(s.jadwal.last_order)}. Pesanan tetap bisa kucatat sekarang, nanti begitu resto buka aku chat lagi buat lanjut ke pembayaran 🙏`;
+}
+
 // Jam kedatangan pre-order (menit sejak tengah malam) harus di antara jam buka dan last order hari ini.
 // Return: teks alasan penolakan, atau null kalau boleh.
 function alasanJamDitolak(menit) {
@@ -296,7 +304,7 @@ const menuMargin = () => info().menu_margin || [];
 
 module.exports = {
   jalurData, info, kuis, ppnPersen, hitungTagihan, denganPpn,
-  statusBuka, teksJamOperasional, teksLiveMusic, teksRuangVip, teksFullBooking, teksInfoLengkap, teksReservasi,
+  statusBuka, belumBuka, teksInfoBelumBuka, teksJamOperasional, teksLiveMusic, teksRuangVip, teksFullBooking, teksInfoLengkap, teksReservasi,
   aturanReservasi, jenisReservasi, estimasiMeja, nomorOfficial, rekeningDp, teksRekeningDp, cekEnvReservasi,
   namaAi, menuMargin, NAMA_HARI, fmtJam, menitDariJam, formatJam,
   pengaturan, alasanJamDitolak, masalahDataBaru,
