@@ -31,7 +31,11 @@ Nomor kasir dan pusat tidak bisa dipakai sebagai customer. Menjalankan di server
 **Customer (AI aktif):** ngobrol biasa, tanpa angka atau kata perintah. Agent memahami ketikan bebas, mengerjakan
 koreksi ("jadi 3 aja", "ganti western"), menjawab soal menu, dan menuntun sesuai urutan: paket / ala carte, saus,
 minum, ringkasan, bayar QR (kirim bukti, tunggu kasir) atau cash di kasir (sebut nomor, bayar). Sesudah `lunas`
-pesanan disiapkan, diambil, lalu rating.
+pesanan disiapkan, diambil, lalu rating (angka saja, "5 mantap", atau kalimat bebas yang menyebut angkanya).
+Selama **belum dibayar dan belum kirim bukti**, customer boleh menambah atau mengganti isi pesanan, atau pindah QR ke
+cash. Ganti cara bayar tetap di nomor yang sama; ganti isi menjadi nomor baru, dan pesanan lama baru dibatalkan saat
+penggantinya dikonfirmasi. Sesudah dibayar, tambahan menjadi pesanan terpisah.
+Chat beruntun ditunggu `JEDA_BALAS_DETIK` (bawaan 4 detik) lalu dijawab sekaligus.
 Yang ditanya hanya kalau perlu: **outlet** (kalau lebih dari satu yang buka dan belum pernah pesan), **nama** (sekali,
 menjelang ringkasan pertama; berikutnya disapa pakai nama), **tanggal** (hampers).
 
@@ -76,6 +80,9 @@ Aktif kalau `AI_*` di `.env` diisi (endpoint format OpenAI). Untuk customer, mod
   menyebut cara bayarnya.
 - Balasan yang mengaku sudah mencatat / sudah lunas / sudah diteruskan padahal tidak, atau menyebut harga yang tidak
   ada, ditahan dan diperbaiki sekali; kalau masih salah, diganti pesan dari kode.
+- Pesanan yang sudah ada uang atau bukti bayarnya tidak bisa diubah. Kalau pembayaran masuk saat customer sedang
+  mengubah, draf perubahannya dibuang supaya tidak terpesan dua kali.
+- Nilai rating hanya dicatat kalau angkanya disebut customer.
 - AI tidak bisa menandai lunas. Itu tetap hanya perintah kasir.
 - Yang dikirim ke penyedia AI: isi chat customer 6 jam terakhir (termasuk balasan bot dan pesan kasir), nama,
   keranjang, status pesanan, daftar menu dan outlet. Nomor telepon tidak dikirim, kecuali diketik di chat.
