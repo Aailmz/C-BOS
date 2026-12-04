@@ -157,7 +157,7 @@ function buatAlurKasir(toko, { mintaRating }) {
         const perluRefund = p.lunas_at || p.bukti_at ? 1 : 0;
         if (!toko.ubahStatus(p.id, STATUS_AKTIF, 'BATAL', { batal_alasan: lanjutan, perlu_refund: perluRefund, pindah_ke: null })) return salahStatus();
         toko.catat(jid, 'BATAL_OLEH_KASIR', p.id, lanjutan);
-        toko.kirim(p.jid, `Maaf Kak ${p.nama}, pesanan ${kode(p.nomor)} dibatalkan kasir: ${lanjutan}.${perluRefund ? ' Kalau sudah membayar, pengembalian uangnya diurus kasir. Ketik *bantuan* untuk menghubungi.' : ''}`);
+        toko.kirim(p.jid, `Maaf Kak ${p.nama}, pesanan ${kode(p.nomor)} dibatalkan kasir: ${lanjutan}.${perluRefund ? ' Kalau sudah membayar, pengembalian uangnya diurus kasir ya.' : ''}`);
         if (perluRefund) toko.kirimPusat(`💸 Perlu dicek refund | ${o.nama} | ${kode(p.nomor)} | ${p.nama} (${p.jid.split('@')[0]}) | ${rp(p.total)} | alasan: ${lanjutan}`);
         return balas(`✅ ${kode(p.nomor)} dibatalkan.${perluRefund ? ` Kalau uangnya sudah masuk, kembalikan lalu balas: refund ${p.nomor}` : ''}`);
       }
@@ -268,7 +268,7 @@ function buatAlurKasir(toko, { mintaRating }) {
       if (p.status === 'MENUNGGU_BAYAR' && !p.bukti_at
         && toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'BATAL', { batal_alasan: `${kena.nama} habis` })) {
         dibatalkan.push(kode(p.nomor));
-        toko.kirim(p.jid, `Maaf Kak ${p.nama}, ${kena.nama} ternyata habis, jadi pesanan ${kode(p.nomor)} dibatalkan. Jangan dibayar ya. Ketik *pesan* untuk pesan lagi 🙏`);
+        toko.kirim(p.jid, `Maaf Kak ${p.nama}, ${kena.nama} ternyata habis, jadi pesanan ${kode(p.nomor)} dibatalkan. Jangan dibayar ya. Mau pilih menu lain? Chat aja 🙏`);
       } else {
         perluDicek.push(kode(p.nomor));
       }
