@@ -1,0 +1,724 @@
+// Alur percakapan customer. Seluruhnya dijalankan kode: pilihan, harga, jam, dan status tidak pernah ditentukan AI.
+// Tiap langkah punya `tampil` (mengirim pertanyaannya) dan `jawab` (membaca balasannya).
+const fs = require('fs');
+const path = require('path');
+const parse = require('../parse');
+const outletPicker = require('../pilih_outlet');
+const { rp, kode, LABEL_STATUS } = require('../toko');
+const { dariMenit, menitHari } = require('../waktu');
+
+const KATEGORI_UTAMA = [['paket', 'Paket'], ['alacarte', 'Ala Carte']];
+const KATEGORI_PER_LANGKAH = {
+  KATEGORI: ['paket', 'alacarte'],
+  ITEM: ['paket', 'alacarte'],
+  TAMBAHAN: ['saus', 'snack'],
+  MINUM: ['minum'],
+};
+
+const daftarNomor = (opsi) => opsi.map((o, i) => `${i + 1}. ${o}`).join('\n');
+
+function buatAlurCustomer(toko) {
+  const { config, db, petaMenu, petaOutlet } = toko;
+
+  // ---------- bantuan umum ----------
+  const balas = (c, teks, gambar) => toko.kirim(c.jid, teks, gambar);
+  const outletDipilih = (c) => petaOutlet.get(c.s.outlet);
+  const tersedia = (outlet, kategori) => {
+    const habis = toko.idHabis(outlet);
+    return config.menu.item.filter((m) => kategori.includes(m.kategori) && !habis.has(m.id));
+  };
+  const semuaOutletTutup = () => !config.outlet.some((o) => toko.outletTerima(o.kode));
+  const dalamJamTerima = () => {
+    const m = menitHari(toko.sekarang());
+    return m >= config.jam.buka && m <= config.jam.lastOrder;
+  };
+
+  function ke(c, langkah) {
+    c.s.langkah = langkah;
+    LANGKAH[langkah].tampil(c);
+  }
+
+  function tambahKeranjang(c, id, qty) {
+    const ada = c.s.keranjang.find((k) => k.id === id);
+    if (ada) ada.qty = Math.min(config.maksQty, ada.qty + qty);
+    else c.s.keranjang.push({ id, qty });
+  }
+
+  // Membuang item yang sudah habis di outlet terpilih. Mengembalikan nama yang dibuang.
+  function buangYangHabis(c) {
+    const habis = toko.idHabis(c.s.outlet);
+    const dibuang = c.s.keranjang.filter((k) => habis.has(k.id) || !petaMenu.has(k.id));
+    c.s.keranjang = c.s.keranjang.filter((k) => !dibuang.includes(k));
+    return dibuang.map((k) => petaMenu.get(k.id)?.nama || k.id);
+  }
+
+  const punyaMenuUtama = (c) => c.s.keranjang.some((k) => ['paket', 'alacarte'].includes(petaMenu.get(k.id)?.kategori));
+
+  const sesudahMinum = (c) => ke(c, c.s.jam === undefined ? 'JAM' : 'RINGKASAN');
+  const keMinum = (c) => (tersedia(c.s.outlet, ['minum']).length ? ke(c, 'MINUM') : sesudahMinum(c));
+  const keTambahan = (c) => (tersedia(c.s.outlet, ['saus', 'snack']).length ? ke(c, 'TAMBAHAN') : keMinum(c));
+
+  // ---------- pilih outlet ----------
+  function mulaiPilihOutlet(c) {
+    c.s.opsi = outletPicker.susunOpsi(config.outlet);
+    ke(c, 'OUTLET');
+  }
+
+  function pilihOutlet(c, kodeOutlet) {
+    const o = petaOutlet.get(kodeOutlet);
+    if (!toko.outletTerima(kodeOutlet)) {
+      balas(c, `Maaf Kak, ${o.nama} belum menerima pesanan sekarang 🙏 Pilih outlet lain ya.`);
+      mulaiPilihOutlet(c);
+      return;
+    }
+    c.s.outlet = kodeOutlet;
+    delete c.s.opsi;
+    const dibuang = buangYangHabis(c);
+    if (dibuang.length) balas(c, `Di ${o.nama} sedang habis: ${dibuang.join(', ')}. Sudah aku keluarkan dari pesanan ya.`);
+    if (c.s.keranjang.length && punyaMenuUtama(c)) ke(c, c.s.jam === undefined ? 'JAM' : 'RINGKASAN');
+    else ke(c, 'KATEGORI');
+  }
+
+  // Pesanan terakhir yang semua itemnya masih tersedia di outlet itu
+  function pesananSebelumnya(c, outlet) {
+    const p = toko.pesananTerakhir(c.jid);
+    if (!p) return null;
+    const habis = toko.idHabis(outlet);
+    const items = toko.itemPesanan(p.id);
+    if (items.some((i) => !petaMenu.has(i.menu_id) || habis.has(i.menu_id))) return null;
+    return items.map((i) => ({ id: i.menu_id, qty: i.qty }));
+  }
+
+  function mulai(c) {
+    if (!dalamJamTerima()) {
+      balas(c, `Halo Kak! Pre-order diterima jam ${dariMenit(config.jam.buka)} sampai ${dariMenit(config.jam.lastOrder)} WIB ya 🙏`);
+      toko.resetSesi(c.jid);
+      c.buang = true;
+      return;
+    }
+    if (semuaOutletTutup()) {
+      balas(c, 'Halo Kak! Saat ini belum ada outlet yang menerima pre-order. Coba sebentar lagi ya 🙏');
+      c.buang = true;
+      return;
+    }
+    c.s = { langkah: 'AWAL', keranjang: [] };
+    if (!c.p.nama) {
+      ke(c, 'NAMA');
+      return;
+    }
+    const terakhir = c.p.outlet_terakhir;
+    if (terakhir && toko.outletTerima(terakhir)) {
+      c.s.outlet = terakhir;
+      ke(c, 'OUTLET_LAGI');
+      return;
+    }
+    balas(c, `Halo Kak ${c.p.nama}! 👋`);
+    mulaiPilihOutlet(c);
+  }
+
+  // ---------- buat pesanan ----------
+  function konfirmasiPesanan(c) {
+    const unpaid = toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
+    if (unpaid) {
+      balas(c, `Masih ada pesanan ${kode(unpaid.nomor)} yang belum dibayar. Selesaikan dulu, atau ketik *batal* untuk membatalkannya.`);
+      return;
+    }
+    if (!dalamJamTerima() || semuaOutletTutup()) return mulai(c);
+    if (!toko.outletTerima(c.s.outlet)) {
+      balas(c, `Maaf, ${outletDipilih(c).nama} sudah tidak menerima pesanan. Pilih outlet lain ya.`);
+      mulaiPilihOutlet(c);
+      return;
+    }
+    const dibuang = buangYangHabis(c);
+    if (dibuang.length) {
+      balas(c, `Maaf, barusan habis: ${dibuang.join(', ')}.`);
+      ke(c, punyaMenuUtama(c) ? 'RINGKASAN' : 'KATEGORI');
+      return;
+    }
+    const jamAmbil = toko.jamAmbil(c.s.jam);
+    if (!jamAmbil) {
+      balas(c, 'Jam ambil yang tadi sudah terlalu mepet.');
+      delete c.s.jam;
+      ke(c, 'JAM');
+      return;
+    }
+
+    const p = toko.buatPesanan({ outlet: c.s.outlet, jid: c.jid, nama: c.p.nama, jam: jamAmbil, keranjang: c.s.keranjang });
+    const o = outletDipilih(c);
+    db.prepare('UPDATE pelanggan SET outlet_terakhir = ? WHERE jid = ?').run(o.kode, c.jid);
+    toko.catat(c.jid, 'BUAT_PESANAN', p.id);
+
+    const qr = ['png', 'jpg', 'jpeg'].map((x) => path.join(config.dirQr, `${o.kode}.${x}`)).find((f) => fs.existsSync(f));
+    balas(c, [
+      `Pesanan *${kode(p.nomor)}* di *${o.nama}* sudah dicatat 📝`,
+      `Total bayar: *${rp(p.total)}* (bayar persis ya)`,
+      '',
+      qr ? 'Scan QR ini, lalu kirim foto bukti bayarnya ke sini.' : 'QR outlet ini belum tersedia di chat. Kasir akan membantu cara bayarnya, ketik *bantuan* kalau perlu.',
+      `Bayar dalam ${config.batasBayarMenit} menit. Pesanan baru disiapkan setelah kasir mengonfirmasi pembayaran.`,
+    ].join('\n'), qr || null);
+    toko.kirimKasir(o.kode, [
+      `🆕 PESANAN BARU (belum dibayar)`,
+      toko.teksPesanan(p),
+      '',
+      qr ? '' : `⚠️ QR outlet belum dipasang. Kirim cara bayar ke customer: balas ${p.nomor} <pesan>`,
+      `Kalau uangnya sudah masuk, balas: lunas ${p.nomor}`,
+    ].join('\n'));
+
+    toko.resetSesi(c.jid);
+    c.buang = true;
+  }
+
+  // ---------- usulan AI ----------
+  function mintaTafsir(c, teks) {
+    const bersih = String(teks).trim();
+    if (!c.bolehAI || c.tafsiran !== undefined || bersih.length > 200 || !/\p{L}{3}/u.test(bersih)) return null;
+    const katalog = tersedia(c.s.outlet, KATEGORI_PER_LANGKAH[c.s.langkah]).map(({ id, nama, kategori }) => ({ id, nama, kategori }));
+    return katalog.length ? { teks: bersih, katalog } : null;
+  }
+
+  // Dipakai saat balasan bukan pilihan yang valid
+  function tidakPaham(c, teks) {
+    const tafsir = mintaTafsir(c, teks);
+    if (tafsir) return { tafsir };
+    if (c.tafsiran?.length) {
+      const boleh = new Set(tersedia(c.s.outlet, KATEGORI_PER_LANGKAH[c.s.langkah]).map((m) => m.id));
+      const usulan = c.tafsiran.filter((u) => boleh.has(u.id) && Number.isInteger(u.qty) && u.qty >= 1 && u.qty <= config.maksQty);
+      if (usulan.length === c.tafsiran.length) {
+        c.s.usulan = usulan;
+        c.s.asal = c.s.langkah;
+        ke(c, 'KONFIRMASI_USULAN');
+        return undefined;
+      }
+    }
+    balas(c, 'Maaf, aku belum paham. Balas pakai angka ya 🙏');
+    LANGKAH[c.s.langkah].tampil(c);
+    return undefined;
+  }
+
+  // Langkah memilih item dari satu daftar. Nomor yang ditampilkan disimpan supaya tidak bergeser kalau stok berubah.
+  function tampilDaftarItem(c, judul, items, kaki) {
+    c.s.daftar = items.map((m) => m.id);
+    balas(c, [judul, daftarNomor(items.map((m) => `${m.nama} - ${rp(m.harga)}`)), '', kaki].join('\n'));
+  }
+
+  function ambilDariDaftar(c, teks) {
+    const pilihan = parse.pilihanBanyak(teks, c.s.daftar.length, config.maksQty);
+    if (!pilihan) return null;
+    const habis = toko.idHabis(c.s.outlet);
+    const hasil = pilihan.map((p) => ({ id: c.s.daftar[p.indeks], qty: p.qty }));
+    const sudahHabis = hasil.filter((h) => habis.has(h.id));
+    if (sudahHabis.length) {
+      balas(c, `Maaf, barusan habis: ${sudahHabis.map((h) => petaMenu.get(h.id).nama).join(', ')}.`);
+      return [];
+    }
+    for (const h of hasil) tambahKeranjang(c, h.id, h.qty);
+    balas(c, `Masuk ✅ ${hasil.map((h) => `${h.qty}x ${petaMenu.get(h.id).nama}`).join(', ')}`);
+    return hasil;
+  }
+
+  const PETUNJUK_PILIH = `Balas nomornya. Lebih dari satu porsi: *2x3* (nomor 2, tiga porsi). Beberapa menu: *1, 3*.`;
+
+  const LANGKAH = {
+    NAMA: {
+      tampil: (c) => balas(c, 'Halo! Selamat datang di Roscik 👋 Aku bantu pre-order, tinggal ambil di outlet.\nBoleh tahu nama Kakak?'),
+      jawab(c, teks) {
+        const nama = parse.nama(teks);
+        if (!nama) return balas(c, 'Boleh ketik nama panggilannya saja, Kak? Contoh: *Budi*');
+        db.prepare('UPDATE pelanggan SET nama = ? WHERE jid = ?').run(nama, c.jid);
+        c.p.nama = nama;
+        balas(c, `Salam kenal, Kak ${nama}!`);
+        return mulaiPilihOutlet(c);
+      },
+    },
+
+    OUTLET_LAGI: {
+      tampil(c) {
+        const o = outletDipilih(c);
+        const lama = pesananSebelumnya(c, o.kode);
+        const opsi = ['Ya', 'Ganti outlet'];
+        if (lama) opsi.push(`Pesan seperti terakhir: ${lama.map((k) => `${k.qty}x ${petaMenu.get(k.id).nama}`).join(', ')}`);
+        balas(c, `Halo Kak ${c.p.nama}! 👋 Ambil di *${o.nama}* (${o.alamat}) lagi?\n${daftarNomor(opsi)}`);
+      },
+      jawab(c, teks) {
+        if (parse.ya(teks)) return pilihOutlet(c, c.s.outlet);
+        if (parse.angka(teks) === 2 || /^(ganti|tidak|nggak|gak)/.test(parse.rapikan(teks))) return mulaiPilihOutlet(c);
+        const lama = pesananSebelumnya(c, c.s.outlet);
+        if (parse.angka(teks) === 3 && lama) {
+          c.s.keranjang = lama;
+          return pilihOutlet(c, c.s.outlet);
+        }
+        balas(c, 'Balas pakai angka ya 🙏');
+        return LANGKAH.OUTLET_LAGI.tampil(c);
+      },
+    },
+
+    OUTLET: {
+      tampil(c) {
+        balas(c, [
+          'Mau ambil di mana, Kak?',
+          daftarNomor(c.s.opsi.map((o) => {
+            const tutup = o.kode.length === 1 && !toko.outletTerima(o.kode[0]);
+            return `${o.label}${tutup ? ' _(belum buka)_' : ''}`;
+          })),
+          '',
+          'Balas nomornya, ketik nama daerah/jalan, atau kirim lokasi 📍',
+        ].join('\n'));
+      },
+      jawab(c, teks) {
+        if (/^(0|semua|lainnya)$/.test(parse.rapikan(teks))) return mulaiPilihOutlet(c);
+        const n = parse.angka(teks);
+        let kandidat;
+        if (n !== null) {
+          kandidat = c.s.opsi[n - 1]?.kode.map((k) => petaOutlet.get(k));
+          if (!kandidat) {
+            balas(c, 'Nomornya tidak ada di daftar.');
+            return LANGKAH.OUTLET.tampil(c);
+          }
+        } else {
+          kandidat = outletPicker.cariTeks(config.outlet, teks);
+          if (kandidat.length === 0) {
+            balas(c, 'Belum ketemu outlet di daerah itu 🙏 Coba nama kecamatan lain, atau ketik *semua*.');
+            return LANGKAH.OUTLET.tampil(c);
+          }
+        }
+        if (kandidat.length === 1) return pilihOutlet(c, kandidat[0].kode);
+        c.s.opsi = outletPicker.susunOpsi(kandidat);
+        return LANGKAH.OUTLET.tampil(c);
+      },
+    },
+
+    KATEGORI: {
+      tampil(c) {
+        const o = outletDipilih(c);
+        c.s.kategoriTampil = KATEGORI_UTAMA.filter(([k]) => tersedia(o.kode, [k]).length).map(([k]) => k);
+        if (c.s.kategoriTampil.length === 0) {
+          balas(c, `Maaf, menu di ${o.nama} sedang habis semua. Pilih outlet lain ya.`);
+          return mulaiPilihOutlet(c);
+        }
+        const label = Object.fromEntries(KATEGORI_UTAMA);
+        return balas(c, `Ambil di *${o.nama}*. Mau pesan apa?\n${daftarNomor(c.s.kategoriTampil.map((k) => label[k]))}`);
+      },
+      jawab(c, teks) {
+        const teksRapi = parse.rapikan(teks);
+        const n = parse.angka(teks);
+        const kategori = n !== null
+          ? c.s.kategoriTampil[n - 1]
+          : c.s.kategoriTampil.find((k) => teksRapi === k || teksRapi === Object.fromEntries(KATEGORI_UTAMA)[k].toLowerCase());
+        if (!kategori) return tidakPaham(c, teks);
+        c.s.kategori = kategori;
+        return ke(c, 'ITEM');
+      },
+    },
+
+    ITEM: {
+      tampil(c) {
+        const judul = Object.fromEntries(KATEGORI_UTAMA)[c.s.kategori];
+        const items = tersedia(c.s.outlet, [c.s.kategori]);
+        if (items.length === 0) return ke(c, 'KATEGORI');
+        return tampilDaftarItem(c, `*${judul}*`, items, `${PETUNJUK_PILIH}\n0 untuk kembali.`);
+      },
+      jawab(c, teks) {
+        if (parse.angka(teks) === 0) return ke(c, 'KATEGORI');
+        const hasil = ambilDariDaftar(c, teks);
+        if (!hasil) return tidakPaham(c, teks);
+        return ke(c, hasil.length ? 'LAGI' : 'ITEM');
+      },
+    },
+
+    LAGI: {
+      tampil: (c) => balas(c, '1. Tambah menu lain\n2. Lanjut'),
+      jawab(c, teks) {
+        const t = parse.rapikan(teks);
+        if (t === '1' || /^tambah/.test(t)) return ke(c, 'KATEGORI');
+        if (t === '2' || /^(lanjut|sudah|udah|cukup)/.test(t)) return keTambahan(c);
+        balas(c, 'Balas 1 atau 2 ya 🙏');
+        return LANGKAH.LAGI.tampil(c);
+      },
+    },
+
+    TAMBAHAN: {
+      tampil: (c) => tampilDaftarItem(c, '*Mau tambah saus atau snack?*', tersedia(c.s.outlet, ['saus', 'snack']), `${PETUNJUK_PILIH}\n0 kalau tidak.`),
+      jawab(c, teks) {
+        if (/^(0|lanjut|tidak|nggak|gak|ga|skip)$/.test(parse.rapikan(teks))) return keMinum(c);
+        const hasil = ambilDariDaftar(c, teks);
+        if (!hasil) return tidakPaham(c, teks);
+        return hasil.length ? keMinum(c) : keTambahan(c);
+      },
+    },
+
+    MINUM: {
+      tampil: (c) => tampilDaftarItem(c, '*Minumnya?*', tersedia(c.s.outlet, ['minum']), `${PETUNJUK_PILIH}\n0 kalau tidak.`),
+      jawab(c, teks) {
+        if (/^(0|lanjut|tidak|nggak|gak|ga|skip)$/.test(parse.rapikan(teks))) return sesudahMinum(c);
+        const hasil = ambilDariDaftar(c, teks);
+        if (!hasil) return tidakPaham(c, teks);
+        return hasil.length ? sesudahMinum(c) : keMinum(c);
+      },
+    },
+
+    KONFIRMASI_USULAN: {
+      tampil(c) {
+        const daftar = c.s.usulan.map((u) => `- ${u.qty}x ${petaMenu.get(u.id).nama}`).join('\n');
+        balas(c, `Maksud Kakak ini?\n${daftar}\n\n1. Ya\n2. Bukan`);
+      },
+      jawab(c, teks) {
+        const { usulan, asal } = c.s;
+        if (parse.ya(teks)) {
+          const habis = toko.idHabis(c.s.outlet);
+          for (const u of usulan) if (!habis.has(u.id)) tambahKeranjang(c, u.id, u.qty);
+          delete c.s.usulan;
+          if (asal === 'TAMBAHAN') return keMinum(c);
+          if (asal === 'MINUM') return sesudahMinum(c);
+          return ke(c, 'LAGI');
+        }
+        if (parse.angka(teks) === 2 || /^(bukan|tidak|nggak|gak|salah)/.test(parse.rapikan(teks))) {
+          delete c.s.usulan;
+          return ke(c, asal);
+        }
+        balas(c, 'Balas 1 atau 2 ya 🙏');
+        return LANGKAH.KONFIRMASI_USULAN.tampil(c);
+      },
+    },
+
+    JAM: {
+      tampil(c) {
+        const cepat = toko.jamAmbil('SECEPATNYA');
+        balas(c, `Diambil jam berapa?\n1. Secepatnya (sekitar ${cepat})\nAtau ketik jamnya, contoh *17.30* (paling lambat ${dariMenit(config.jam.tutup)}).`);
+      },
+      jawab(c, teks) {
+        if (parse.angka(teks) === 1 || /^(secepatnya|sekarang|asap)$/.test(parse.rapikan(teks))) {
+          c.s.jam = 'SECEPATNYA';
+          return ke(c, 'RINGKASAN');
+        }
+        const menit = parse.jam(teks);
+        if (menit === null || !toko.jamAmbil(menit)) {
+          balas(c, `Jamnya belum bisa. Paling cepat ${dariMenit(toko.jamTercepat())}, paling lambat ${dariMenit(config.jam.tutup)}.`);
+          return LANGKAH.JAM.tampil(c);
+        }
+        c.s.jam = menit;
+        return ke(c, 'RINGKASAN');
+      },
+    },
+
+    RINGKASAN: {
+      tampil(c) {
+        const o = outletDipilih(c);
+        const jamAmbil = toko.jamAmbil(c.s.jam);
+        if (!jamAmbil) {
+          delete c.s.jam;
+          return ke(c, 'JAM');
+        }
+        return balas(c, [
+          '🧾 *Ringkasan pesanan*',
+          `Nama: ${c.p.nama}`,
+          `Ambil di: *${o.nama}*`,
+          `${o.alamat}, ${o.area}, ${o.kota}`,
+          `Jam ambil: *${jamAmbil}*`,
+          '',
+          toko.teksRincian(toko.rincian(c.s.keranjang)),
+          '',
+          '1. Pesan & bayar',
+          '2. Tambah menu',
+          '3. Hapus item',
+          '4. Ganti jam',
+          '5. Ganti outlet',
+          '0. Batal',
+        ].join('\n'));
+      },
+      jawab(c, teks) {
+        if (parse.ya(teks)) return konfirmasiPesanan(c);
+        switch (parse.angka(teks)) {
+          case 0:
+            balas(c, 'Oke, pesanan dibatalkan. Ketik *pesan* kalau mau mulai lagi 🙏');
+            toko.resetSesi(c.jid);
+            c.buang = true;
+            return undefined;
+          case 2: return ke(c, 'KATEGORI');
+          case 3: return ke(c, 'HAPUS');
+          case 4: return ke(c, 'JAM');
+          case 5: return mulaiPilihOutlet(c);
+          default:
+            balas(c, 'Balas pakai angka ya 🙏');
+            return LANGKAH.RINGKASAN.tampil(c);
+        }
+      },
+    },
+
+    HAPUS: {
+      tampil(c) {
+        const daftar = c.s.keranjang.map((k) => `${k.qty}x ${petaMenu.get(k.id).nama}`);
+        balas(c, `Hapus yang mana?\n${daftarNomor(daftar)}\n0 untuk kembali.`);
+      },
+      jawab(c, teks) {
+        const n = parse.angka(teks);
+        if (n === 0) return ke(c, 'RINGKASAN');
+        if (n === null || !c.s.keranjang[n - 1]) {
+          balas(c, 'Nomornya tidak ada di daftar.');
+          return LANGKAH.HAPUS.tampil(c);
+        }
+        c.s.keranjang.splice(n - 1, 1);
+        if (punyaMenuUtama(c)) return ke(c, 'RINGKASAN');
+        balas(c, 'Pilih minimal satu paket atau ala carte ya.');
+        return ke(c, 'KATEGORI');
+      },
+    },
+
+    KOMPLAIN: {
+      tampil: (c) => balas(c, 'Ceritakan komplainnya ya Kak, boleh juga kirim foto. Pesan ini langsung masuk ke kantor pusat.\nKetik *batal* kalau tidak jadi.'),
+      jawab: (c, teks) => simpanKomplain(c, teks),
+    },
+
+    BANTUAN: {
+      tampil: (c) => balas(c, `Tulis pesannya untuk kasir ${petaOutlet.get(c.s.outletBantuan).nama}.\nKetik *batal* kalau tidak jadi.`),
+      jawab(c, teks) {
+        const p = toko.pesananAktifPelanggan(c.jid).find((x) => x.outlet === c.s.outletBantuan);
+        teruskanKeKasir(c, c.s.outletBantuan, p, teks);
+        balas(c, 'Sudah aku teruskan ke kasir ya 🙏');
+        return kembaliDariSisipan(c);
+      },
+    },
+
+    RATING: {
+      tampil: (c) => balas(c, 'Gimana pesanannya, Kak? Balas angka *1* (kecewa) sampai *5* (puas banget).'),
+      jawab(c, teks) {
+        const n = parse.angka(teks);
+        const p = toko.pesanan(c.s.pesananRating);
+        if (n === null || n < 1 || n > 5 || !p) {
+          // Bukan jawaban rating: jangan menahan customer, proses sebagai chat biasa
+          c.s = { langkah: 'AWAL', keranjang: [] };
+          return diAwal(c, teks);
+        }
+        db.prepare('INSERT OR IGNORE INTO rating (pesanan_id, outlet, jid, nilai, dibuat_at, tanggal) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(p.id, p.outlet, c.jid, n, toko.iso(), toko.hariIni());
+        if (n <= 3) return ke(c, 'ULASAN');
+        balas(c, 'Terima kasih banyak, Kak! Ditunggu pesanan berikutnya 😊');
+        c.s = { langkah: 'AWAL', keranjang: [] };
+        return undefined;
+      },
+    },
+
+    ULASAN: {
+      tampil: (c) => balas(c, 'Maaf ya Kak 🙏 Boleh tahu apa yang kurang? Ketik *lewati* kalau tidak mau.'),
+      jawab(c, teks) {
+        const p = toko.pesanan(c.s.pesananRating);
+        const t = parse.rapikan(teks);
+        c.s = { langkah: 'AWAL', keranjang: [] };
+        if (!p || parse.sapaanAtauMulai(teks)) return diAwal(c, teks);
+        if (/^(0|lewati|skip|tidak|nggak|gak)$/.test(t)) return balas(c, 'Baik, terima kasih ya 🙏');
+        const ulasan = String(teks).slice(0, 500);
+        db.prepare('UPDATE rating SET ulasan = ? WHERE pesanan_id = ?').run(ulasan, p.id);
+        const nilai = db.prepare('SELECT nilai FROM rating WHERE pesanan_id = ?').get(p.id)?.nilai;
+        toko.kirimPusat(`⭐ Rating rendah (${nilai}/5) | ${petaOutlet.get(p.outlet)?.nama || p.outlet} | pesanan ${kode(p.nomor)} | ${p.nama}\n"${ulasan}"`);
+        return balas(c, 'Terima kasih masukannya, sudah diteruskan ke pusat 🙏');
+      },
+    },
+  };
+
+  // ---------- komplain dan bantuan ----------
+  const nomorHp = (jid) => jid.split('@')[0];
+
+  function teruskanKeKasir(c, outlet, p, teks) {
+    toko.kirimKasir(outlet, [
+      `💬 Dari ${c.p.nama || 'customer'} (${nomorHp(c.jid)})${p ? ` | pesanan ${kode(p.nomor)}` : ''}:`,
+      `"${String(teks).slice(0, 500)}"`,
+      p ? `Balas: balas ${p.nomor} <pesan>` : 'Hubungi langsung nomornya.',
+    ].join('\n'));
+  }
+
+  function simpanKomplain(c, teks, gambar = null) {
+    const p = db.prepare('SELECT * FROM pesanan WHERE jid = ? ORDER BY id DESC LIMIT 1').get(c.jid);
+    const isi = String(teks || '').slice(0, 500) || '(foto)';
+    const outlet = p?.outlet || c.p.outlet_terakhir || null;
+    const { lastInsertRowid } = db.prepare('INSERT INTO komplain (jid, nama, outlet, pesanan_id, teks, dibuat_at, tanggal) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(c.jid, c.p.nama, outlet, p?.id || null, isi, toko.iso(), toko.hariIni());
+    toko.kirimPusat([
+      `🚨 KOMPLAIN ${lastInsertRowid} | ${outlet ? petaOutlet.get(outlet)?.nama || outlet : 'outlet tidak diketahui'}${p ? ` | pesanan ${kode(p.nomor)} (${p.tanggal})` : ''}`,
+      `${c.p.nama || 'Customer'} (${nomorHp(c.jid)}):`,
+      `"${isi}"`,
+      '',
+      `Balas: balas ${lastInsertRowid} <pesan>  |  selesai ${lastInsertRowid}`,
+    ].join('\n'), gambar);
+    balas(c, 'Komplainnya sudah diterima kantor pusat. Maaf atas ketidaknyamanannya, Kak 🙏');
+    return kembaliDariSisipan(c);
+  }
+
+  // Setelah komplain/bantuan, kembali ke langkah sebelumnya supaya draf pesanan tidak hilang
+  function kembaliDariSisipan(c) {
+    const sebelumnya = c.s.sebelumSisipan;
+    delete c.s.sebelumSisipan;
+    if (sebelumnya && sebelumnya !== 'AWAL') return ke(c, sebelumnya);
+    c.s.langkah = 'AWAL';
+    return undefined;
+  }
+
+  function sisipan(c, langkah) {
+    if (!['KOMPLAIN', 'BANTUAN'].includes(c.s.langkah)) {
+      c.s.sebelumSisipan = ['RATING', 'ULASAN'].includes(c.s.langkah) ? 'AWAL' : c.s.langkah;
+    }
+    ke(c, langkah);
+  }
+
+  // ---------- perintah yang berlaku di langkah mana pun ----------
+  function perintahBatal(c) {
+    if (['KOMPLAIN', 'BANTUAN'].includes(c.s.langkah)) {
+      balas(c, 'Oke, tidak jadi.');
+      return kembaliDariSisipan(c);
+    }
+    if (!['AWAL', 'RATING', 'ULASAN'].includes(c.s.langkah)) {
+      toko.resetSesi(c.jid);
+      c.buang = true;
+      return balas(c, 'Oke, pesanan yang sedang dibuat dibatalkan. Ketik *pesan* kalau mau mulai lagi 🙏');
+    }
+    const aktif = toko.pesananAktifPelanggan(c.jid);
+    if (aktif.length === 0) return balas(c, 'Tidak ada pesanan yang bisa dibatalkan.');
+    const p = aktif.find((x) => x.status === 'MENUNGGU_BAYAR' && !x.bukti_at);
+    if (p && toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'BATAL', { batal_alasan: 'dibatalkan customer' })) {
+      toko.catat(c.jid, 'BATAL_OLEH_CUSTOMER', p.id);
+      toko.kirimKasir(p.outlet, `❌ ${kode(p.nomor)} (${p.nama}) dibatalkan customer sebelum bayar.`);
+      return balas(c, `Pesanan ${kode(p.nomor)} dibatalkan. Kalau ternyata sudah terlanjur transfer, ketik *bantuan* ya.`);
+    }
+    // Sudah ada uang atau sudah disiapkan: keputusan ada di kasir, bot tidak membatalkan sendiri
+    const q = aktif[aktif.length - 1];
+    teruskanKeKasir(c, q.outlet, q, 'Customer minta BATAL');
+    return balas(c, `Pesanan ${kode(q.nomor)} sudah ada pembayaran, jadi pembatalannya diputuskan kasir. Permintaanmu sudah aku teruskan 🙏`);
+  }
+
+  function perintahStatus(c) {
+    const aktif = toko.pesananAktifPelanggan(c.jid);
+    if (aktif.length === 0) return balas(c, 'Tidak ada pesanan yang sedang berjalan. Ketik *pesan* untuk mulai.');
+    return balas(c, aktif.map((p) => {
+      const o = petaOutlet.get(p.outlet);
+      const status = p.status === 'MENUNGGU_BAYAR' && p.bukti_at ? 'bukti bayar sedang dicek kasir' : LABEL_STATUS[p.status];
+      return `Pesanan ${kode(p.nomor)} di ${o?.nama || p.outlet}: *${status}*, jam ambil ${p.jam_ambil}, total ${rp(p.total)}`;
+    }).join('\n'));
+  }
+
+  function perintahBantuan(c) {
+    const aktif = toko.pesananAktifPelanggan(c.jid);
+    const outlet = aktif[aktif.length - 1]?.outlet || c.s.outlet || c.p.outlet_terakhir;
+    if (!outlet || !petaOutlet.has(outlet)) return balas(c, 'Pilih outlet dulu ya, atau ketik *komplain* untuk menghubungi kantor pusat.');
+    c.s.outletBantuan = outlet;
+    return sisipan(c, 'BANTUAN');
+  }
+
+  const KEMBALI = {
+    OUTLET_LAGI: 'AWAL', KATEGORI: 'OUTLET', ITEM: 'KATEGORI', LAGI: 'KATEGORI', TAMBAHAN: 'LAGI',
+    MINUM: 'TAMBAHAN', JAM: 'MINUM', RINGKASAN: 'JAM', HAPUS: 'RINGKASAN',
+  };
+
+  function perintahKembali(c) {
+    if (c.s.langkah === 'KONFIRMASI_USULAN') return ke(c, c.s.asal);
+    let tujuan = KEMBALI[c.s.langkah];
+    // Lewati langkah yang daftarnya sedang kosong
+    while (['TAMBAHAN', 'MINUM'].includes(tujuan) && !tersedia(c.s.outlet, KATEGORI_PER_LANGKAH[tujuan]).length) tujuan = KEMBALI[tujuan];
+    if (!tujuan) return LANGKAH[c.s.langkah] ? LANGKAH[c.s.langkah].tampil(c) : mulai(c);
+    if (tujuan === 'AWAL') return mulai(c);
+    if (tujuan === 'OUTLET') return mulaiPilihOutlet(c);
+    return ke(c, tujuan);
+  }
+
+  // Chat saat tidak sedang menyusun pesanan
+  function diAwal(c, teks) {
+    const aktif = toko.pesananAktifPelanggan(c.jid);
+    const unpaid = aktif.find((p) => p.status === 'MENUNGGU_BAYAR');
+    if (unpaid) {
+      return balas(c, unpaid.bukti_at
+        ? `Bukti bayar pesanan ${kode(unpaid.nomor)} sedang dicek kasir ya, tunggu sebentar 🙏`
+        : `Pesanan ${kode(unpaid.nomor)} (${rp(unpaid.total)}) menunggu pembayaran. Kirim foto bukti bayarnya ke sini, atau ketik *batal*.`);
+    }
+    if (aktif.length && !parse.sapaanAtauMulai(teks)) {
+      perintahStatus(c);
+      return balas(c, 'Ketik *pesan* untuk order lagi, atau *bantuan* untuk menghubungi kasir.');
+    }
+    return mulai(c);
+  }
+
+  function terimaGambar(c, pesan) {
+    if (c.s.langkah === 'KOMPLAIN') return simpanKomplain(c, pesan.teks, pesan.gambar);
+    const aktif = toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
+    const kedaluwarsa = aktif ? null : db.prepare("SELECT * FROM pesanan WHERE jid = ? AND tanggal = ? AND status = 'KEDALUWARSA' ORDER BY id DESC LIMIT 1")
+      .get(c.jid, toko.hariIni());
+    const p = aktif || kedaluwarsa;
+    if (!p) return balas(c, 'Maaf, aku baru bisa baca pesan teks. Untuk komplain dengan foto, ketik *komplain* dulu ya.');
+    if (!pesan.gambar) return balas(c, 'Fotonya gagal terunduh, boleh kirim ulang ya 🙏');
+
+    db.prepare('UPDATE pesanan SET bukti_at = ?, jumlah_diingatkan = 0, diingatkan_at = NULL WHERE id = ?').run(toko.iso(), p.id);
+    toko.catat(c.jid, 'KIRIM_BUKTI', p.id);
+    toko.kirimKasir(p.outlet, [
+      `📎 Bukti bayar ${kode(p.nomor)} | ${p.nama} | tagihan ${rp(p.total)}`,
+      kedaluwarsa ? '⚠️ Pesanan ini sudah KEDALUWARSA. Cek dulu masih bisa dikerjakan atau tidak.' : '',
+      `Cek uangnya di mutasi, jangan hanya dari foto. Kalau masuk balas: lunas ${p.nomor}`,
+    ].filter(Boolean).join('\n'), pesan.gambar);
+    return balas(c, `Bukti bayar ${kode(p.nomor)} diteruskan ke kasir. Tunggu konfirmasinya ya 🙏`);
+  }
+
+  const KLAIM_BAYAR = /^(sudah|udah|udh|sdh|dah)\s*(bayar|transfer|tf|dibayar)( (ya|kak|min))*$/;
+
+  function proses(c, pesan) {
+    const teks = (pesan.teks || '').trim();
+    if (pesan.media === 'gambar') return terimaGambar(c, pesan);
+    if (pesan.lokasi) {
+      if (!['OUTLET', 'OUTLET_LAGI'].includes(c.s.langkah)) return balas(c, 'Lokasi dipakai saat memilih outlet ya 🙏');
+      const dekat = outletPicker.terdekat(config.outlet, pesan.lokasi);
+      if (dekat.length === 0) return balas(c, 'Belum bisa mencari outlet dari lokasi. Ketik nama daerahnya saja ya.');
+      c.s.opsi = dekat.map((d) => ({ label: `${d.outlet.nama} (${d.outlet.alamat}, ±${d.km.toFixed(1)} km)`, kode: [d.outlet.kode] }));
+      return ke(c, 'OUTLET');
+    }
+    if (pesan.media === 'stiker') return undefined;
+    if (!teks) return pesan.media ? balas(c, 'Maaf, aku baru bisa baca pesan teks 🙏') : undefined;
+
+    const t = parse.rapikan(teks);
+    if (t === 'batal') return perintahBatal(c);
+    if (t === 'status') return perintahStatus(c);
+    if (/^(komplain|komplen|keluhan)$/.test(t)) return sisipan(c, 'KOMPLAIN');
+    if (/^(bantuan|kasir|help)$/.test(t)) return perintahBantuan(c);
+    if (t === 'ulang') return mulai(c);
+
+    if (KLAIM_BAYAR.test(t)) {
+      const p = toko.pesananAktifPelanggan(c.jid).find((x) => x.status === 'MENUNGGU_BAYAR');
+      if (p) {
+        if (!p.bukti_at) {
+          db.prepare('UPDATE pesanan SET bukti_at = ? WHERE id = ?').run(toko.iso(), p.id);
+          toko.kirimKasir(p.outlet, `💬 ${p.nama} bilang sudah bayar ${kode(p.nomor)} (${rp(p.total)}), TANPA foto. Cek mutasi, kalau masuk balas: lunas ${p.nomor}`);
+        }
+        return balas(c, 'Kasir akan mengecek pembayarannya. Kalau ada, kirim juga foto buktinya ya 🙏');
+      }
+    }
+
+    if (c.s.langkah === 'AWAL') return diAwal(c, teks);
+    if (t === 'kembali') return perintahKembali(c);
+    if (!['KOMPLAIN', 'BANTUAN', 'RATING', 'ULASAN', 'NAMA'].includes(c.s.langkah) && parse.sapaanAtauMulai(teks)) {
+      return LANGKAH[c.s.langkah].tampil(c);
+    }
+    return LANGKAH[c.s.langkah].jawab(c, teks);
+  }
+
+  // Draf bisa merujuk menu atau outlet yang sudah dihapus dari data/*.json: buang, jangan sampai bot macet
+  function drafMasihBerlaku(s) {
+    const menu = [...(s.keranjang || []).map((k) => k.id), ...(s.daftar || []), ...(s.usulan || []).map((u) => u.id)];
+    const outlet = [s.outlet, s.outletBantuan, ...(s.opsi || []).flatMap((o) => o.kode)].filter(Boolean);
+    return menu.every((id) => petaMenu.has(id)) && outlet.every((k) => petaOutlet.has(k));
+  }
+
+  // Mengembalikan { tafsir } kalau butuh bantuan AI; selain itu undefined.
+  function tangani(pesan, { bolehAI = false } = {}) {
+    const c = { jid: pesan.jid, p: toko.pelanggan(pesan.jid), s: toko.sesi(pesan.jid), bolehAI, tafsiran: pesan.tafsiran };
+    if (!drafMasihBerlaku(c.s)) c.s = { langkah: 'AWAL', keranjang: [] };
+    const hasil = proses(c, pesan);
+    if (hasil?.tafsir) return hasil;
+    if (!c.buang) toko.simpanSesi(c.jid, c.s);
+    return undefined;
+  }
+
+  // Dipanggil setelah pesanan diambil. Tidak menyela customer yang sedang menyusun pesanan baru.
+  function mintaRating(p) {
+    if (toko.sesi(p.jid).langkah !== 'AWAL') return;
+    const c = { jid: p.jid, p: toko.pelanggan(p.jid), s: { langkah: 'AWAL', keranjang: [], pesananRating: p.id } };
+    ke(c, 'RATING');
+    toko.simpanSesi(p.jid, c.s);
+  }
+
+  return { tangani, mintaRating };
+}
+
+module.exports = { buatAlurCustomer };
