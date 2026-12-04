@@ -37,6 +37,8 @@ cash. Ganti cara bayar tetap di nomor yang sama; ganti isi menjadi nomor baru, d
 penggantinya dikonfirmasi. Sesudah dibayar, tambahan menjadi pesanan terpisah.
 Setiap menawarkan menu, bot mengirim daftar bernomor ke bawah beserta gambarnya (disusun kode). Customer boleh
 menjawab dengan nomor atau kata; bot tidak menyuruh pakai nomor.
+Selama bot menyiapkan balasan, customer melihat "sedang mengetik". Outlet ambil disebut sejak item pertama masuk,
+dan konfirmasi pesanan membawa link Google Maps outlet.
 Chat beruntun ditunggu `JEDA_BALAS_DETIK` (bawaan 4 detik) lalu dijawab sekaligus.
 Yang ditanya hanya kalau perlu: **outlet** (kalau lebih dari satu yang buka dan belum pernah pesan), **nama** (sekali,
 menjelang ringkasan pertama; berikutnya disapa pakai nama), **tanggal** (hampers).
@@ -116,7 +118,8 @@ AI tetap bisa salah menafsirkan ketikan kasir. Pengamannya adalah kasir membaca 
   `min_hari` untuk pesan beberapa hari sebelumnya, `keterangan_grup` tampil di atas daftar.
 - `data/gambar/`: foto per menu (`item/`) dan gambar daftar (`daftar/`). Setelah mengubah menu atau foto jalankan
   `python alat/gambar_daftar.py` (butuh Pillow), karena nama dan harga tertulis di gambarnya.
-- `data/outlet.json`: outlet. `lat`/`lng` dipakai untuk pencarian dari share lokasi.
+- `data/outlet.json`: outlet. `lat`/`lng` dipakai untuk pencarian dari share lokasi,
+  `maps` (link https) dikirim di konfirmasi pesanan. Yang sekarang link contoh.
 - Ubah `"dummy": true` menjadi `false` setelah diisi data asli. Perubahan data berlaku setelah bot dijalankan ulang.
 - Database SQLite di `runtime/`, berisi data customer. Jangan di-commit.
 

@@ -24,6 +24,9 @@ const LABEL_KATEGORI = { paket: 'Paket', alacarte: 'Ala Carte', saus: 'Saus & Sa
 // Bagian menu yang bisa ditampilkan: kategori, dan kelompok di dalamnya
 const bagianMenu = (config) => [...new Set(config.menu.item.flatMap((m) => (m.grup ? [m.kategori, m.grup] : [m.kategori])))];
 
+const LINK = /https?:\/\/\S+/g;
+const tanpaTandaBaca = (link) => link.replace(/[.,;:!?)*_]+$/, '');
+
 // Teks buatan AI dirapikan: daftar jadi bernomor, nominal jadi Rp, kode internal tidak ikut terkirim
 function rapikanJawaban(teks, config) {
   let nomor = 0;
@@ -40,9 +43,12 @@ function rapikanJawaban(teks, config) {
       nomor += 1;
       return `${nomor}. ${butir[1]}`;
     })
-    .join('\n')
+    .join('\n');
+  // Link dilewati: koordinat di dalamnya bukan nominal
+  const rapikanNominal = (bagian) => bagian
     .replace(/(?<![\d.,])(?:Rp\s?)?(\d+(?:[.,]\d+)?)\s?(?:rb|ribu|k)\b/gi, (_, n) => rp(Number(n.replace(',', '.')) * 1000))
     .replace(/(?<![\d.,]|Rp|Rp )(\d{1,3}(?:\.\d{3})+)(?![\d.]|\s?(?:ml|l|gr|gram|g|kg|km|m)\b)/gi, 'Rp$1');
+  hasil = hasil.split(/(https?:\/\/\S+)/).map((bagian, i) => (i % 2 ? bagian : rapikanNominal(bagian))).join('');
   for (const o of config.outlet) hasil = hasil.split(`${o.kode} ${o.nama}`).join(o.nama);
   const kodeDalamKurung = [...config.outlet.map((o) => o.kode), ...config.menu.item.map((m) => m.id)].join('|');
   return hasil.replace(new RegExp(`\\s*[\\[(](?:kode[_ ]?\\w*[=: ]*)?(?:${kodeDalamKurung})[\\])]`, 'g'), '');
@@ -155,7 +161,7 @@ function buatAgen({ toko, customer, llm }) {
       `Sekarang ${labelTanggal(toko.hariIni())} ${toko.hariIni()} jam ${dariMenit(sekarang)} WIB. Pre-order diterima ${dariMenit(config.jam.buka)} sampai ${dariMenit(config.jam.lastOrder)}.`,
       terima ? '' : 'SEKARANG TIDAK MENERIMA PESANAN. Boleh menjawab pertanyaan, jangan mencatat pesanan.',
       `Nama customer: ${c.p.nama || '(belum tahu)'}`,
-      `Outlet ambil: ${o ? `${o.nama}, ${o.alamat}, ${o.area} (kode_outlet=${o.kode})` : '(belum dipilih)'}`,
+      `Outlet ambil: ${o ? `${o.nama}, ${o.alamat}, ${o.area} (kode_outlet=${o.kode})${o.maps ? `, maps ${o.maps}` : ''}` : '(belum dipilih)'}`,
       `Outlet yang menerima pesanan sekarang (${buka.length}): ${buka.slice(0, MAKS_OUTLET_DI_STATE).map((x) => `${x.nama}, ${x.area} (kode_outlet=${x.kode})`).join('; ') || '-'}${buka.length > MAKS_OUTLET_DI_STATE ? ' ... pakai cari_outlet' : ''}`,
       `Keranjang: ${teksKeranjang(c)}`,
       c.s.pilihanTerakhir ? `Daftar terakhir yang ditampilkan (kalau customer menyebut nomor, ini artinya): ${c.s.pilihanTerakhir.map((x, i) => `${i + 1}=${x}`).join('; ')}` : '',
@@ -178,6 +184,15 @@ function buatAgen({ toko, customer, llm }) {
     const dekat = outletPicker.terdekat(config.outlet, c.lokasi);
     if (!dekat.length) return 'Customer baru mengirim lokasi, tapi jarak outlet tidak bisa dihitung. Tanyakan nama daerahnya.';
     return `Customer baru mengirim lokasi. Outlet terdekat: ${dekat.map((d) => `${d.outlet.kode} ${d.outlet.nama} (±${d.km.toFixed(1)} km${toko.outletTerima(d.outlet.kode) ? '' : ', belum menerima pesanan'})`).join('; ')}`;
+  }
+
+  // Outlet yang terpilih otomatis harus diketahui customer sejak item pertama, bukan baru di ringkasan
+  function denganInfoOutlet(c, isi) {
+    const o = c.s.outlet && petaOutlet.get(c.s.outlet);
+    if (!o || config.outlet.length < 2 || !c.s.keranjang.length || c.s.outletDisebut === o.kode) return isi;
+    c.s.outletDisebut = o.kode;
+    if (isi.includes(o.nama)) return isi;
+    return `${isi}\n\n📍 Nanti diambil di *${o.nama}* (${o.area}) ya. Kalau mau outlet lain, bilang aja.`;
   }
 
   // ---------- eksekutor tool ----------
@@ -271,6 +286,7 @@ function buatAgen({ toko, customer, llm }) {
       const p = api.bisaDiubah(c.jid);
       if (!p) return gagal('Tidak ada pesanan yang masih bisa diubah. Kalau sudah dibayar atau buktinya sedang dicek, pakai hubungi_kasir; tambahan menu jadi pesanan baru sesudah dikonfirmasi.');
       api.bukaUntukDiubah(c, p);
+      c.s.outletDisebut = c.s.outlet;
       return { sukses: true, catatan: `Draf berisi ${kode(p.nomor)}. Lakukan perubahannya, lalu tampilkan_ringkasan.`, ...keadaan(c) };
     },
 
@@ -313,7 +329,7 @@ function buatAgen({ toko, customer, llm }) {
     cari_outlet(c, { kata }) {
       const cocok = outletPicker.cariTeks(config.outlet, String(kata || '')).slice(0, 10);
       return cocok.length
-        ? { sukses: true, outlet: cocok.map((o) => ({ kode: o.kode, nama: o.nama, alamat: o.alamat, area: o.area, menerima_pesanan: toko.outletTerima(o.kode) })) }
+        ? { sukses: true, outlet: cocok.map((o) => ({ kode: o.kode, nama: o.nama, alamat: o.alamat, area: o.area, maps: o.maps, menerima_pesanan: toko.outletTerima(o.kode) })) }
         : gagal('Tidak ada outlet yang cocok.');
     },
 
@@ -373,6 +389,7 @@ function buatAgen({ toko, customer, llm }) {
           : 'Bayarnya mau *QR* (transfer sekarang) atau *cash* di kasir? Kalau ada yang mau diubah, bilang aja 🙏',
       ].join('\n'));
       c.s.ringkasan = { kunci: kunciRingkasan(c.s), giliran: c.s.giliran };
+      c.s.outletDisebut = c.s.outlet;
       c.sudahKirim = true;
       return { sukses: true, catatan: 'Ringkasan dan pertanyaan cara bayar SUDAH terkirim. Jangan menulis apa pun lagi.' };
     },
@@ -437,7 +454,8 @@ function buatAgen({ toko, customer, llm }) {
       }
 
       const daftar = isi.length === 1 ? isi[0] : isi.map((x, i) => `${i + 1}. ${x}`).join('\n');
-      toko.kirim(c.jid, [atas, [judul, daftar].filter(Boolean).join('\n'), bawah || 'Mau yang mana, Kak?'].filter(Boolean).join('\n\n'), file);
+      const pesan = [atas, [judul, daftar].filter(Boolean).join('\n'), bawah || 'Mau yang mana, Kak?'].filter(Boolean).join('\n\n');
+      toko.kirim(c.jid, denganInfoOutlet(c, pesan), file);
       c.s.pilihanTerakhir = pilihan;
       c.sudahKirim = true;
       return { sukses: true, catatan: 'Daftar dan gambarnya SUDAH terkirim. Jangan menulis apa pun lagi.' };
@@ -568,8 +586,10 @@ function buatAgen({ toko, customer, llm }) {
     const klaim = KLAIM.find((k) => k.re.test(pernyataan) && !k.tool.some((t) => berhasil.has(t))
       && !(sudahDibayar && k.klaim === 'pembayaran sudah diterima'));
     if (klaim) return `Balasanmu menyebut ${klaim.klaim}, padahal tool ${klaim.tool[0]} belum berhasil di giliran ini.`;
+    const linkSah = new Set(config.outlet.map((o) => o.maps).filter(Boolean));
+    if ((jawaban.match(LINK) || []).some((x) => !linkSah.has(tanpaTandaBaca(x)))) return 'Link itu tidak ada di data. Pakai link maps outlet dari STATE, atau jangan beri link.';
     const sah = hargaSah(c);
-    for (const m of jawaban.matchAll(ANGKA_HARGA)) {
+    for (const m of jawaban.replace(LINK, '').matchAll(ANGKA_HARGA)) {
       const angka = m[1] ? Number(m[1].replace(',', '.')) * 1000 : Number((m[2] || m[3]).replace(/\./g, ''));
       if (!sah.has(angka)) return `Angka ${m[0]} tidak ada di menu atau keranjang.`;
     }
@@ -604,7 +624,7 @@ function buatAgen({ toko, customer, llm }) {
           if (!salah) {
             // Daftar bernomor buatan AI sendiri menggantikan daftar yang lama
             if (/^\s*\d+\.\s/m.test(jawaban)) delete c.s.pilihanTerakhir;
-            db.transaction(() => toko.kirim(c.jid, jawaban))();
+            db.transaction(() => toko.kirim(c.jid, denganInfoOutlet(c, jawaban)))();
             break;
           }
           console.warn(`⚠️  Balasan AI ditahan: ${salah}`);

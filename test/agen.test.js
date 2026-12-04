@@ -13,7 +13,7 @@ const ucap = (content) => ({ role: 'assistant', content });
 const tambah = (menu_id, jumlah = 1, pilihan) => panggil('ubah_pesanan', { operasi: [{ aksi: 'tambah', menu_id, jumlah, pilihan }] });
 
 // naskah: daftar balasan model, dipakai berurutan
-async function siapkan(naskah = [], { jedaMs = 0 } = {}) {
+async function siapkan(naskah = [], { jedaMs = 0, mengetik } = {}) {
   const config = muatConfig({ KASIR: 'CTH1:08222000001', PUSAT: '08333000001' }, path.join(__dirname, 'data'));
   const db = bukaDb(':memory:');
   const diterima = [];
@@ -25,7 +25,7 @@ async function siapkan(naskah = [], { jedaMs = 0 } = {}) {
     if (!berikut || berikut instanceof Error) throw berikut || new Error('naskah habis');
     return berikut;
   };
-  const app = buatApp({ db, config, sekarang: () => waktu, ai: null, llm, jedaMs });
+  const app = buatApp({ db, config, sekarang: () => waktu, ai: null, llm, jedaMs, mengetik });
   let n = 0;
   async function kirim(dari, teks) {
     const batas = db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM outbox').get().m;
@@ -101,7 +101,7 @@ test('menu habis, menu karangan, dan nama karangan ditolak kode', async () => {
 
 test('klaim "sudah dicatat" dan harga karangan ditahan', async () => {
   const a = await siapkan([ucap('Sip, sudah aku catat ya!'), tambah('P1'), ucap('Beres, mau sambal?')]);
-  assert.equal(await a.kirim(CUST, 'paket a satu'), 'Beres, mau sambal?');
+  assert.match(await a.kirim(CUST, 'paket a satu'), /^Beres, mau sambal\?/);
   assert.deepEqual(a.sesi().keranjang, [{ id: 'P1', qty: 1 }]);
 
   const b = await siapkan([ucap('Totalnya Rp12.345 ya'), ucap('Totalnya Rp12.345 kok')]);
@@ -321,4 +321,41 @@ test('pembuka daftar ikut diperiksa: klaim dan harga karangan ditolak', async ()
   const balasan = await t.kirim(CUST, 'minum?');
   assert.match(balasan, /^Ini minumannya/);
   assert.doesNotMatch(balasan, /catat|2\.000/);
+});
+
+// ---------- outlet, maps, dan sedang mengetik ----------
+const MAPS = 'https://maps.google.com/?q=-6.2400,107.0100';
+
+test('outlet yang terpilih otomatis disebut sekali, saat item pertama masuk', async () => {
+  const t = await siapkan([ucap('Halo Kak'), tambah('P1'), ucap('Masuk ya'), tambah('M1'), ucap('Siap')]);
+  assert.doesNotMatch(await t.kirim(CUST, 'halo'), /diambil di/);
+  assert.match(await t.kirim(CUST, 'paket a'), /^Masuk ya\n\n📍 Nanti diambil di \*/);
+  assert.equal(await t.kirim(CUST, 'es teh'), 'Siap');
+});
+
+test('konfirmasi pesanan membawa link maps outlet', async () => {
+  for (const cara of ['QR', 'CASH']) {
+    const t = await dengan(panggil('buat_pesanan', { cara_bayar: cara }));
+    assert.ok((await t.kirim(CUST, cara.toLowerCase())).includes(MAPS), cara);
+  }
+});
+
+test('link maps asli lolos utuh, link karangan ditahan', async () => {
+  const t = await siapkan([
+    ucap(`Ini lokasinya Kak: ${MAPS}`),
+    ucap('Cek di https://maps.google.com/?q=-1.000,2.000'), ucap('Alamatnya di Jl. Contoh Satu ya'),
+  ]);
+  assert.equal(await t.kirim(CUST, 'lokasinya mana'), `Ini lokasinya Kak: ${MAPS}`);
+  assert.equal(await t.kirim(CUST, 'link lain'), 'Alamatnya di Jl. Contoh Satu ya');
+});
+
+test('sedang mengetik menyala sampai balasan siap; kasir dan stiker tidak', async () => {
+  const jejak = [];
+  const t = await siapkan([ucap('Halo')], { jedaMs: 20, mengetik: (jid, aktif) => jejak.push([jid, aktif]) });
+  await t.app.terima({ id: 's1', jid: CUST, teks: '', media: 'stiker' });
+  const satu = t.app.terima({ id: 'k1', jid: CUST, teks: 'halo' });
+  const dua = t.app.terima({ id: 'k2', jid: CUST, teks: 'kak' });
+  await Promise.all([satu, dua]);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(jejak, [[CUST, true], [CUST, false]]);
 });
