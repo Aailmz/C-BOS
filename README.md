@@ -35,6 +35,8 @@ pesanan disiapkan, diambil, lalu rating (angka saja, "5 mantap", atau kalimat be
 Selama **belum dibayar dan belum kirim bukti**, customer boleh menambah atau mengganti isi pesanan, atau pindah QR ke
 cash. Ganti cara bayar tetap di nomor yang sama; ganti isi menjadi nomor baru, dan pesanan lama baru dibatalkan saat
 penggantinya dikonfirmasi. Sesudah dibayar, tambahan menjadi pesanan terpisah.
+Setiap menawarkan menu, bot mengirim daftar bernomor ke bawah beserta gambarnya (disusun kode). Customer boleh
+menjawab dengan nomor atau kata; bot tidak menyuruh pakai nomor.
 Chat beruntun ditunggu `JEDA_BALAS_DETIK` (bawaan 4 detik) lalu dijawab sekaligus.
 Yang ditanya hanya kalau perlu: **outlet** (kalau lebih dari satu yang buka dan belum pernah pesan), **nama** (sekali,
 menjelang ringkasan pertama; berikutnya disapa pakai nama), **tanggal** (hampers).

@@ -19,6 +19,35 @@ const fungsi = (name, description, properties = {}, required = []) => ({
 });
 const teks = (description) => ({ type: 'string', description });
 
+const LABEL_KATEGORI = { paket: 'Paket', alacarte: 'Ala Carte', saus: 'Saus & Sambal', snack: 'Snack', minum: 'Minuman' };
+
+// Bagian menu yang bisa ditampilkan: kategori, dan kelompok di dalamnya
+const bagianMenu = (config) => [...new Set(config.menu.item.flatMap((m) => (m.grup ? [m.kategori, m.grup] : [m.kategori])))];
+
+// Teks buatan AI dirapikan: daftar jadi bernomor, nominal jadi Rp, kode internal tidak ikut terkirim
+function rapikanJawaban(teks, config) {
+  let nomor = 0;
+  let hasil = String(teks || '').trim()
+    .replace(/\*\*/g, '*')
+    .replace(/\s*[—–]\s*/g, ', ')
+    .split('\n')
+    .map((baris) => {
+      const butir = /^\s*(?:[-•▪‣]|\*(?=\s))\s+(.*)$/.exec(baris);
+      if (!butir) {
+        if (!/^\s*\d+\./.test(baris)) nomor = 0;
+        return baris;
+      }
+      nomor += 1;
+      return `${nomor}. ${butir[1]}`;
+    })
+    .join('\n')
+    .replace(/(?<![\d.,])(?:Rp\s?)?(\d+(?:[.,]\d+)?)\s?(?:rb|ribu|k)\b/gi, (_, n) => rp(Number(n.replace(',', '.')) * 1000))
+    .replace(/(?<![\d.,]|Rp|Rp )(\d{1,3}(?:\.\d{3})+)(?![\d.]|\s?(?:ml|l|gr|gram|g|kg|km|m)\b)/gi, 'Rp$1');
+  for (const o of config.outlet) hasil = hasil.split(`${o.kode} ${o.nama}`).join(o.nama);
+  const kodeDalamKurung = [...config.outlet.map((o) => o.kode), ...config.menu.item.map((m) => m.id)].join('|');
+  return hasil.replace(new RegExp(`\\s*[\\[(](?:kode[_ ]?\\w*[=: ]*)?(?:${kodeDalamKurung})[\\])]`, 'g'), '');
+}
+
 function daftarTool(config) {
   return [
     fungsi('ubah_pesanan', 'Tambah, ubah jumlah, ganti pilihan, atau hapus item di keranjang. Bisa beberapa sekaligus.', {
@@ -47,7 +76,12 @@ function daftarTool(config) {
     fungsi('tampilkan_ringkasan', 'Kirim ringkasan pesanan dan pertanyaan cara bayar ke customer.'),
     fungsi('buat_pesanan', 'Buat pesanan sesudah customer melihat ringkasan dan memilih cara bayar.',
       { cara_bayar: { type: 'string', enum: ['QR', 'CASH'] } }, ['cara_bayar']),
-    fungsi('kirim_gambar_menu', 'Kirim foto daftar menu satu bagian.', { bagian: { type: 'string', enum: Object.keys(config.menu.gambarDaftar) } }, ['bagian']),
+    fungsi('tampilkan_menu', 'Kirim daftar pilihan bernomor beserta harga dan gambarnya. Pakai setiap kali menawarkan menu. Isi bagian, ATAU menu_id untuk menu tertentu (satu menu = fotonya).', {
+      bagian: { type: 'string', enum: bagianMenu(config) },
+      menu_id: { type: 'array', items: { type: 'string' } },
+      pembuka: teks('kalimat pendek di atas daftar, misal "Paket Trio 3 masuk ya Kak. Mau tambah saus?"'),
+      penutup: teks('kalimat pendek di bawah daftar'),
+    }),
     fungsi('status_pesanan', 'Lihat pesanan customer yang sedang berjalan.'),
     fungsi('ubah_pesanan_dibuat', 'Buka pesanan yang sudah bernomor tapi BELUM dibayar supaya isi, outlet, atau jamnya bisa diubah. Pesanan lama tetap berlaku sampai penggantinya dikonfirmasi.'),
     fungsi('batalkan_perubahan', 'Batal mengubah pesanan: draf perubahan dibuang, pesanan lama tetap seperti semula.'),
@@ -96,7 +130,7 @@ function buatAgen({ toko, customer, llm }) {
   function teksMenu(c) {
     const habis = c.s.outlet ? toko.idHabis(c.s.outlet) : new Set();
     return config.menu.item.map((m) => [
-      m.id, m.nama, m.harga, m.grup || m.kategori,
+      m.id, m.nama, rp(m.harga), m.grup || m.kategori,
       m.pilihan.map((d) => `${d.nama}: ${d.opsi.filter((o) => !o.menu || !habis.has(o.menu)).map((o) => o.nama).join('/')}`).join('; '),
       m.minHari ? `pesan ${m.minHari} hari sebelumnya` : '',
       habis.has(m.id) ? 'HABIS' : '',
@@ -121,9 +155,10 @@ function buatAgen({ toko, customer, llm }) {
       `Sekarang ${labelTanggal(toko.hariIni())} ${toko.hariIni()} jam ${dariMenit(sekarang)} WIB. Pre-order diterima ${dariMenit(config.jam.buka)} sampai ${dariMenit(config.jam.lastOrder)}.`,
       terima ? '' : 'SEKARANG TIDAK MENERIMA PESANAN. Boleh menjawab pertanyaan, jangan mencatat pesanan.',
       `Nama customer: ${c.p.nama || '(belum tahu)'}`,
-      `Outlet ambil: ${o ? `${o.kode} ${o.nama}, ${o.alamat}, ${o.area}` : '(belum dipilih)'}`,
-      `Outlet yang menerima pesanan sekarang (${buka.length}): ${buka.slice(0, MAKS_OUTLET_DI_STATE).map((x) => `${x.kode} ${x.nama} (${x.area})`).join('; ') || '-'}${buka.length > MAKS_OUTLET_DI_STATE ? ' ... pakai cari_outlet' : ''}`,
+      `Outlet ambil: ${o ? `${o.nama}, ${o.alamat}, ${o.area} (kode_outlet=${o.kode})` : '(belum dipilih)'}`,
+      `Outlet yang menerima pesanan sekarang (${buka.length}): ${buka.slice(0, MAKS_OUTLET_DI_STATE).map((x) => `${x.nama}, ${x.area} (kode_outlet=${x.kode})`).join('; ') || '-'}${buka.length > MAKS_OUTLET_DI_STATE ? ' ... pakai cari_outlet' : ''}`,
       `Keranjang: ${teksKeranjang(c)}`,
+      c.s.pilihanTerakhir ? `Daftar terakhir yang ditampilkan (kalau customer menyebut nomor, ini artinya): ${c.s.pilihanTerakhir.map((x, i) => `${i + 1}=${x}`).join('; ')}` : '',
       c.lokasi ? teksTerdekat(c) : '',
       `Waktu ambil: ${c.s.tanggal ? `tanggal ${c.s.tanggal}, ` : ''}${c.s.jam === undefined || c.s.jam === 'SECEPATNYA' ? 'secepatnya' : dariMenit(c.s.jam)}`,
       `Ringkasan: ${ringkasanBerlaku ? 'sudah ditampilkan, tinggal menunggu customer memilih bayar' : 'belum ditampilkan (atau pesanan berubah)'}`,
@@ -132,7 +167,7 @@ function buatAgen({ toko, customer, llm }) {
       c.catatanSistem || '',
       c.s.pesananRating ? 'Customer baru saja diminta menilai pesanan yang sudah diambil (1 sampai 5). Kalau pesan ini penilaian, pakai beri_rating.' : '',
       lama ? `Pesanan terakhir customer: ${lama.map((k) => `${k.qty}x ${namaBaris(k)} [${k.id}]`).join(', ')}` : '',
-      '=== MENU (kode | nama | harga rupiah | bagian | pilihan | catatan) ===',
+      '=== MENU (kode | nama | harga | bagian | pilihan | catatan) ===',
       teksMenu(c),
       `Keterangan: ${Object.entries(config.menu.keteranganGrup).map(([g, k]) => `${g}: ${k}`).join(' ')}`,
       config.menu.pajakPersen ? `Harga belum termasuk pajak ${config.menu.pajakPersen}%.` : '',
@@ -363,11 +398,49 @@ function buatAgen({ toko, customer, llm }) {
       return { sukses: true, catatan: 'Nomor pesanan dan cara bayarnya SUDAH terkirim. Jangan menulis apa pun lagi.' };
     },
 
-    kirim_gambar_menu(c, { bagian }) {
-      const file = api.gambar(config.menu.gambarDaftar[bagian]);
-      if (!file) return gagal('Foto bagian itu tidak ada.');
-      toko.kirim(c.jid, `Ini daftarnya ya Kak`, file);
-      return { sukses: true, catatan: 'Foto sudah terkirim. Cukup tanyakan mau yang mana, jangan salin daftar harganya.' };
+    tampilkan_menu(c, { bagian, menu_id, pembuka, penutup }) {
+      const atas = rapikanJawaban(pembuka, config);
+      const bawah = rapikanJawaban(penutup, config);
+      const salah = pelanggaran(c, `${atas}\n${bawah}`, c.berhasil);
+      if (salah) return gagal(`Pembuka atau penutup ditolak. ${salah}`);
+
+      const habis = c.s.outlet ? toko.idHabis(c.s.outlet) : new Set();
+      const tersedia = config.menu.item.filter((m) => !habis.has(m.id));
+      const barisMenu = (m) => `${m.nama} - ${rp(m.harga)}${m.minHari ? ` (pesan H-${m.minHari})` : ''}`;
+      let judul = '';
+      let isi;
+      let pilihan;
+      let file = null;
+
+      if (Array.isArray(menu_id) && menu_id.length) {
+        const diminta = menu_id.map((x) => String(x).toUpperCase());
+        const item = tersedia.filter((m) => diminta.includes(m.id)).slice(0, 20);
+        if (!item.length) return gagal('Menu itu tidak ada atau sedang habis.');
+        isi = item.map(barisMenu);
+        pilihan = item.map((m) => `${m.id} ${m.nama}`);
+        if (item.length === 1) file = api.gambar(item[0].gambar);
+      } else {
+        const item = tersedia.filter((m) => m.kategori === bagian || m.grup === bagian);
+        if (!item.length) return gagal('Tidak ada yang tersedia di bagian itu.');
+        const kelompok = LABEL_KATEGORI[bagian] ? [...new Set(item.map((m) => m.grup).filter(Boolean))] : [];
+        judul = `*${LABEL_KATEGORI[bagian] || bagian}*`;
+        if (kelompok.length > 1) {
+          isi = kelompok.map((g) => `${g} - mulai ${rp(Math.min(...item.filter((m) => m.grup === g).map((m) => m.harga)))}`);
+          pilihan = kelompok.map((g) => `bagian ${g}`);
+        } else {
+          isi = item.map(barisMenu);
+          pilihan = item.map((m) => `${m.id} ${m.nama}`);
+          const keterangan = config.menu.keteranganGrup[bagian];
+          if (keterangan) judul += `\n_${keterangan}_`;
+        }
+        file = api.gambar(config.menu.gambarDaftar[bagian]);
+      }
+
+      const daftar = isi.length === 1 ? isi[0] : isi.map((x, i) => `${i + 1}. ${x}`).join('\n');
+      toko.kirim(c.jid, [atas, [judul, daftar].filter(Boolean).join('\n'), bawah || 'Mau yang mana, Kak?'].filter(Boolean).join('\n\n'), file);
+      c.s.pilihanTerakhir = pilihan;
+      c.sudahKirim = true;
+      return { sukses: true, catatan: 'Daftar dan gambarnya SUDAH terkirim. Jangan menulis apa pun lagi.' };
     },
 
     status_pesanan(c) {
@@ -512,6 +585,7 @@ function buatAgen({ toko, customer, llm }) {
     if (lalu[lalu.length - 1]?.content.trim() !== c.pesan) messages.push({ role: 'user', content: c.pesan });
 
     const berhasil = new Set();
+    c.berhasil = berhasil;
     const simpan = db.transaction(() => {
       if (c.selesai) toko.resetSesi(c.jid);
       else toko.simpanSesi(c.jid, c.s);
@@ -524,10 +598,12 @@ function buatAgen({ toko, customer, llm }) {
         messages.push(balasan);
 
         if (!balasan.tool_calls?.length) {
-          const jawaban = String(balasan.content || '').trim().replace(/\*\*/g, '*').replace(/\s*[—–]\s*/g, ', ');
+          const jawaban = rapikanJawaban(balasan.content, config);
           if (!jawaban) throw new Error('jawaban kosong');
           const salah = pelanggaran(c, jawaban, berhasil);
           if (!salah) {
+            // Daftar bernomor buatan AI sendiri menggantikan daftar yang lama
+            if (/^\s*\d+\.\s/m.test(jawaban)) delete c.s.pilihanTerakhir;
             db.transaction(() => toko.kirim(c.jid, jawaban))();
             break;
           }
@@ -542,8 +618,9 @@ function buatAgen({ toko, customer, llm }) {
           continue;
         }
 
-        // Ringkasan dikerjakan paling akhir supaya tidak basi oleh perubahan di giliran yang sama
-        const urut = [...balasan.tool_calls].sort((a, b) => (a.function.name === 'tampilkan_ringkasan') - (b.function.name === 'tampilkan_ringkasan'));
+        // Yang mengirim pesan dikerjakan sesudah perubahan di giliran yang sama, ringkasan paling akhir
+        const bobot = (x) => ({ tampilkan_menu: 1, tampilkan_ringkasan: 2 })[x.function.name] || 0;
+        const urut = [...balasan.tool_calls].sort((a, b) => bobot(a) - bobot(b));
         for (const panggilan of urut) {
           const nama = panggilan.function.name;
           let hasil;
@@ -582,4 +659,4 @@ function buatAgen({ toko, customer, llm }) {
   return { jalankan };
 }
 
-module.exports = { buatAgen };
+module.exports = { buatAgen, rapikanJawaban };

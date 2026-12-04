@@ -288,3 +288,37 @@ test('foto tidak mendahului chat yang masih ditunggu', async () => {
   assert.equal(balasan[0], 'Siap');
   assert.equal(balasan.length, 2);
 });
+
+// ---------- tampilan daftar, harga, dan pilih pakai nomor ----------
+const { rapikanJawaban } = require('../src/agen/agen');
+
+test('teks AI dirapikan: bullet jadi nomor, nominal jadi Rp, kode outlet tidak ikut', () => {
+  const config = muatConfig({}, path.join(__dirname, 'data'));
+  const o = config.outlet[0];
+  const hasil = rapikanJawaban(`Pilihannya:\n- Kecil 6.000\n• Besar 18rb\nBotol 350 ml, 1.000 ml, Rp27.500 [P1]\nAmbil di ${o.kode} ${o.nama}`, config);
+  assert.equal(hasil, `Pilihannya:\n1. Kecil Rp6.000\n2. Besar Rp18.000\nBotol 350 ml, 1.000 ml, Rp27.500\nAmbil di ${o.nama}`);
+});
+
+test('daftar menu disusun kode: bernomor, pakai Rp, dan nomornya diingat', async () => {
+  const t = await siapkan([
+    panggil('tampilkan_menu', { bagian: 'minum', pembuka: 'Mau minum apa?' }),
+    tambah('M2'), ucap('Sip, air mineralnya ya'),
+  ]);
+  const daftar = await t.kirim(CUST, 'minumnya apa aja');
+  assert.match(daftar, /^Mau minum apa\?\n\n\*Minuman\*\n1\. Es Teh Contoh - Rp5\.000\n2\. Air Mineral Contoh - Rp4\.000\n\nMau yang mana, Kak\?$/);
+  assert.deepEqual(t.sesi().pilihanTerakhir, ['M1 Es Teh Contoh', 'M2 Air Mineral Contoh']);
+  await t.kirim(CUST, '2');
+  assert.match(t.diterima[1][0].content, /1=M1 Es Teh Contoh; 2=M2 Air Mineral Contoh/);
+  assert.deepEqual(t.sesi().keranjang, [{ id: 'M2', qty: 1 }]);
+});
+
+test('pembuka daftar ikut diperiksa: klaim dan harga karangan ditolak', async () => {
+  const t = await siapkan([
+    panggil('tampilkan_menu', { bagian: 'minum', pembuka: 'Sudah aku catat ya!' }),
+    panggil('tampilkan_menu', { bagian: 'minum', pembuka: 'Cuma 2rb lho' }),
+    panggil('tampilkan_menu', { bagian: 'minum', pembuka: 'Ini minumannya' }),
+  ]);
+  const balasan = await t.kirim(CUST, 'minum?');
+  assert.match(balasan, /^Ini minumannya/);
+  assert.doesNotMatch(balasan, /catat|2\.000/);
+});
