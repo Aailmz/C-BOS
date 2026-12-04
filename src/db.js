@@ -60,6 +60,22 @@ CREATE TABLE IF NOT EXISTS nomor_urut (
   terakhir INTEGER NOT NULL,
   PRIMARY KEY (tanggal, outlet)
 );
+-- Terisi sejak pertama kali data outlet disimpan lewat web; sebelum itu sumbernya data/outlet.json dan .env
+CREATE TABLE IF NOT EXISTS outlet (
+  kode TEXT PRIMARY KEY,
+  nama TEXT NOT NULL,
+  kota TEXT NOT NULL,
+  area TEXT NOT NULL,
+  alamat TEXT NOT NULL,
+  lat REAL,
+  lng REAL,
+  maps TEXT,
+  aktif INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS kasir (
+  nomor TEXT PRIMARY KEY,
+  outlet TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS stok_habis (
   outlet TEXT NOT NULL,
   menu_id TEXT NOT NULL,

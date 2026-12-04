@@ -119,7 +119,7 @@ function buatAlurCustomer(toko) {
 
   // ---------- pilih outlet ----------
   function mulaiPilihOutlet(c) {
-    c.s.opsi = outletPicker.susunOpsi(config.outlet);
+    c.s.opsi = outletPicker.susunOpsi(toko.outletAktif());
     ke(c, 'OUTLET');
   }
 
@@ -245,7 +245,10 @@ function buatAlurCustomer(toko) {
     return undefined;
   }
 
-  const qrOutlet = (kodeOutlet) => ['png', 'jpg', 'jpeg'].map((x) => path.join(config.dirQr, `${kodeOutlet}.${x}`)).find((f) => fs.existsSync(f));
+  // QR unggahan dari web mengalahkan QR bawaan repo
+  const qrOutlet = (kodeOutlet) => [config.dirQrUnggah, config.dirQr]
+    .flatMap((folder) => ['png', 'jpg', 'jpeg'].map((x) => path.join(folder, `${kodeOutlet}.${x}`)))
+    .find((f) => fs.existsSync(f));
 
   // Mengirim ulang cara bayar pesanan yang belum dibayar. false kalau tidak ada yang bisa dikirim.
   function kirimCaraBayar(c) {
@@ -428,7 +431,7 @@ function buatAlurCustomer(toko) {
             return LANGKAH.OUTLET.tampil(c);
           }
         } else {
-          kandidat = outletPicker.cariTeks(config.outlet, teks);
+          kandidat = outletPicker.cariTeks(toko.outletAktif(), teks);
           if (kandidat.length === 0) {
             balas(c, 'Belum ketemu outlet di daerah itu 🙏 Coba nama kecamatan lain, atau ketik *semua*.');
             return LANGKAH.OUTLET.tampil(c);
@@ -453,7 +456,7 @@ function buatAlurCustomer(toko) {
         if (lama) opsi.push(`Seperti terakhir: ${lama.map((k) => `${k.qty}x ${namaItem(k)}`).join(', ')}`);
         let pembuka = c.s.keranjang.length ? 'Mau tambah apa?' : 'Mau pesan apa?';
         if (c.s.sapa) pembuka = c.p.nama ? `Halo Kak ${c.p.nama}! 👋 Mau pesan apa hari ini?` : 'Halo Kak! 👋 Selamat datang di Roscik. Mau pesan apa?';
-        const tempat = c.s.outlet && config.outlet.length > 1 ? `\n\n_Ambil di ${outletDipilih(c).nama}. Mau ganti? Ketik *outlet*._` : '';
+        const tempat = c.s.outlet && toko.outletAktif().length > 1 ? `\n\n_Ambil di ${outletDipilih(c).nama}. Mau ganti? Ketik *outlet*._` : '';
         return balas(c, `${pembuka}\n${daftarNomor(opsi)}${tempat}`);
       },
       jawab(c, teks) {
@@ -931,7 +934,7 @@ function buatAlurCustomer(toko) {
     if (pesan.lokasi) {
       if (c.agen) return { agen: true };
       if (c.s.langkah !== 'OUTLET') return balas(c, 'Lokasi dipakai saat memilih outlet ya 🙏');
-      const dekat = outletPicker.terdekat(config.outlet, pesan.lokasi);
+      const dekat = outletPicker.terdekat(toko.outletAktif(), pesan.lokasi);
       if (dekat.length === 0) return balas(c, 'Belum bisa mencari outlet dari lokasi. Ketik nama daerahnya saja ya.');
       c.s.opsi = dekat.map((d) => ({ label: `${d.outlet.nama} (${d.outlet.alamat}, ±${d.km.toFixed(1)} km)`, kode: [d.outlet.kode] }));
       return ke(c, 'OUTLET');

@@ -61,6 +61,7 @@ function buatAlurKasir(toko, { mintaRating }) {
       return balas('Itu terbaca sebagai pertanyaan, jadi tidak ada yang diubah. Cek "pesanan" atau "stok". Kalau perintah, kirim tanpa tanda tanya.');
     }
 
+    if (t === 'buka' && o.aktif === false) return balas(`${o.nama} sedang dinonaktifkan oleh pusat, jadi tidak bisa dibuka.`);
     if (t === 'buka') {
       toko.setOutletBuka(outlet, true);
       toko.catat(jid, 'BUKA', null, outlet);
@@ -178,7 +179,7 @@ function buatAlurKasir(toko, { mintaRating }) {
 
       case 'pindah': {
         const tujuan = petaOutlet.get(String(lanjutan || '').toUpperCase());
-        if (!tujuan || tujuan.kode === outlet) return balas(`Sebutkan kode outlet tujuan: pindah ${p.nomor} <kode>. Kode yang ada: ${config.outlet.map((x) => x.kode).filter((k) => k !== outlet).slice(0, 10).join(', ')}`);
+        if (!tujuan || tujuan.kode === outlet) return balas(`Sebutkan kode outlet tujuan: pindah ${p.nomor} <kode>. Kode yang ada: ${toko.outletAktif().map((x) => x.kode).filter((k) => k !== outlet).slice(0, 10).join(', ')}`);
         if (p.status !== 'DIPROSES') return balas('Hanya pesanan yang sudah lunas dan belum siap yang bisa dipindah.');
         const masalah = alasanTidakBisaPindah(p, tujuan.kode);
         if (masalah) return balas(masalah);

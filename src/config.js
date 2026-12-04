@@ -135,6 +135,8 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     batasBayarMenit: angka('BATAS_BAYAR_MENIT', 30),
     maksQty: 20,
     dirQr: path.join(dirData, 'qr'),
+    // QR yang diunggah dari web. Di luar folder repo supaya git pull tidak bentrok.
+    dirQrUnggah: path.join(AKAR, 'runtime', 'qr'),
     dirGambar: path.join(dirData, 'gambar'),
     dirBukti: path.join(AKAR, 'runtime', 'bukti'),
     dbPath: path.resolve(AKAR, env.DB_PATH || 'runtime/roscik.db'),

@@ -181,7 +181,7 @@ function buatAgen({ toko, customer, llm }) {
   }
 
   function teksTerdekat(c) {
-    const dekat = outletPicker.terdekat(config.outlet, c.lokasi);
+    const dekat = outletPicker.terdekat(toko.outletAktif(), c.lokasi);
     if (!dekat.length) return 'Customer baru mengirim lokasi, tapi jarak outlet tidak bisa dihitung. Tanyakan nama daerahnya.';
     return `Customer baru mengirim lokasi. Outlet terdekat: ${dekat.map((d) => `${d.outlet.kode} ${d.outlet.nama} (±${d.km.toFixed(1)} km${toko.outletTerima(d.outlet.kode) ? '' : ', belum menerima pesanan'})`).join('; ')}`;
   }
@@ -189,7 +189,7 @@ function buatAgen({ toko, customer, llm }) {
   // Outlet yang terpilih otomatis harus diketahui customer sejak item pertama, bukan baru di ringkasan
   function denganInfoOutlet(c, isi) {
     const o = c.s.outlet && petaOutlet.get(c.s.outlet);
-    if (!o || config.outlet.length < 2 || !c.s.keranjang.length || c.s.outletDisebut === o.kode) return isi;
+    if (!o || toko.outletAktif().length < 2 || !c.s.keranjang.length || c.s.outletDisebut === o.kode) return isi;
     c.s.outletDisebut = o.kode;
     if (isi.includes(o.nama)) return isi;
     return `${isi}\n\n📍 Nanti diambil di *${o.nama}* (${o.area}) ya. Kalau mau outlet lain, bilang aja.`;
@@ -327,7 +327,7 @@ function buatAgen({ toko, customer, llm }) {
     },
 
     cari_outlet(c, { kata }) {
-      const cocok = outletPicker.cariTeks(config.outlet, String(kata || '')).slice(0, 10);
+      const cocok = outletPicker.cariTeks(toko.outletAktif(), String(kata || '')).slice(0, 10);
       return cocok.length
         ? { sukses: true, outlet: cocok.map((o) => ({ kode: o.kode, nama: o.nama, alamat: o.alamat, area: o.area, maps: o.maps, menerima_pesanan: toko.outletTerima(o.kode) })) }
         : gagal('Tidak ada outlet yang cocok.');

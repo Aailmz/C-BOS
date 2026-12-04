@@ -1,0 +1,162 @@
+// Data outlet, nomor kasir, dan QR yang dikelola dari web pusat.
+// Sampai pertama kali disimpan lewat web, sumbernya data/outlet.json dan KASIR di .env. Sesudah itu database yang
+// berlaku. Perubahan langsung terpakai tanpa restart: objek yang sudah dipegang modul lain diubah di tempat.
+const fs = require('fs');
+const path = require('path');
+const { normalisasiNomor, jidDariNomor } = require('./config');
+
+const MAKS_KASIR = 5;
+const MAKS_QR_BYTE = 3 * 1024 * 1024;
+const EKSTENSI_QR = ['png', 'jpg', 'jpeg'];
+
+// Dikenali dari isinya, bukan dari nama file yang diunggah
+function jenisGambar(buf) {
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  return null;
+}
+
+function buatDataOutlet(toko) {
+  const { db, config, petaOutlet } = toko;
+
+  const dikelolaWeb = () => !!db.prepare('SELECT 1 FROM outlet LIMIT 1').get();
+
+  function muat() {
+    if (!dikelolaWeb()) return false;
+    const outlet = db.prepare('SELECT * FROM outlet ORDER BY rowid').all().map((o) => ({ ...o, aktif: !!o.aktif }));
+    config.outlet.splice(0, config.outlet.length, ...outlet);
+    petaOutlet.clear();
+    for (const o of outlet) petaOutlet.set(o.kode, o);
+    config.kasir.clear();
+    for (const k of db.prepare('SELECT * FROM kasir ORDER BY rowid').all()) config.kasir.set(k.nomor, k.outlet);
+    toko.segarkanStaf();
+    return true;
+  }
+
+  const nomorKasir = (kode) => [...config.kasir].filter(([, k]) => k === kode).map(([n]) => n);
+
+  const TULIS_OUTLET = `INSERT INTO outlet (kode, nama, kota, area, alamat, lat, lng, maps, aktif)
+    VALUES (@kode, @nama, @kota, @area, @alamat, @lat, @lng, @maps, @aktif)
+    ON CONFLICT(kode) DO UPDATE SET nama = @nama, kota = @kota, area = @area, alamat = @alamat,
+      lat = @lat, lng = @lng, maps = @maps, aktif = @aktif`;
+
+  const baris = (o) => ({
+    kode: o.kode, nama: o.nama, kota: o.kota, area: o.area, alamat: o.alamat,
+    lat: Number.isFinite(o.lat) ? o.lat : null, lng: Number.isFinite(o.lng) ? o.lng : null,
+    maps: o.maps || null, aktif: o.aktif === false ? 0 : 1,
+  });
+
+  // Simpanan pertama: seluruh data yang sekarang berlaku dipindahkan dulu, supaya tidak ada yang hilang
+  function pindahkanKeDb() {
+    if (dikelolaWeb()) return;
+    for (const o of config.outlet) db.prepare(TULIS_OUTLET).run(baris(o));
+    for (const [nomor, outlet] of config.kasir) db.prepare('INSERT INTO kasir (nomor, outlet) VALUES (?, ?)').run(nomor, outlet);
+  }
+
+  function periksa(isian, baru) {
+    const rapi = (x, maks = 120) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+    const o = {
+      kode: rapi(isian.kode).toUpperCase(),
+      nama: rapi(isian.nama),
+      kota: rapi(isian.kota),
+      area: rapi(isian.area),
+      alamat: rapi(isian.alamat, 200),
+      maps: rapi(isian.maps, 400),
+      aktif: !!isian.aktif,
+      lat: null,
+      lng: null,
+    };
+    const galat = [];
+    if (!/^[A-Z0-9]{2,8}$/.test(o.kode)) galat.push('Kode harus 2 sampai 8 huruf atau angka, tanpa spasi.');
+    else if (baru && petaOutlet.has(o.kode)) galat.push(`Kode ${o.kode} sudah dipakai.`);
+    else if (!baru && !petaOutlet.has(o.kode)) galat.push('Outlet tidak ditemukan.');
+    for (const [kunci, label] of [['nama', 'Nama'], ['kota', 'Kota'], ['area', 'Area'], ['alamat', 'Alamat']]) {
+      if (!o[kunci]) galat.push(`${label} wajib diisi.`);
+    }
+    if (o.maps && !/^https:\/\/\S+$/.test(o.maps)) galat.push('Link Maps harus diawali https:// dan tanpa spasi.');
+
+    const lat = rapi(isian.lat).replace(',', '.');
+    const lng = rapi(isian.lng).replace(',', '.');
+    if (lat || lng) {
+      o.lat = Number(lat);
+      o.lng = Number(lng);
+      if (!lat || !lng || !(Math.abs(o.lat) <= 90) || !(Math.abs(o.lng) <= 180)) galat.push('Latitude dan longitude harus diisi dua-duanya, berupa angka.');
+    }
+
+    const kasir = [];
+    for (const mentah of String(isian.kasir ?? '').split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean)) {
+      const nomor = normalisasiNomor(mentah);
+      if (!/^62\d{8,14}$/.test(nomor)) galat.push(`Nomor "${mentah.slice(0, 30)}" tidak valid. Tulis diawali 08 atau 62.`);
+      else if (config.pusat.has(nomor)) galat.push(`Nomor ${nomor} sudah dipakai sebagai pusat.`);
+      else if (config.kasir.has(nomor) && config.kasir.get(nomor) !== o.kode) galat.push(`Nomor ${nomor} sudah jadi kasir outlet ${config.kasir.get(nomor)}.`);
+      else if (!kasir.includes(nomor)) kasir.push(nomor);
+    }
+    if (kasir.length > MAKS_KASIR) galat.push(`Maksimal ${MAKS_KASIR} nomor kasir per outlet.`);
+    return { o, kasir, galat };
+  }
+
+  function simpan(isian, { baru = false } = {}) {
+    const { o, kasir, galat } = periksa(isian, baru);
+    if (galat.length) return { galat };
+
+    db.transaction(() => {
+      const lama = baru ? [] : nomorKasir(o.kode);
+      const ditambah = kasir.filter((n) => !lama.includes(n));
+      const dicabut = lama.filter((n) => !kasir.includes(n));
+      const kabarKasir = ditambah.length || dicabut.length;
+
+      pindahkanKeDb();
+      db.prepare(TULIS_OUTLET).run(baris(o));
+      db.prepare('DELETE FROM kasir WHERE outlet = ?').run(o.kode);
+      for (const n of kasir) db.prepare('INSERT INTO kasir (nomor, outlet) VALUES (?, ?)').run(n, o.kode);
+
+      // Yang dicabut dikabari selagi masih tercatat sebagai staf
+      for (const n of dicabut) toko.kirim(jidDariNomor(n), `Nomor ini tidak lagi terdaftar sebagai kasir ${o.nama} (diubah lewat web pusat).`);
+      muat();
+      if (!o.aktif) toko.setOutletBuka(o.kode, false);
+      for (const n of ditambah) toko.kirim(jidDariNomor(n), `Nomor ini sekarang terdaftar sebagai kasir ${o.nama}. Balas "bantuan" untuk daftar perintah.`);
+      if (kabarKasir) {
+        toko.kirimPusat(`👤 Nomor kasir ${o.nama} diubah lewat web.${ditambah.length ? `\nDitambah: ${ditambah.join(', ')}` : ''}${dicabut.length ? `\nDicabut: ${dicabut.join(', ')}` : ''}`);
+        for (const n of kasir.filter((x) => !ditambah.includes(x))) toko.kirim(jidDariNomor(n), `Daftar nomor kasir ${o.nama} diubah lewat web pusat. Kalau ini tidak kamu ketahui, segera hubungi pusat.`);
+      }
+      toko.catat('web', baru ? 'TAMBAH_OUTLET' : 'UBAH_OUTLET', null, `${o.kode} aktif=${o.aktif ? 1 : 0} kasir=${kasir.join(' ')}`);
+    })();
+    return { kode: o.kode };
+  }
+
+  // QR unggahan mengalahkan QR bawaan repo. null kalau tidak ada keduanya.
+  function qr(kode) {
+    for (const [asal, folder] of [['unggahan', config.dirQrUnggah], ['bawaan', config.dirQr]]) {
+      const file = EKSTENSI_QR.map((x) => path.join(folder, `${kode}.${x}`)).find((f) => fs.existsSync(f));
+      if (file) return { file, asal };
+    }
+    return null;
+  }
+
+  function simpanQr(kode, buf) {
+    const o = petaOutlet.get(kode);
+    if (!o) return { galat: 'Outlet tidak ditemukan.' };
+    if (!buf?.length) return { galat: 'Pilih file gambar QR dulu.' };
+    if (buf.length > MAKS_QR_BYTE) return { galat: 'Gambar terlalu besar, maksimal 3 MB.' };
+    const ekstensi = jenisGambar(buf);
+    if (!ekstensi) return { galat: 'File harus gambar PNG atau JPG.' };
+
+    fs.mkdirSync(config.dirQrUnggah, { recursive: true });
+    const tujuan = path.join(config.dirQrUnggah, `${o.kode}.${ekstensi}`);
+    fs.writeFileSync(`${tujuan}.tmp`, buf);
+    for (const x of EKSTENSI_QR) fs.rmSync(path.join(config.dirQrUnggah, `${o.kode}.${x}`), { force: true });
+    fs.renameSync(`${tujuan}.tmp`, tujuan);
+
+    db.transaction(() => {
+      toko.catat('web', 'GANTI_QR', null, o.kode);
+      toko.kirimPusat(`🔳 QR pembayaran ${o.nama} diganti lewat web.`);
+      // Kasir menerima gambarnya supaya bisa memastikan rekening tujuannya benar
+      toko.kirimKasir(o.kode, `QR pembayaran ${o.nama} diganti lewat web pusat. Ini QR yang sekarang dikirim ke customer. Cek nama merchantnya; kalau bukan milik outlet, segera hubungi pusat.`, tujuan);
+    })();
+    return { kode: o.kode };
+  }
+
+  return { muat, simpan, qr, simpanQr, nomorKasir, dikelolaWeb, MAKS_QR_BYTE };
+}
+
+module.exports = { buatDataOutlet };

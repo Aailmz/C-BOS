@@ -9,12 +9,15 @@ const { buatAI } = require('./ai');
 const { buatLLM } = require('./agen/llm');
 const { buatAgen } = require('./agen/agen');
 const { jalankanTugas } = require('./tugas');
+const { buatDataOutlet } = require('./data_outlet');
 const { normalisasiNomor } = require('./config');
 
 // ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
 // jedaMs: chat customer yang beruntun ditunggu sebentar lalu dijawab sekaligus. 0 = langsung.
 function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0, mengetik = () => {} }) {
   const toko = buatToko({ db, config, sekarang });
+  const dataOutlet = buatDataOutlet(toko);
+  dataOutlet.muat();
   const customer = buatAlurCustomer(toko);
   const kasir = buatAlurKasir(toko, { mintaRating: customer.mintaRating });
   const kasirBebas = buatKasirBebas(toko, kasir);
@@ -120,7 +123,7 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
     return t.janji;
   }
 
-  return { terima, jalankanTugas: () => jalankanTugas(toko), toko, pusat, peran };
+  return { terima, jalankanTugas: () => jalankanTugas(toko), toko, pusat, peran, dataOutlet };
 }
 
 module.exports = { buatApp };

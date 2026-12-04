@@ -28,7 +28,12 @@ function buatToko({ db, config, sekarang }) {
 
   // ---------- pesan keluar ----------
   // Pesan ditulis ke outbox di transaksi yang sama dengan perubahan datanya, lalu dikirim oleh transport.
-  const jidStaf = new Set([...config.kasir.keys(), ...config.pusat].map(jidDariNomor));
+  const jidStaf = new Set();
+  const segarkanStaf = () => {
+    jidStaf.clear();
+    for (const n of [...config.kasir.keys(), ...config.pusat]) jidStaf.add(jidDariNomor(n));
+  };
+  segarkanStaf();
   const ingat = (jid, peran, isi) => db.prepare('INSERT INTO riwayat (jid, peran, isi, waktu) VALUES (?, ?, ?, ?)').run(jid, peran, String(isi).slice(0, 2000), iso());
 
   function kirim(tujuan, teks, gambar = null) {
@@ -58,10 +63,13 @@ function buatToko({ db, config, sekarang }) {
   // ---------- outlet dan stok ----------
   const outletSudahBuka = (k) => !!db.prepare('SELECT 1 FROM outlet_buka WHERE outlet = ? AND tanggal = ?').get(k, hariIni());
 
-  // Menerima pre-order = kasir sudah "buka" hari ini DAN masih dalam jam terima pesanan
+  // Outlet yang dinonaktifkan pusat tidak ditawarkan lagi, tapi tetap dikenal untuk pesanan lama
+  const outletAktif = () => config.outlet.filter((o) => o.aktif !== false);
+
+  // Menerima pre-order = aktif, kasir sudah "buka" hari ini, DAN masih dalam jam terima pesanan
   function outletTerima(k) {
     const m = menitHari(sekarang());
-    return petaOutlet.has(k) && outletSudahBuka(k) && m >= config.jam.buka && m <= config.jam.lastOrder;
+    return petaOutlet.has(k) && petaOutlet.get(k).aktif !== false && outletSudahBuka(k) && m >= config.jam.buka && m <= config.jam.lastOrder;
   }
 
   function setOutletBuka(k, buka) {
@@ -226,7 +234,7 @@ function buatToko({ db, config, sekarang }) {
 
   return {
     db, config, sekarang, iso, hariIni, petaMenu, petaOutlet,
-    kirim, ingat, kirimKasir, kirimPusat, catat,
+    kirim, ingat, kirimKasir, kirimPusat, catat, segarkanStaf, outletAktif,
     outletSudahBuka, outletTerima, setOutletBuka, idHabis, setHabis, tandaHabis, daftarBahan, bermasalah, pilihanItem,
     jamTercepat, jamAmbil, tanggalDepan, labelAmbil,
     rincian, teksRincian, nomorBaru, buatPesanan, pesanan, itemPesanan, pesananNomor,

@@ -19,6 +19,9 @@ async function main() {
   db.close();
   fs.chmodSync(tujuan, 0o600);
 
+  const qr = path.join(AKAR, 'runtime', 'qr');
+  if (fs.existsSync(qr)) fs.cpSync(qr, path.join(folder, 'qr'), { recursive: true });
+
   const lama = fs.readdirSync(folder).filter((f) => /^roscik-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort().slice(0, -SIMPAN);
   for (const f of lama) fs.rmSync(path.join(folder, f));
   console.log(`Backup: ${tujuan}`);

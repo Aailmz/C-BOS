@@ -54,7 +54,7 @@ Mulai dengan: /k CTH1  lalu  buka  lalu  /c  lalu  halo
 
 async function main() {
   console.log(PETUNJUK);
-  const web = config.web && buatWeb({ toko: app.toko, pusat: app.pusat, config });
+  const web = config.web && buatWeb({ toko: app.toko, pusat: app.pusat, dataOutlet: app.dataOutlet, config });
   if (web) web.listen(config.web.port, config.web.host, () => console.log(`Web pusat: http://localhost:${config.web.port}  (password: ${config.web.password})`));
   const rl = readline.createInterface({ input: process.stdin });
   const tanda = () => process.stdout.write(`\n[${namaJid.get(aktif)}]> `);
