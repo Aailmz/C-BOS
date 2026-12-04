@@ -28,6 +28,15 @@ def main():
     menu = json.load(io.open(os.path.join(DATA, 'menu.json'), encoding='utf-8'))
     for kunci, tujuan in menu.get('gambar_daftar', {}).items():
         item = [m for m in menu['item'] if kunci in (m.get('grup'), m['kategori']) and m.get('gambar')]
+        # Ringkasan Paket / Ala Carte: satu foto per kelompok, dengan harga termurahnya
+        if kunci in ('paket', 'alacarte'):
+            wakil = []
+            for grup in dict.fromkeys(m['grup'] for m in menu['item'] if m['kategori'] == kunci and m.get('grup')):
+                anggota = [m for m in menu['item'] if m.get('grup') == grup]
+                berfoto = [m for m in anggota if m.get('gambar')]
+                if berfoto:
+                    wakil.append(dict(berfoto[0], nama=grup, harga=min(m['harga'] for m in anggota), mulai=True))
+            item = wakil
         if not item:
             print('lewati', kunci, '(tidak ada foto)')
             continue
@@ -43,7 +52,7 @@ def main():
             for potong in textwrap.wrap(m['nama'], 26)[:2]:
                 gambar.text((x + 10, teks_y), potong, fill='black', font=huruf(22, True))
                 teks_y += 27
-            harga = 'Rp{:,}'.format(m['harga']).replace(',', '.')
+            harga = ('mulai ' if m.get('mulai') else '') + 'Rp{:,}'.format(m['harga']).replace(',', '.')
             gambar.text((x + 10, teks_y + 2), harga, fill=(90, 90, 90), font=huruf(22))
         berkas = os.path.join(DATA, 'gambar', tujuan)
         os.makedirs(os.path.dirname(berkas), exist_ok=True)

@@ -1,8 +1,10 @@
 {
   "dummy": false,
   "pajak_persen": 0,
-  "keterangan_grup": {"Paket Mantap": "1 = nasi putih, 2 = nasi mandhi, 3 = nasi kebuli. Plus = dengan minuman.", "Paket Makmur": "1 = nasi putih, 2 = nasi mandhi, 3 = nasi kebuli. Plus = dengan minuman.", "Paket Trio": "1 = nasi putih, 2 = nasi mandhi, 3 = nasi kebuli."},
-  "gambar_daftar": {"Paket Mantap": "daftar/mantap.jpg", "Paket Trio": "daftar/trio.jpg", "Paket Combo": "daftar/combo.jpg", "Paket Makmur": "daftar/makmur.jpg", "Ricebox & Hampers": "daftar/hampers.jpg", "Ayam": "daftar/ayam.jpg", "Nasi": "daftar/nasi.jpg", "saus": "daftar/saus.jpg", "minum": "daftar/minum.jpg"},
+  "keterangan_grup": {"Paket Mantap": "Paket 1 nasi putih, paket 2 nasi mandhi, paket 3 nasi kebuli. Plus = dengan minuman.", "Paket Makmur": "Paket 1 nasi putih, paket 2 nasi mandhi, paket 3 nasi kebuli. Plus = dengan minuman.", "Paket Trio": "Paket 1 nasi putih, paket 2 nasi mandhi, paket 3 nasi kebuli."},
+  "gambar_daftar": {"paket": "daftar/paket.jpg",
+    "alacarte": "daftar/alacarte.jpg",
+    "Paket Mantap": "daftar/mantap.jpg", "Paket Trio": "daftar/trio.jpg", "Paket Combo": "daftar/combo.jpg", "Paket Makmur": "daftar/makmur.jpg", "Ricebox & Hampers": "daftar/hampers.jpg", "Ayam": "daftar/ayam.jpg", "Nasi": "daftar/nasi.jpg", "saus": "daftar/saus.jpg", "minum": "daftar/minum.jpg"},
   "item": [
     {"id": "MT1", "kategori": "paket", "nama": "Paket Mantap 1", "harga": 27500, "grup": "Paket Mantap", "pilihan": [{"nama": "Rasa", "opsi": ["Original", "Western"]}], "bahan": ["ayam"], "gambar": "item/MT1.jpg"},
     {"id": "MT2", "kategori": "paket", "nama": "Paket Mantap 1 Plus", "harga": 32000, "grup": "Paket Mantap", "pilihan": [{"nama": "Rasa", "opsi": ["Original", "Western"]}, {"nama": "Minuman", "opsi": [{"nama": "Le Minerale", "menu": "M1"}, {"nama": "Teh Pucuk", "menu": "M2"}]}], "bahan": ["ayam"], "gambar": "item/MT2.jpg"},
