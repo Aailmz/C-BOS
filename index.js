@@ -172,6 +172,34 @@ async function cekDataRusak() {
   }
 }
 
+// Resto sudah buka: pesanan yang dicatat sebelum buka ditanyakan mau lanjut ke pembayaran atau tidak
+let sedangTanyaBuka = false;
+async function cekPesananMenungguBuka() {
+  if (!sock?.user || sedangTanyaBuka || !config.statusBuka().bisaPesan) return;
+  sedangTanyaBuka = true;
+  try {
+    for (const p of db.getPesananMenungguBuka()) {
+      if (db.getStatusCs(p.customer_jid) === 'ESKALASI') continue; // sedang ditangani kasir
+      // Lewat antrean customer itu, supaya tidak balapan dengan chat yang sedang diproses
+      await antrekan(p.customer_jid, async () => {
+        const draft = db.getDraftAtauMenungguBayarByCustomer(p.customer_jid);
+        if (draft?.id !== p.id || draft.buka_ditanya) return; // sudah dibatalkan / berubah
+        const pesan = agent.siapkanTanyaLanjut(draft);
+        try {
+          await kirimPesan(p.customer_jid, pesan);
+        } catch (err) {
+          db.setBukaDitanya(p.id, false); // dicoba lagi menit berikutnya
+          throw err;
+        }
+        db.simpanChatHistory(p.customer_jid, 'assistant', pesan);
+        console.log(`⏰ Resto buka: pesanan ${nomorPesanan(draft)} ditanyakan ke ${p.customer_jid}.`);
+      });
+    }
+  } finally {
+    sedangTanyaBuka = false;
+  }
+}
+
 // Pre-order yang jam datangnya tinggal <= 30 menit dan customer belum sampai: tanya apakah tetap datang.
 // Jawaban customer ditangani agent lewat tool jadwal_kedatangan (ya -> mulai masak, tidak -> batal, ubah jam).
 async function cekJadwalPreOrder() {
@@ -651,10 +679,21 @@ async function routeCustomerTerdaftar(jid, text) {
   const historiChat = db.getChatHistory(jid);
   const konteks = buatKonteksUntukAgent(jid);
 
+  // Sebelum jam buka: diberi tahu DI AWAL (sekali sehari, teks dari kode), pesanan tetap dilayani
+  let infoBuka = null;
+  if (config.belumBuka() && !db.sudahInfoBelumBuka(jid)) {
+    infoBuka = config.teksInfoBelumBuka();
+    await kirimPesan(jid, infoBuka);
+    db.tandaiInfoBelumBuka(jid);
+  }
+
   // Default: customer sudah di resto. Kunjungan baru (state direset) tidak perlu ditanya lagi "di mana".
   // Kalau dia bilang akan datang jam sekian, AI mengubahnya lewat atur_layanan.
   db.getAlur(jid); // reset state kemarin dulu
-  if (!db.getCustomer(jid).rencana_datang) db.setLayanan(jid, { rencana: 'SEKARANG' });
+  // Kecuali pesanan yang dicatat sebelum buka: kedatangannya memang sedang ditanyakan
+  if (!db.getCustomer(jid).rencana_datang && !db.getDraftAtauMenungguBayarByCustomer(jid)?.buka_ditanya) {
+    db.setLayanan(jid, { rencana: 'SEKARANG' });
+  }
 
   // Nomor meja yang ditulis polos (dari QR di meja) dicatat kode; balasannya tetap disusun AI
   const meja = text.split('\n').map((baris) => baris.trim().match(POLA_MEJA)).find(Boolean);
@@ -683,6 +722,7 @@ async function routeCustomerTerdaftar(jid, text) {
   });
 
   db.simpanChatHistory(jid, 'user', text);
+  if (infoBuka) db.simpanChatHistory(jid, 'assistant', infoBuka);
 
   if (hasil.error) {
     console.error('❌ Agent error (customer):', hasil.error);
@@ -1029,7 +1069,7 @@ async function cekTimeoutMeja() {
 }
 
 setInterval(() => {
-  for (const tugas of [cekAntreanKasir, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak]) {
+  for (const tugas of [cekAntreanKasir, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak, cekPesananMenungguBuka]) {
     tugas().catch((err) => console.error(`❌ Error ${tugas.name}:`, err.message));
   }
   cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
@@ -1050,6 +1090,6 @@ startBot();
 if (require.main !== module) {
   module.exports = {
     handleOperatorMedia, handleOperatorMessage, tangkapJawabanFotoQr, permintaanDariTeks, kirimQrKeCustomer,
-    cekPengingatQr, cekTimeoutMeja, kirimKartuKategori, kirimSemuaKartuKategori, routeCustomerTerdaftar, captionQr,
+    cekPengingatQr, cekTimeoutMeja, cekPesananMenungguBuka, kirimKartuKategori, kirimSemuaKartuKategori, routeCustomerTerdaftar, captionQr,
   };
 }
