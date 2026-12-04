@@ -1,0 +1,110 @@
+// Membaca .env dan data/*.json. Data yang salah membuat bot gagal start dengan pesan jelas,
+// bukan berjalan dengan harga atau outlet yang keliru.
+const fs = require('fs');
+const path = require('path');
+const { keMenit } = require('./waktu');
+
+const AKAR = path.join(__dirname, '..');
+const KATEGORI = ['paket', 'alacarte', 'saus', 'snack', 'minum'];
+
+function normalisasiNomor(nomor) {
+  return String(nomor || '').split('@')[0].split(':')[0].replace(/\D/g, '').replace(/^0/, '62');
+}
+
+const jidDariNomor = (nomor) => `${normalisasiNomor(nomor)}@s.whatsapp.net`;
+
+function bacaJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new Error(`Gagal membaca ${file}: ${err.message}`);
+  }
+}
+
+function validasiMenu(menu) {
+  if (!Array.isArray(menu.item) || menu.item.length === 0) throw new Error('menu.json: "item" kosong');
+  const id = new Set();
+  for (const m of menu.item) {
+    const label = `menu.json item ${m.id || m.nama || '?'}`;
+    if (!/^[A-Z]{1,3}\d{1,3}$/.test(m.id || '')) throw new Error(`${label}: id harus seperti P1 atau AB12`);
+    if (id.has(m.id)) throw new Error(`${label}: id dobel`);
+    id.add(m.id);
+    if (!m.nama) throw new Error(`${label}: nama kosong`);
+    if (!KATEGORI.includes(m.kategori)) throw new Error(`${label}: kategori harus salah satu dari ${KATEGORI.join(', ')}`);
+    if (!Number.isInteger(m.harga) || m.harga < 0) throw new Error(`${label}: harga harus bilangan bulat >= 0`);
+  }
+  if (!menu.item.some((m) => m.kategori === 'paket' || m.kategori === 'alacarte')) {
+    throw new Error('menu.json: minimal satu paket atau ala carte');
+  }
+  const pajak = menu.pajak_persen ?? 0;
+  if (typeof pajak !== 'number' || pajak < 0 || pajak > 100) throw new Error('menu.json: pajak_persen 0-100');
+  return { item: menu.item, pajakPersen: pajak, dummy: !!menu.dummy };
+}
+
+function validasiOutlet(data) {
+  if (!Array.isArray(data.outlet) || data.outlet.length === 0) throw new Error('outlet.json: "outlet" kosong');
+  const kode = new Set();
+  for (const o of data.outlet) {
+    const label = `outlet.json ${o.kode || o.nama || '?'}`;
+    if (!/^[A-Z0-9]{2,8}$/.test(o.kode || '')) throw new Error(`${label}: kode harus 2-8 huruf kapital/angka`);
+    if (kode.has(o.kode)) throw new Error(`${label}: kode dobel`);
+    kode.add(o.kode);
+    for (const f of ['nama', 'kota', 'area', 'alamat']) if (!o[f]) throw new Error(`${label}: ${f} kosong`);
+  }
+  return data.outlet;
+}
+
+function bacaKasir(teks, outlet) {
+  const peta = new Map(); // nomor -> kode outlet
+  for (const bagian of String(teks || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const [kodeMentah, nomorMentah] = bagian.split(':');
+    const kode = String(kodeMentah).trim().toUpperCase();
+    const nomor = normalisasiNomor(nomorMentah);
+    if (!nomor) throw new Error(`KASIR: "${bagian}" harus berformat KODE:nomor`);
+    if (!outlet.some((o) => o.kode === kode)) throw new Error(`KASIR: outlet ${kode} tidak ada di outlet.json`);
+    if (peta.has(nomor) && peta.get(nomor) !== kode) throw new Error(`KASIR: nomor ${nomor} dipakai di dua outlet`);
+    peta.set(nomor, kode);
+  }
+  return peta;
+}
+
+function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
+  const menu = validasiMenu(bacaJson(path.join(dirData, 'menu.json')));
+  const outlet = validasiOutlet(bacaJson(path.join(dirData, 'outlet.json')));
+  const kasir = bacaKasir(env.KASIR, outlet);
+  const pusat = new Set(String(env.PUSAT || '').split(',').map(normalisasiNomor).filter(Boolean));
+  for (const n of pusat) if (kasir.has(n)) throw new Error(`Nomor ${n} tidak boleh jadi kasir sekaligus pusat`);
+
+  const angka = (nama, bawaan) => {
+    const n = Number(env[nama] || bawaan);
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`${nama} harus bilangan bulat positif`);
+    return n;
+  };
+  const jam = {
+    buka: keMenit(env.JAM_BUKA || '10:00'),
+    lastOrder: keMenit(env.LAST_ORDER || '21:30'),
+    tutup: keMenit(env.JAM_TUTUP || '22:00'),
+  };
+  if (!(jam.buka < jam.lastOrder && jam.lastOrder <= jam.tutup)) {
+    throw new Error('Urutan jam harus: JAM_BUKA < LAST_ORDER <= JAM_TUTUP');
+  }
+
+  return {
+    menu,
+    outlet,
+    kasir,
+    pusat,
+    jam,
+    siapMenit: angka('SIAP_MENIT', 20),
+    batasBayarMenit: angka('BATAS_BAYAR_MENIT', 30),
+    maksQty: 20,
+    dirQr: path.join(dirData, 'qr'),
+    dirBukti: path.join(AKAR, 'runtime', 'bukti'),
+    dbPath: path.resolve(AKAR, env.DB_PATH || 'runtime/roscik.db'),
+    ai: env.AI_API_KEY && env.AI_BASE_URL && env.AI_MODEL
+      ? { key: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model: env.AI_MODEL }
+      : null,
+  };
+}
+
+module.exports = { muatConfig, normalisasiNomor, jidDariNomor, KATEGORI };

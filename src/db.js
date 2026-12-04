@@ -1,0 +1,122 @@
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+
+const SKEMA = `
+CREATE TABLE IF NOT EXISTS pelanggan (
+  jid TEXT PRIMARY KEY,
+  nama TEXT,
+  outlet_terakhir TEXT,
+  dibuat_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sesi (
+  jid TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  diubah_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pesanan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tanggal TEXT NOT NULL,
+  outlet TEXT NOT NULL,
+  nomor INTEGER NOT NULL,
+  jid TEXT NOT NULL,
+  nama TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('MENUNGGU_BAYAR','DIPROSES','SIAP','DIAMBIL','BATAL','KEDALUWARSA')),
+  jam_ambil TEXT NOT NULL,
+  subtotal INTEGER NOT NULL,
+  pajak INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  dibuat_at TEXT NOT NULL,
+  bukti_at TEXT,
+  lunas_at TEXT,
+  siap_at TEXT,
+  diambil_at TEXT,
+  batal_alasan TEXT,
+  perlu_refund INTEGER NOT NULL DEFAULT 0,
+  refund_at TEXT,
+  pindah_ke TEXT,
+  jumlah_diingatkan INTEGER NOT NULL DEFAULT 0,
+  diingatkan_at TEXT,
+  telat_diingatkan INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (tanggal, outlet, nomor)
+);
+CREATE INDEX IF NOT EXISTS idx_pesanan_jid ON pesanan (jid, tanggal);
+CREATE TABLE IF NOT EXISTS pesanan_item (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pesanan_id INTEGER NOT NULL REFERENCES pesanan(id),
+  menu_id TEXT NOT NULL,
+  nama TEXT NOT NULL,
+  harga INTEGER NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty > 0)
+);
+-- Nomor urut per outlet per hari. Dipisah dari tabel pesanan supaya nomor tidak pernah dipakai ulang
+-- setelah pesanan dipindah ke outlet lain.
+CREATE TABLE IF NOT EXISTS nomor_urut (
+  tanggal TEXT NOT NULL,
+  outlet TEXT NOT NULL,
+  terakhir INTEGER NOT NULL,
+  PRIMARY KEY (tanggal, outlet)
+);
+CREATE TABLE IF NOT EXISTS stok_habis (
+  outlet TEXT NOT NULL,
+  menu_id TEXT NOT NULL,
+  sejak TEXT NOT NULL,
+  PRIMARY KEY (outlet, menu_id)
+);
+CREATE TABLE IF NOT EXISTS outlet_buka (
+  outlet TEXT PRIMARY KEY,
+  tanggal TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rating (
+  pesanan_id INTEGER PRIMARY KEY REFERENCES pesanan(id),
+  outlet TEXT NOT NULL,
+  jid TEXT NOT NULL,
+  nilai INTEGER NOT NULL CHECK (nilai BETWEEN 1 AND 5),
+  ulasan TEXT,
+  dibuat_at TEXT NOT NULL,
+  tanggal TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS komplain (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  jid TEXT NOT NULL,
+  nama TEXT,
+  outlet TEXT,
+  pesanan_id INTEGER,
+  teks TEXT NOT NULL,
+  dibuat_at TEXT NOT NULL,
+  tanggal TEXT NOT NULL,
+  selesai_at TEXT
+);
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tujuan TEXT NOT NULL,
+  teks TEXT NOT NULL,
+  gambar TEXT,
+  dibuat_at TEXT NOT NULL,
+  percobaan INTEGER NOT NULL DEFAULT 0,
+  coba_lagi_at TEXT
+);
+CREATE TABLE IF NOT EXISTS pesan_masuk (
+  id TEXT PRIMARY KEY,
+  diterima_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS log_aksi (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  waktu TEXT NOT NULL,
+  aktor TEXT NOT NULL,
+  aksi TEXT NOT NULL,
+  pesanan_id INTEGER,
+  detail TEXT
+);
+`;
+
+function bukaDb(file) {
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new Database(file);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.exec(SKEMA);
+  return db;
+}
+
+module.exports = { bukaDb };
