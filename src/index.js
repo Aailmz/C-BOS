@@ -1,0 +1,38 @@
+const path = require('path');
+const AKAR = path.join(__dirname, '..');
+require('dotenv').config({ path: path.join(AKAR, '.env'), quiet: true });
+
+const { muatConfig } = require('./config');
+const { bukaDb } = require('./db');
+const { buatApp } = require('./app');
+const { buatPengirim } = require('./kirim');
+const { buatWhatsApp } = require('./wa');
+
+const config = muatConfig();
+const db = bukaDb(config.dbPath);
+const app = buatApp({ db, config });
+
+if (config.menu.dummy) console.warn('⚠️  data/menu.json masih DUMMY.');
+if (config.kasir.size === 0) console.warn('⚠️  KASIR belum diisi di .env: tidak ada outlet yang bisa dibuka.');
+if (config.pusat.size === 0) console.warn('⚠️  PUSAT belum diisi di .env: komplain tidak ada penerimanya.');
+console.log(config.ai ? 'AI penafsir ketikan: aktif.' : 'AI penafsir ketikan: mati (bot tetap berjalan penuh).');
+
+const wa = buatWhatsApp({
+  dirAuth: path.join(AKAR, 'auth_session'),
+  dirBukti: config.dirBukti,
+  // Hanya foto dari customer yang perlu disimpan (bukti bayar / komplain)
+  onPesan: (pesan, unduh) => app.terima({ ...pesan, unduh: app.peran(pesan).jenis === 'customer' ? unduh : null }),
+});
+
+const kosongkanOutbox = buatPengirim({ db, kirimSatu: wa.kirimSatu });
+const aman = (nama, f) => () => Promise.resolve().then(f).catch((err) => console.error(`❌ ${nama}:`, err.stack || err.message));
+
+setInterval(aman('kirim outbox', () => (wa.tersambung() ? kosongkanOutbox() : undefined)), 1000);
+setInterval(aman('tugas berkala', () => app.jalankanTugas()), 60 * 1000);
+
+process.on('unhandledRejection', (err) => console.error('❌ Unhandled rejection:', err?.message || err));
+
+wa.mulai().catch((err) => {
+  console.error('❌ Gagal memulai WhatsApp:', err.message);
+  process.exit(1);
+});
