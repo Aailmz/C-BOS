@@ -270,6 +270,11 @@ tambahKolomJikaBelum('customers', 'tolak_promo', 'INTEGER DEFAULT 0');        //
 tambahKolomJikaBelum('booking', 'pengingat_h1', 'INTEGER DEFAULT 0');         // 1 = pengingat H-1 sudah dikirim
 tambahKolomJikaBelum('menu_item', 'diarsipkan', 'INTEGER DEFAULT 0');         // 1 = sudah tidak ada di menu.json
 
+// [Pesan sebelum buka] Draft yang dicatat sebelum jam buka ditahan, lalu customer ditanya lanjut atau tidak saat resto buka
+tambahKolomJikaBelum('pesanan', 'tahan_buka', 'TEXT');                        // YYYY-MM-DD hari buka yang ditunggu
+tambahKolomJikaBelum('pesanan', 'buka_ditanya', 'INTEGER DEFAULT 0');         // 1 = customer sudah dikabari resto buka
+tambahKolomJikaBelum('customers', 'info_belum_buka', 'TEXT');                 // YYYY-MM-DD terakhir diberi tahu resto belum buka
+
 // Pesan ke kasir yang gagal terkirim (WA putus), dikirim ulang oleh timer
 db.exec(`
   CREATE TABLE IF NOT EXISTS antrean_kasir (
@@ -470,7 +475,8 @@ function tutupKunjunganLama() {
       // Meja tanpa catatan waktu = sisa data lama, ikut dilepas
       if (!c.alur_updated_at || lama(c.alur_updated_at)) kosongkanMejaCustomer(c.jid);
     }
-    for (const p of db.prepare(`SELECT id, status, updated_at FROM pesanan WHERE status IN ('DRAFT_MENUNGGU_KONFIRMASI', 'MENUNGGU_BAYAR', 'OPEN_BILL')`).all()) {
+    for (const p of db.prepare(`SELECT id, status, updated_at, tahan_buka FROM pesanan WHERE status IN ('DRAFT_MENUNGGU_KONFIRMASI', 'MENUNGGU_BAYAR', 'OPEN_BILL')`).all()) {
+      if (p.tahan_buka === tanggalBot()) continue; // dicatat dini hari, menunggu resto buka hari ini
       if (lama(p.updated_at)) setStatusPesanan(p.id, p.status === 'OPEN_BILL' ? 'TERTUNGGAK' : 'DIBATALKAN');
     }
     for (const k of db.prepare(`SELECT id, mulai_at FROM kunjungan WHERE status = 'AKTIF'`).all()) {
@@ -881,6 +887,34 @@ function setNomorMejaPesanan(id, nomorMeja) {
 function setJadwalPesanan(id, { jamDatang, jadwalStatus }) {
   if (jamDatang !== undefined) db.prepare('UPDATE pesanan SET jam_datang = ? WHERE id = ?').run(jamDatang, id);
   if (jadwalStatus !== undefined) db.prepare('UPDATE pesanan SET jadwal_status = ? WHERE id = ?').run(jadwalStatus, id);
+}
+
+// ---------- PESANAN SEBELUM RESTO BUKA ----------
+function tahanSampaiBuka(pesananId) {
+  db.prepare('UPDATE pesanan SET tahan_buka = ?, buka_ditanya = 0 WHERE id = ?').run(tanggalBot(), pesananId);
+}
+
+// Draft yang ditahan untuk hari ini, berisi minimal 1 item, dan customer-nya belum dikabari
+function getPesananMenungguBuka() {
+  return db.prepare(`
+    SELECT p.* FROM pesanan p
+    WHERE p.status = 'DRAFT_MENUNGGU_KONFIRMASI' AND p.tahan_buka = ? AND p.buka_ditanya = 0
+      AND EXISTS (SELECT 1 FROM pesanan_item i WHERE i.pesanan_id = p.id AND i.status_item = 'AKTIF')
+    ORDER BY p.id
+  `).all(tanggalBot());
+}
+
+function setBukaDitanya(pesananId, nilai) {
+  db.prepare('UPDATE pesanan SET buka_ditanya = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(nilai ? 1 : 0, pesananId);
+}
+
+function sudahInfoBelumBuka(jid) {
+  return getOrCreateCustomer(jid).info_belum_buka === tanggalBot();
+}
+
+function tandaiInfoBelumBuka(jid) {
+  getOrCreateCustomer(jid);
+  db.prepare('UPDATE customers SET info_belum_buka = ? WHERE jid = ?').run(tanggalBot(), jid);
 }
 
 // Pre-order yang sudah diteruskan (belum dibayar = OPEN_BILL, atau sudah lunas = SELESAI) dan masih punya jadwal berjalan, milik 1 customer (hari ini)
@@ -1471,6 +1505,7 @@ module.exports = {
   tandaiRefundDiproses, hitungUlangSubtotalAktif,
   simpanChatHistory, getChatHistory,
   setPendingState, getPendingState, clearPendingState,
+  tahanSampaiBuka, getPesananMenungguBuka, setBukaDitanya, sudahInfoBelumBuka, tandaiInfoBelumBuka,
   setPesananLunas, setMetodeBayarPesanan,
   buatPermintaanQr, getPermintaanQr, getPermintaanQrMenunggu, getPermintaanQrByPesanan, getPermintaanQrByRef,
   setPermintaanQrTerkirim, setPermintaanQrBatal, setPermintaanQrLunas, catatPengingatQr, batalkanPermintaanQrPesanan,
