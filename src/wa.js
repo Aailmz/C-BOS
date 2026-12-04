@@ -3,6 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const baileys = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
+const { redamLog } = require('./redam_log');
+
+redamLog();
 
 const {
   default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage,
