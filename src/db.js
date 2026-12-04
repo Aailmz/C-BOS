@@ -120,6 +120,12 @@ CREATE TABLE IF NOT EXISTS tertunda_kasir (
   data TEXT NOT NULL,
   dibuat_at TEXT NOT NULL
 );
+-- Berapa kali sebuah pengingat sudah dikirim
+CREATE TABLE IF NOT EXISTS pengingat (
+  kunci TEXT PRIMARY KEY,
+  jumlah INTEGER NOT NULL,
+  terakhir TEXT NOT NULL
+);
 -- Obrolan customer untuk konteks agent. Dibersihkan setelah 3 hari.
 CREATE TABLE IF NOT EXISTS riwayat (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
