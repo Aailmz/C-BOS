@@ -46,4 +46,18 @@ function nama(teks) {
   return n.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 }
 
-module.exports = { rapikan, pilihanBanyak, angka, jam, sapaanAtauMulai, ya, nama };
+// Kata yang menandakan angka di depannya soal pesanan ("1 lagi dong"), bukan nilai
+const BUKAN_ULASAN = /\b(paket|pcs|porsi|ekor|original|western|sambal|saus|teh|minum|combo|trio|hampers|ricebox|pesan|order|mau|tambah|jam|lagi)\b/i;
+
+// Penilaian: "5", "5 mantap", "bintang 4", "4/5, enak", "⭐⭐⭐⭐". Selain itu null.
+function rating(teks) {
+  const t = String(teks || '').replace(/\ufe0f/g, '').trim();
+  if (/^(?:⭐|🌟){1,5}$/u.test(t)) return { nilai: [...t].length, ulasan: null };
+  const m = /^(?:(?:bintang|nilai|rating)\s*)?([1-5])(?:\s*\/\s*5)?(?:\s*(?:bintang|⭐))?(?:[\s,.!:-]+([^]*))?$/iu.exec(t);
+  if (!m) return null;
+  const ulasan = (m[2] || '').trim() || null;
+  if (ulasan && BUKAN_ULASAN.test(ulasan)) return null;
+  return { nilai: Number(m[1]), ulasan };
+}
+
+module.exports = { rapikan, pilihanBanyak, angka, jam, sapaanAtauMulai, ya, nama, rating };

@@ -49,6 +49,12 @@ function daftarTool(config) {
       { cara_bayar: { type: 'string', enum: ['QR', 'CASH'] } }, ['cara_bayar']),
     fungsi('kirim_gambar_menu', 'Kirim foto daftar menu satu bagian.', { bagian: { type: 'string', enum: Object.keys(config.menu.gambarDaftar) } }, ['bagian']),
     fungsi('status_pesanan', 'Lihat pesanan customer yang sedang berjalan.'),
+    fungsi('ubah_pesanan_dibuat', 'Buka pesanan yang sudah bernomor tapi BELUM dibayar supaya isi, outlet, atau jamnya bisa diubah. Pesanan lama tetap berlaku sampai penggantinya dikonfirmasi.'),
+    fungsi('batalkan_perubahan', 'Batal mengubah pesanan: draf perubahan dibuang, pesanan lama tetap seperti semula.'),
+    fungsi('ganti_cara_bayar', 'Ganti cara bayar pesanan bernomor yang belum dibayar, tanpa mengubah isinya.',
+      { cara_bayar: { type: 'string', enum: ['QR', 'CASH'] } }, ['cara_bayar']),
+    fungsi('beri_rating', 'Catat nilai 1 sampai 5 untuk pesanan yang baru diambil, kalau customer menyebut angkanya.',
+      { nilai: { type: 'integer' } }, ['nilai']),
     fungsi('kirim_cara_bayar', 'Kirim ulang QR atau cara bayar untuk pesanan yang belum dibayar.'),
     fungsi('batalkan_pesanan', 'Batalkan pesanan yang SUDAH dibuat, atas permintaan customer.'),
     fungsi('komplain', 'Teruskan komplain ke kantor pusat.', { isi: teks('isi komplain dengan kata-kata customer') }, ['isi']),
@@ -58,11 +64,18 @@ function daftarTool(config) {
 
 // Kalimat yang tidak boleh keluar kalau tindakannya tidak benar-benar terjadi. Kalimat tanya ("mau aku tambah?") dikecualikan.
 const KLAIM = [
-  { klaim: 'pesanan sudah dicatat atau diubah', tool: ['ubah_pesanan', 'tampilkan_ringkasan', 'buat_pesanan', 'status_pesanan'], re: /\b(sudah|udah|udh)\b[^\n]{0,25}\b(masuk|(di|ku)?catat|(di|ku)?tambah\w*|(di|ku)?ganti|(di|ku)?hapus)\b|\b(kucatat|kutambah\w*|kumasuk\w*|aku (catat|tambah\w*|masuk\w*|ganti|hapus))\b/i },
-  { klaim: 'pesanan sudah dibuat atau diteruskan', tool: ['buat_pesanan', 'status_pesanan'], re: /pesanan\w*[^\n]{0,30}\b(sudah|udah)\b[^\n]{0,15}\b(dibuat|diteruskan|diproses|dikirim)|#\d{3}/i },
+  { klaim: 'pesanan sudah dicatat atau diubah', tool: ['ubah_pesanan', 'tampilkan_ringkasan', 'buat_pesanan', 'status_pesanan', 'ubah_pesanan_dibuat', 'batalkan_perubahan', 'ganti_cara_bayar', 'beri_rating'], re: /\b(sudah|udah|udh)\b[^\n]{0,25}\b(masuk|(di|ku)?catat|(di|ku)?tambah\w*|(di|ku)?ganti|(di|ku)?hapus)\b|\b(kucatat|kutambah\w*|kumasuk\w*|aku (catat|tambah\w*|masuk\w*|ganti|hapus))\b/i },
+  { klaim: 'pesanan sudah dibuat atau diteruskan', tool: ['buat_pesanan', 'status_pesanan', 'ganti_cara_bayar', 'batalkan_perubahan'], re: /pesanan\w*[^\n]{0,30}\b(sudah|udah)\b[^\n]{0,15}\b(dibuat|diteruskan|diproses|dikirim)|#\d{3}/i },
   { klaim: 'pembayaran sudah diterima', tool: ['status_pesanan'], re: /pembayaran[^\n]{0,25}\b(diterima|berhasil|lunas|masuk)\b|\bsudah lunas\b/i },
-  { klaim: 'sudah diteruskan ke kasir atau pusat', tool: ['komplain', 'hubungi_kasir', 'batalkan_pesanan', 'buat_pesanan'], re: /\b(sudah|udah)\b[^\n]{0,20}\b(kuteruskan|diteruskan|kusampaikan|disampaikan|aku (teruskan|sampaikan))\b/i },
+  { klaim: 'sudah diteruskan ke kasir atau pusat', tool: ['komplain', 'hubungi_kasir', 'batalkan_pesanan', 'buat_pesanan', 'beri_rating'], re: /\b(sudah|udah)\b[^\n]{0,20}\b(kuteruskan|diteruskan|kusampaikan|disampaikan|aku (teruskan|sampaikan))\b/i },
 ];
+
+// Cara bayar harus benar-benar disebut customer, bukan dipilihkan AI
+const SEBUT_BAYAR = {
+  TUNAI: /\b(cash|cas|tunai|kes|kasir|(bayar )?di ?(tempat|sana|outlet|toko))\b/i,
+  QR: /\b(qr|qris|kris|transfer|trf|tf)\b|scan/i,
+};
+const ANGKA_KATA = ['satu', 'dua', 'tiga', 'empat', 'lima'];
 
 function buatAgen({ toko, customer, llm }) {
   const { db, config, petaMenu, petaOutlet } = toko;
@@ -70,7 +83,7 @@ function buatAgen({ toko, customer, llm }) {
   const api = customer.api;
 
   const bersihkanKeranjang = (s) => (s.keranjang || []).filter((k) => petaMenu.has(k.id));
-  const kunciRingkasan = (s) => JSON.stringify([s.keranjang, s.outlet, s.jam ?? null, s.tanggal ?? null]);
+  const kunciRingkasan = (s) => JSON.stringify([s.keranjang, s.outlet, s.jam ?? null, s.tanggal ?? null, s.ganti ?? null]);
   const namaBaris = (k) => (k.pilihan?.length ? `${petaMenu.get(k.id).nama} (${k.pilihan.join(', ')})` : petaMenu.get(k.id).nama);
 
   // ---------- STATE yang dibaca AI ----------
@@ -89,6 +102,11 @@ function buatAgen({ toko, customer, llm }) {
       habis.has(m.id) ? 'HABIS' : '',
     ].filter((x) => x !== '').join(' | ')).join('\n');
   }
+
+  const keteranganUbah = (p) => {
+    if (p.status !== 'MENUNGGU_BAYAR') return ' (isinya tidak bisa diubah lagi)';
+    return p.bukti_at ? ' (bukti bayar sedang dicek kasir)' : ' (masih bisa diubah)';
+  };
 
   function teksState(c) {
     const buka = config.outlet.filter((o) => toko.outletTerima(o.kode));
@@ -109,7 +127,10 @@ function buatAgen({ toko, customer, llm }) {
       c.lokasi ? teksTerdekat(c) : '',
       `Waktu ambil: ${c.s.tanggal ? `tanggal ${c.s.tanggal}, ` : ''}${c.s.jam === undefined || c.s.jam === 'SECEPATNYA' ? 'secepatnya' : dariMenit(c.s.jam)}`,
       `Ringkasan: ${ringkasanBerlaku ? 'sudah ditampilkan, tinggal menunggu customer memilih bayar' : 'belum ditampilkan (atau pesanan berubah)'}`,
-      `Pesanan yang sudah dibuat dan belum selesai: ${aktif.map((p) => `${kode(p.nomor)} ${LABEL_STATUS[p.status]}, ${rp(p.total)}, ${p.metode === 'TUNAI' ? 'cash' : 'QR'}`).join('; ') || 'tidak ada'}`,
+      `Pesanan yang sudah dibuat dan belum selesai: ${aktif.map((p) => `${kode(p.nomor)} ${LABEL_STATUS[p.status]}${keteranganUbah(p)}, ${rp(p.total)}, ${p.metode === 'TUNAI' ? 'cash' : 'QR'}`).join('; ') || 'tidak ada'}`,
+      c.s.ganti ? `SEDANG MENGUBAH pesanan ${kode(toko.pesanan(c.s.ganti).nomor)}: keranjang di atas adalah versi barunya. Pesanan lama masih berlaku sampai buat_pesanan berhasil.` : '',
+      c.catatanSistem || '',
+      c.s.pesananRating ? 'Customer baru saja diminta menilai pesanan yang sudah diambil (1 sampai 5). Kalau pesan ini penilaian, pakai beri_rating.' : '',
       lama ? `Pesanan terakhir customer: ${lama.map((k) => `${k.qty}x ${namaBaris(k)} [${k.id}]`).join(', ')}` : '',
       '=== MENU (kode | nama | harga rupiah | bagian | pilihan | catatan) ===',
       teksMenu(c),
@@ -151,6 +172,12 @@ function buatAgen({ toko, customer, llm }) {
     ubah_pesanan(c, { operasi }) {
       if (!bisaMenerima()) return gagal('Di luar jam pre-order.');
       if (!Array.isArray(operasi) || operasi.length === 0 || operasi.length > 20) return gagal('operasi tidak valid');
+      const belumBayar = !c.s.ganti && toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
+      if (belumBayar && operasi.some((op) => op.aksi !== 'kosongkan')) {
+        return gagal(belumBayar.bukti_at
+          ? `Bukti bayar ${kode(belumBayar.nomor)} sedang dicek kasir. Tambahan baru bisa dipesan setelah itu dikonfirmasi.`
+          : `Pesanan ${kode(belumBayar.nomor)} belum dibayar. Panggil ubah_pesanan_dibuat dulu, baru ubah isinya.`);
+      }
       const asli = [...c.s.keranjang]; // nomor baris merujuk keadaan sebelum diubah
       const habis = c.s.outlet ? toko.idHabis(c.s.outlet) : new Set();
       const hasil = [];
@@ -201,6 +228,51 @@ function buatAgen({ toko, customer, llm }) {
       }
       api.rapikanJadwal(c);
       return { sukses: hasil.length > 0, diubah: hasil, masalah, ...keadaan(c) };
+    },
+
+    ubah_pesanan_dibuat(c) {
+      if (!bisaMenerima()) return gagal('Di luar jam pre-order.');
+      if (c.s.ganti) return { sukses: true, catatan: 'Sudah terbuka.', ...keadaan(c) };
+      const p = api.bisaDiubah(c.jid);
+      if (!p) return gagal('Tidak ada pesanan yang masih bisa diubah. Kalau sudah dibayar atau buktinya sedang dicek, pakai hubungi_kasir; tambahan menu jadi pesanan baru sesudah dikonfirmasi.');
+      api.bukaUntukDiubah(c, p);
+      return { sukses: true, catatan: `Draf berisi ${kode(p.nomor)}. Lakukan perubahannya, lalu tampilkan_ringkasan.`, ...keadaan(c) };
+    },
+
+    batalkan_perubahan(c) {
+      if (!c.s.ganti) return gagal('Tidak sedang mengubah pesanan.');
+      const p = toko.pesanan(c.s.ganti);
+      c.s.keranjang = [];
+      delete c.s.ganti;
+      delete c.s.ringkasan;
+      delete c.s.tanggal;
+      delete c.s.jam;
+      return { sukses: true, catatan: `Pesanan ${kode(p.nomor)} tetap seperti semula.` };
+    },
+
+    ganti_cara_bayar(c, { cara_bayar }) {
+      if (c.s.ganti) return gagal('Sedang mengubah isi pesanan. Pakai tampilkan_ringkasan lalu buat_pesanan.');
+      const p = api.bisaDiubah(c.jid);
+      if (!p) return gagal('Tidak ada pesanan yang cara bayarnya masih bisa diganti.');
+      const metode = cara_bayar === 'CASH' ? 'TUNAI' : 'QR';
+      if (!SEBUT_BAYAR[metode].test(c.pesan)) return gagal('Customer belum menyebut cara bayar itu. Tanyakan: QR atau cash?');
+      if (metode === 'TUNAI' && p.tanggal_ambil > toko.hariIni()) return gagal('Pre-order untuk hari lain hanya bisa QR.');
+      const terkirim = p.metode === metode ? api.kirimCaraBayar(c) : api.gantiCaraBayar(c, p, metode);
+      if (!terkirim) return gagal('QR outlet ini belum tersedia. Cara bayar tidak diganti; pakai hubungi_kasir kalau perlu.');
+      c.sudahKirim = true;
+      return { sukses: true, catatan: 'Cara bayar baru SUDAH terkirim. Jangan menulis apa pun lagi.' };
+    },
+
+    beri_rating(c, { nilai }) {
+      const p = c.s.pesananRating && toko.pesanan(c.s.pesananRating);
+      if (!p || p.jid !== c.jid) return gagal('Tidak ada pesanan yang menunggu dinilai.');
+      if (!Number.isInteger(nilai) || nilai < 1 || nilai > 5) return gagal('Nilai harus 1 sampai 5.');
+      const disebut = new RegExp(`(?<!\\d)${nilai}(?!\\d)|\\b${ANGKA_KATA[nilai - 1]}\\b`, 'i').test(c.pesan)
+        || (c.pesan.match(/⭐|🌟/gu) || []).length === nilai;
+      if (!disebut) return gagal('Customer belum menyebut angkanya. Tanyakan nilainya 1 sampai 5.');
+      api.simpanRating(c, p, nilai, c.pesan);
+      delete c.s.pesananRating;
+      return { sukses: true, catatan: nilai <= 3 ? 'Tercatat dan diteruskan ke pusat. Minta maaf dengan tulus.' : 'Tercatat. Ucapkan terima kasih.' };
     },
 
     cari_outlet(c, { kata }) {
@@ -258,6 +330,7 @@ function buatAgen({ toko, customer, llm }) {
       if (kurang) return gagal(kurang);
       const jamAmbil = toko.jamAmbil(c.s.jam, c.s.tanggal);
       toko.kirim(c.jid, [
+        ...(c.s.ganti ? [`Ini perubahan untuk pesanan ${kode(toko.pesanan(c.s.ganti).nomor)}. Yang lama masih berlaku sampai kamu pilih cara bayar di bawah.`, ''] : []),
         api.teksRingkasan(c, jamAmbil),
         '',
         c.s.tanggal
@@ -276,12 +349,14 @@ function buatAgen({ toko, customer, llm }) {
         return gagal('Customer belum melihat ringkasan terbaru. Panggil tampilkan_ringkasan dan tunggu jawabannya.');
       }
       const metode = cara_bayar === 'CASH' ? 'TUNAI' : 'QR';
-      const bilang = metode === 'TUNAI'
-        ? /\b(cash|cas|tunai|kes|kasir|(bayar )?di ?(tempat|sana|outlet|toko))\b/i
-        : /\b(qr|qris|kris|transfer|trf|tf)\b|scan/i;
-      if (!bilang.test(c.pesan)) return gagal('Customer belum menyebut cara bayar itu di pesan terakhirnya. Tanyakan: QR atau cash?');
+      if (!SEBUT_BAYAR[metode].test(c.pesan)) return gagal('Customer belum menyebut cara bayar itu di pesan terakhirnya. Tanyakan: QR atau cash?');
       if (/\?\s*$/.test(c.pesan)) return gagal('Customer masih bertanya. Jawab dulu, lalu pastikan mau bayar pakai apa.');
       if (metode === 'TUNAI' && c.s.tanggal) return gagal('Pre-order untuk hari lain hanya bisa QR.');
+      if (c.s.ganti && !api.lepasPesananLama(c, c.s.ganti)) {
+        c.s.keranjang = [];
+        delete c.s.ganti;
+        return gagal('Pesanan lama sudah dibayar atau tidak berlaku, jadi tidak bisa diganti. Pakai status_pesanan lalu jelaskan.');
+      }
       api.catatPesanan(c, metode, toko.jamAmbil(c.s.jam, c.s.tanggal));
       c.sudahKirim = true;
       c.selesai = true;
@@ -317,6 +392,10 @@ function buatAgen({ toko, customer, llm }) {
         return gagal('Ada keranjang yang sedang disusun. Kalau maksudnya item keranjang pakai ubah_pesanan; kalau pesanan yang sudah dibuat, tanyakan dulu untuk memastikan.');
       }
       api.batalkanPesanan(c);
+      if (c.s.ganti) {
+        c.s.keranjang = [];
+        delete c.s.ganti;
+      }
       c.sudahKirim = true;
       return { sukses: true, catatan: 'Jawaban soal pembatalan sudah terkirim. Jangan menulis apa pun lagi.' };
     },
@@ -346,7 +425,7 @@ function buatAgen({ toko, customer, llm }) {
     const dibuang = api.buangYangHabis(c);
     if (dibuang.length) return `Barusan habis dan sudah dikeluarkan: ${dibuang.join(', ')}. Beri tahu customer.`;
     if (!c.p.nama) return 'Nama belum ada. Tanyakan atas nama siapa.';
-    const belumBayar = toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
+    const belumBayar = toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR' && p.id !== c.s.ganti);
     if (belumBayar) return `Masih ada pesanan ${kode(belumBayar.nomor)} yang belum dibayar. Selesaikan atau batalkan dulu.`;
     if (api.rapikanJadwal(c)) {
       if (!c.s.tanggal) return `Ada menu yang harus dipesan ${api.minHari(c)} hari sebelumnya. Tanyakan tanggal ambilnya (paling cepat ${toko.tanggalDepan(api.minHari(c))}).`;
@@ -361,12 +440,27 @@ function buatAgen({ toko, customer, llm }) {
     return null;
   }
 
+  // Pesanan yang sedang diubah bisa keburu dibayar atau kedaluwarsa
+  function periksaPerubahan(c) {
+    if (!c.s.ganti) return;
+    const lama = toko.pesanan(c.s.ganti);
+    if (lama && lama.status === 'MENUNGGU_BAYAR' && !lama.bukti_at) return;
+    // Sudah ada uang: salinan isinya dibuang supaya tidak terpesan dua kali
+    const adaUang = lama && (lama.bukti_at || ['DIPROSES', 'SIAP', 'DIAMBIL'].includes(lama.status));
+    if (adaUang) c.s.keranjang = [];
+    delete c.s.ganti;
+    delete c.s.ringkasan;
+    c.catatanSistem = adaUang
+      ? `Perubahan pesanan ${kode(lama.nomor)} TIDAK jadi karena pembayarannya sudah masuk atau sedang dicek. Beri tahu customer.`
+      : 'Pesanan yang tadi mau diubah sudah tidak berlaku. Isi keranjang bisa dipesan sebagai pesanan baru; beri tahu customer.';
+  }
+
   // ---------- satu giliran ----------
   function siapkan(pesan) {
     const c = { jid: pesan.jid, p: toko.pelanggan(pesan.jid), s: toko.sesi(pesan.jid), lokasi: pesan.lokasi };
     c.pesan = String(pesan.teks || '').trim() || (pesan.lokasi ? '(mengirim lokasi)' : '');
     if (c.s.langkah !== 'AGEN') {
-      c.s = { langkah: 'AGEN', keranjang: bersihkanKeranjang(c.s), outlet: c.s.outlet, jam: c.s.jam, tanggal: c.s.tanggal };
+      c.s = { langkah: 'AGEN', keranjang: bersihkanKeranjang(c.s), outlet: c.s.outlet, jam: c.s.jam, tanggal: c.s.tanggal, pesananRating: c.s.pesananRating };
       const buka = config.outlet.filter((o) => toko.outletTerima(o.kode));
       const terakhir = c.p.outlet_terakhir;
       if (!c.s.outlet && terakhir && toko.outletTerima(terakhir)) c.s.outlet = terakhir;
@@ -375,6 +469,7 @@ function buatAgen({ toko, customer, llm }) {
     c.s.keranjang = bersihkanKeranjang(c.s);
     if (c.s.outlet && !petaOutlet.has(c.s.outlet)) delete c.s.outlet;
     c.s.giliran = (c.s.giliran || 0) + 1;
+    periksaPerubahan(c);
     return c;
   }
 
@@ -474,7 +569,11 @@ function buatAgen({ toko, customer, llm }) {
     } catch (err) {
       console.error('❌ Agent:', err.message);
       if (berhasil.size === 0) return false;
-      if (!c.sudahKirim) db.transaction(() => toko.kirim(c.jid, `Sudah aku proses ya Kak. Pesananmu sekarang: ${teksKeranjang(c)} 🙏`))();
+      if (!c.sudahKirim) {
+        const isi = c.s.keranjang.length ? ` Pesananmu sekarang: ${teksKeranjang(c)}.` : '';
+        const catatan = c.s.ganti ? ' Perubahannya belum final, pesanan lama masih berlaku.' : '';
+        db.transaction(() => toko.kirim(c.jid, `Sudah aku proses ya Kak.${isi}${catatan} 🙏`))();
+      }
     }
     simpan();
     return true;

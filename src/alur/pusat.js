@@ -18,10 +18,10 @@ function buatAlurPusat(toko) {
   function ringkas(outlet) {
     const tgl = toko.hariIni();
     const p = db.prepare(`SELECT
-        COUNT(*) AS masuk,
+        COALESCE(SUM(batal_alasan IS NOT 'diubah customer'), 0) AS masuk,
         COALESCE(SUM(status IN ('DIPROSES','SIAP')), 0) AS berjalan,
         COALESCE(SUM(status = 'DIAMBIL'), 0) AS selesai,
-        COALESCE(SUM(status IN ('BATAL','KEDALUWARSA')), 0) AS batal,
+        COALESCE(SUM(status IN ('BATAL','KEDALUWARSA') AND batal_alasan IS NOT 'diubah customer'), 0) AS batal,
         COALESCE(SUM(CASE WHEN status IN ('DIPROSES','SIAP','DIAMBIL') THEN total END), 0) AS omzet,
         COALESCE(SUM(perlu_refund = 1 AND refund_at IS NULL), 0) AS refund
       FROM pesanan WHERE tanggal_ambil = ? AND outlet = ?`).get(tgl, outlet);

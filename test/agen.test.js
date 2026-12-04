@@ -5,7 +5,7 @@ const { muatConfig } = require('../src/config');
 const { bukaDb } = require('../src/db');
 const { buatApp } = require('../src/app');
 const path = require('path');
-const { CUST, KASIR1 } = require('./bantu');
+const { CUST, KASIR1, PUSAT } = require('./bantu');
 
 const panggil = (nama, argumen = {}) => ({ role: 'assistant', content: null, tool_calls: [{ id: `t${Math.random()}`, type: 'function', function: { name: nama, arguments: JSON.stringify(argumen) } }] });
 const sekaligus = (...daftar) => ({ role: 'assistant', content: null, tool_calls: daftar.flatMap((d) => d.tool_calls) });
@@ -13,17 +13,19 @@ const ucap = (content) => ({ role: 'assistant', content });
 const tambah = (menu_id, jumlah = 1, pilihan) => panggil('ubah_pesanan', { operasi: [{ aksi: 'tambah', menu_id, jumlah, pilihan }] });
 
 // naskah: daftar balasan model, dipakai berurutan
-async function siapkan(naskah = []) {
-  const config = muatConfig({ KASIR: 'CTH1:08222000001' }, path.join(__dirname, 'data'));
+async function siapkan(naskah = [], { jedaMs = 0 } = {}) {
+  const config = muatConfig({ KASIR: 'CTH1:08222000001', PUSAT: '08333000001' }, path.join(__dirname, 'data'));
   const db = bukaDb(':memory:');
   const diterima = [];
+  let waktu = new Date('2026-12-06T05:00:00.000Z');
+  const maju = (menit) => { waktu = new Date(waktu.getTime() + menit * 60000); };
   const llm = async (messages) => {
     diterima.push(JSON.parse(JSON.stringify(messages)));
     const berikut = naskah.shift();
     if (!berikut || berikut instanceof Error) throw berikut || new Error('naskah habis');
     return berikut;
   };
-  const app = buatApp({ db, config, sekarang: () => new Date('2026-12-06T05:00:00.000Z'), ai: null, llm });
+  const app = buatApp({ db, config, sekarang: () => waktu, ai: null, llm, jedaMs });
   let n = 0;
   async function kirim(dari, teks) {
     const batas = db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM outbox').get().m;
@@ -33,7 +35,9 @@ async function siapkan(naskah = []) {
   await kirim(KASIR1, 'buka');
   const sesi = () => JSON.parse(db.prepare('SELECT data FROM sesi WHERE jid = ?').get(CUST).data);
   const pesanan = () => db.prepare('SELECT * FROM pesanan ORDER BY id DESC LIMIT 1').get();
-  return { app, db, kirim, naskah, diterima, sesi, pesanan };
+  const semua = () => db.prepare('SELECT * FROM pesanan ORDER BY id').all();
+  const keKasir = () => db.prepare('SELECT teks FROM outbox WHERE tujuan = ? ORDER BY id').all(KASIR1).map((r) => r.teks).join('\n---\n');
+  return { app, db, kirim, naskah, diterima, sesi, pesanan, semua, keKasir, maju };
 }
 
 const sampaiRingkasan = [
@@ -153,4 +157,114 @@ test('rating tetap diminta sesudah customer sekadar ngobrol', async () => {
   const balasan = await t.app.terima({ id: 'amb', jid: KASIR1, teks: 'ambil 1' });
   assert.equal(balasan, undefined);
   assert.match(t.db.prepare('SELECT teks FROM outbox WHERE tujuan = ? ORDER BY id DESC LIMIT 1').get(CUST).teks, /Gimana pesanannya/);
+});
+
+// ---------- mengubah pesanan yang sudah dibuat ----------
+const sudahPesan = (...lanjutan) => dengan(panggil('buat_pesanan', { cara_bayar: 'QR' }), ...lanjutan);
+const ringkasanUbah = [
+  panggil('ubah_pesanan_dibuat'),
+  panggil('ubah_pesanan', { operasi: [{ aksi: 'tambah', menu_id: 'M1', jumlah: 1 }] }),
+  panggil('tampilkan_ringkasan'),
+];
+
+test('tambah menu ke pesanan yang belum dibayar: yang lama berlaku sampai penggantinya dikonfirmasi', async () => {
+  const t = await sudahPesan(...ringkasanUbah, panggil('buat_pesanan', { cara_bayar: 'QR' }));
+  await t.kirim(CUST, 'qr');
+  const ringkasan = await t.kirim(CUST, 'eh tambah minum satu dong');
+  assert.match(ringkasan, /perubahan untuk pesanan #001/);
+  assert.deepEqual(t.semua().map((p) => p.status), ['MENUNGGU_BAYAR']);
+
+  const balasan = await t.kirim(CUST, 'qr aja');
+  assert.match(balasan, /#001 aku ganti[\s\S]*#002/);
+  const [lama, baru] = t.semua();
+  assert.equal(lama.status, 'BATAL');
+  assert.equal(baru.status, 'MENUNGGU_BAYAR');
+  assert.ok(baru.total > lama.total);
+  assert.match(t.keKasir(), /#001[^\n]*diubah customer/);
+  // Penggantian tidak dihitung sebagai pembatalan di rekap pusat
+  await t.app.terima({ id: 'rk', jid: PUSAT, teks: 'rekap' });
+  const rekap = t.db.prepare('SELECT teks FROM outbox WHERE tujuan = ? ORDER BY id DESC LIMIT 1').get(PUSAT).teks;
+  assert.match(rekap, /pesanan 1 \(jalan 0, selesai 0, batal 0\)/);
+});
+
+test('pesanan belum dibayar tidak bisa ditimpa draf terpisah, dan batal mengubah tidak menyentuhnya', async () => {
+  const t = await sudahPesan(
+    tambah('M1'), ucap('Mau aku ubah pesanan yang tadi?'),
+    panggil('ubah_pesanan_dibuat'), ucap('Oke, mau diubah apa?'),
+    panggil('batalkan_perubahan'), ucap('Siap, tetap seperti semula.'),
+  );
+  await t.kirim(CUST, 'qr');
+  await t.kirim(CUST, 'tambah minum');
+  assert.deepEqual(t.sesi().keranjang, []);
+  await t.kirim(CUST, 'iya ubah');
+  await t.kirim(CUST, 'eh ga usah deh');
+  assert.deepEqual(t.sesi().keranjang, []);
+  assert.deepEqual(t.semua().map((p) => p.status), ['MENUNGGU_BAYAR']);
+});
+
+test('dibayar saat sedang diubah: draf salinan dibuang, tidak ada pesanan kedua', async () => {
+  const t = await sudahPesan(...ringkasanUbah, panggil('buat_pesanan', { cara_bayar: 'QR' }), ucap('Yang tadi sudah dibayar ya Kak'));
+  await t.kirim(CUST, 'qr');
+  await t.kirim(CUST, 'tambah minum satu');
+  await t.kirim(KASIR1, 'lunas 1');
+  await t.kirim(CUST, 'qr aja');
+  assert.equal(t.semua().length, 1);
+  assert.equal(t.pesanan().status, 'DIPROSES');
+  assert.deepEqual(t.sesi().keranjang, []);
+  assert.match(t.diterima.at(-2)[0].content, /TIDAK jadi/);
+});
+
+test('ganti QR ke cash tanpa mengubah nomor pesanan', async () => {
+  const t = await sudahPesan(panggil('ganti_cara_bayar', { cara_bayar: 'CASH' }));
+  await t.kirim(CUST, 'qr');
+  assert.match(await t.kirim(CUST, 'eh bayar cash aja deh'), /cash di kasir/);
+  assert.equal(t.semua().length, 1);
+  assert.equal(t.pesanan().metode, 'TUNAI');
+  assert.match(t.keKasir(), /ganti jadi bayar CASH/);
+});
+
+test('sesudah ada bukti bayar, pesanan tidak bisa diubah atau diganti cara bayarnya', async () => {
+  const t = await sudahPesan(
+    panggil('ubah_pesanan_dibuat'), panggil('ganti_cara_bayar', { cara_bayar: 'CASH' }), ucap('Sedang dicek kasir ya Kak'),
+  );
+  await t.kirim(CUST, 'qr');
+  await t.kirim(CUST, 'udah transfer');
+  await t.kirim(CUST, 'ganti cash aja');
+  assert.equal(t.pesanan().metode, 'QR');
+  assert.equal(t.semua().length, 1);
+});
+
+// ---------- rating ----------
+async function sudahDiambil(...lanjutan) {
+  const t = await sudahPesan(...lanjutan);
+  await t.kirim(CUST, 'qr');
+  await t.kirim(KASIR1, 'lunas 1');
+  await t.kirim(KASIR1, 'siap 1');
+  await t.kirim(KASIR1, 'diambil 1');
+  return t;
+}
+const rating = (t) => t.db.prepare('SELECT nilai, ulasan FROM rating').get();
+
+test('rating dengan komentar tercatat tanpa lewat AI', async () => {
+  const t = await sudahDiambil();
+  assert.match(await t.kirim(CUST, '5 mantap banget'), /Terima kasih/);
+  assert.deepEqual(rating(t), { nilai: 5, ulasan: 'mantap banget' });
+});
+
+test('rating dalam kalimat bebas dicatat agent, tapi angkanya tidak boleh dikarang', async () => {
+  const t = await sudahDiambil(
+    panggil('beri_rating', { nilai: 5 }), ucap('Seneng dengernya! Dari 1 sampai 5 kasih berapa?'),
+    panggil('beri_rating', { nilai: 2 }), ucap('Maaf ya Kak'),
+  );
+  await t.kirim(CUST, 'enak sih kak');
+  assert.equal(rating(t), undefined);
+  await t.kirim(CUST, 'ya dua deh, kurang anget');
+  assert.deepEqual(rating(t), { nilai: 2, ulasan: 'ya dua deh, kurang anget' });
+});
+
+test('"2 paket" sesudah diambil dianggap pesanan, bukan rating', async () => {
+  const t = await sudahDiambil(tambah('P1', 2), ucap('Siap, 2 ya'));
+  await t.kirim(CUST, '2 paket a lagi');
+  assert.equal(rating(t), undefined);
+  assert.deepEqual(t.sesi().keranjang, [{ id: 'P1', qty: 2 }]);
 });
