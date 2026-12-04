@@ -32,17 +32,36 @@ function validasiMenu(menu) {
     if (!m.nama) throw new Error(`${label}: nama kosong`);
     if (!KATEGORI.includes(m.kategori)) throw new Error(`${label}: kategori harus salah satu dari ${KATEGORI.join(', ')}`);
     if (!Number.isInteger(m.harga) || m.harga < 0) throw new Error(`${label}: harga harus bilangan bulat >= 0`);
-    if (m.pilihan && !(Array.isArray(m.pilihan) && m.pilihan.length >= 2 && m.pilihan.every((x) => typeof x === 'string' && x))) {
-      throw new Error(`${label}: pilihan harus daftar berisi minimal 2 teks`);
+    if (m.bahan && !(Array.isArray(m.bahan) && m.bahan.every((x) => /^[a-z ]+$/.test(x)))) {
+      throw new Error(`${label}: bahan harus daftar kata huruf kecil`);
+    }
+    if (m.min_hari !== undefined && !(Number.isInteger(m.min_hari) && m.min_hari >= 1 && m.min_hari <= 30)) {
+      throw new Error(`${label}: min_hari harus 1-30`);
     }
     if (m.pilihan && !['paket', 'alacarte'].includes(m.kategori)) throw new Error(`${label}: pilihan hanya untuk paket dan alacarte`);
   }
   if (!menu.item.some((m) => m.kategori === 'paket' || m.kategori === 'alacarte')) {
     throw new Error('menu.json: minimal satu paket atau ala carte');
   }
+  // pilihan: [{ nama, opsi: ["teks" atau { nama, menu: id yang stoknya diikuti }] }]
+  const item = menu.item.map((m) => {
+    const pilihan = (m.pilihan || []).map((d) => {
+      const opsi = (d.opsi || []).map((o) => (typeof o === 'string' ? { nama: o, menu: null } : { nama: o.nama, menu: o.menu || null }));
+      if (!d.nama || opsi.length < 2 || opsi.some((o) => !o.nama)) throw new Error(`menu.json item ${m.id}: tiap pilihan butuh nama dan minimal 2 opsi`);
+      for (const o of opsi) if (o.menu && !id.has(o.menu)) throw new Error(`menu.json item ${m.id}: opsi merujuk menu ${o.menu} yang tidak ada`);
+      return { nama: d.nama, opsi };
+    });
+    return { ...m, pilihan, bahan: m.bahan || [], minHari: m.min_hari || 0 };
+  });
   const pajak = menu.pajak_persen ?? 0;
   if (typeof pajak !== 'number' || pajak < 0 || pajak > 100) throw new Error('menu.json: pajak_persen 0-100');
-  return { item: menu.item, pajakPersen: pajak, dummy: !!menu.dummy, keteranganGrup: menu.keterangan_grup || {} };
+  return {
+    item,
+    pajakPersen: pajak,
+    dummy: !!menu.dummy,
+    keteranganGrup: menu.keterangan_grup || {},
+    gambarDaftar: menu.gambar_daftar || {},
+  };
 }
 
 function validasiOutlet(data) {
@@ -103,6 +122,7 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     batasBayarMenit: angka('BATAS_BAYAR_MENIT', 30),
     maksQty: 20,
     dirQr: path.join(dirData, 'qr'),
+    dirGambar: path.join(dirData, 'gambar'),
     dirBukti: path.join(AKAR, 'runtime', 'bukti'),
     dbPath: path.resolve(AKAR, env.DB_PATH || 'runtime/roscik.db'),
     ai: env.AI_API_KEY && env.AI_BASE_URL && env.AI_MODEL

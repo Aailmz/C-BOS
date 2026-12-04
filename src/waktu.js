@@ -30,4 +30,14 @@ function dariMenit(menit) {
   return `${String(Math.floor(menit / 60)).padStart(2, '0')}:${String(menit % 60).padStart(2, '0')}`;
 }
 
-module.exports = { tanggal, menitHari, keMenit, dariMenit };
+// Tanggal "YYYY-MM-DD" digeser n hari
+function tambahHari(tgl, n) {
+  const d = new Date(`${tgl}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+const LABEL = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });
+const labelTanggal = (tgl) => LABEL.format(new Date(`${tgl}T00:00:00Z`));
+
+module.exports = { tanggal, menitHari, keMenit, dariMenit, tambahHari, labelTanggal };

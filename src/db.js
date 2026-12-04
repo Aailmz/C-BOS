@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS sesi (
 CREATE TABLE IF NOT EXISTS pesanan (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tanggal TEXT NOT NULL,
+  tanggal_ambil TEXT,
   outlet TEXT NOT NULL,
   nomor INTEGER NOT NULL,
   jid TEXT NOT NULL,
@@ -117,10 +118,10 @@ function bukaDb(file) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SKEMA);
-  // Database yang dibuat versi sebelumnya belum punya kolom ini
-  if (!db.prepare('PRAGMA table_info(pesanan_item)').all().some((k) => k.name === 'pilihan')) {
-    db.exec('ALTER TABLE pesanan_item ADD COLUMN pilihan TEXT');
-  }
+  // Database yang dibuat versi sebelumnya belum punya kolom-kolom ini
+  const punya = (tabel, kolom) => db.prepare(`PRAGMA table_info(${tabel})`).all().some((k) => k.name === kolom);
+  if (!punya('pesanan_item', 'pilihan')) db.exec('ALTER TABLE pesanan_item ADD COLUMN pilihan TEXT');
+  if (!punya('pesanan', 'tanggal_ambil')) db.exec('ALTER TABLE pesanan ADD COLUMN tanggal_ambil TEXT; UPDATE pesanan SET tanggal_ambil = tanggal');
   return db;
 }
 
