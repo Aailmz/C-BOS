@@ -3,7 +3,7 @@
 Customer pre-order lewat WhatsApp, bayar QR statis, lalu ambil di outlet. Satu nomor untuk semua outlet.
 Kasir bekerja lewat WhatsApp, kantor pusat memantau outlet dan menerima komplain.
 
-> Status: **prototype**. Menu, outlet, dan harga di `data/` masih **dummy**.
+> Status: **prototype**. Menu dan harga sudah diisi dari halaman order Roscik. Outlet di `data/outlet.json` masih **dummy**.
 
 ## Menjalankan
 
@@ -26,7 +26,7 @@ Nomor kasir dan pusat tidak bisa dipakai sebagai customer.
 
 ## Alur
 
-**Customer:** nama, pilih outlet, paket / ala carte, saus & snack, minum, jam ambil, ringkasan, bayar, kirim bukti,
+**Customer:** nama, pilih outlet, paket / ala carte, kelompok menu, rasa ayam, saus & snack, minum, jam ambil, ringkasan, bayar, kirim bukti,
 tunggu kasir, ambil, rating.
 Bisa diketik kapan saja: `batal`, `kembali`, `ulang`, `status`, `bantuan` (ke kasir), `komplain` (ke pusat).
 
@@ -56,7 +56,9 @@ teks ketikan itu dan daftar menu (tanpa nama atau nomor customer, kecuali custom
 
 ## Data
 
-- `data/menu.json`: menu dan harga (seragam untuk semua outlet). `pajak_persen` 0 berarti harga sudah final.
+- `data/menu.json`: menu dan harga (seragam untuk semua outlet). `pajak_persen` 0 berarti harga sudah termasuk pajak;
+  kalau ternyata belum, isi persennya. `grup` mengelompokkan daftar panjang, `pilihan` ditanyakan ke customer
+  (misalnya rasa ayam), `keterangan_grup` tampil di atas daftar.
 - `data/outlet.json`: outlet. `lat`/`lng` dipakai untuk pencarian dari share lokasi.
 - Ubah `"dummy": true` menjadi `false` setelah diisi data asli. Perubahan data berlaku setelah bot dijalankan ulang.
 - Database SQLite di `runtime/`, berisi data customer. Jangan di-commit.
@@ -75,7 +77,15 @@ src/tugas.js        tugas berkala (kedaluwarsa, pengingat)
 ## Asumsi sementara (perlu dikonfirmasi)
 
 Bayar QR di muka, pre-order hari yang sama, menu dan harga seragam, disiapkan setelah lunas, refund manual,
-jam 10.00-22.00 dengan pesanan terakhir 21.30.
+jam 10.00-22.00 dengan pesanan terakhir 21.30, harga sudah termasuk pajak.
+
+Tentang menu, yang juga perlu dicek:
+
+- Harga diambil dari halaman order delivery. Pastikan sama dengan harga ambil di outlet.
+- Pilihan rasa Original/Western dipasang di ayam, Paket Mantap, Trio, Combo, dan Makmur; tidak di ricebox dan hampers.
+- Keterangan jenis nasi per nomor paket disimpulkan dari foto menu.
+- Minuman bawaan paket "Plus" belum bisa dipilih customer.
+- Belum ada menu snack.
 
 ## Belum ada
 
