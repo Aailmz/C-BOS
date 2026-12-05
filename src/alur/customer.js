@@ -183,14 +183,6 @@ function buatAlurCustomer(toko) {
     ].join('\n');
   }
 
-  // Sekali per versi ringkasan: ringkasan yang sama ditampilkan ulang tidak diberi stiker lagi
-  function stikerRingkasan(c) {
-    const versi = JSON.stringify([c.s.keranjang, c.s.outlet, c.s.jam ?? null, c.s.tanggal ?? null, c.s.ganti ?? null]);
-    if (c.s.stikerRingkasan === versi) return;
-    c.s.stikerRingkasan = versi;
-    toko.kirimStiker(c.jid, 'ringkasan');
-  }
-
   // ---------- buat pesanan ----------
   function konfirmasiPesanan(c, metode = 'QR') {
     const unpaid = toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
@@ -230,11 +222,11 @@ function buatAlurCustomer(toko) {
     const o = outletDipilih(c);
     db.prepare('UPDATE pelanggan SET outlet_terakhir = ? WHERE jid = ?').run(o.kode, c.jid);
     toko.catat(c.jid, 'BUAT_PESANAN', p.id);
+    toko.kirimStiker(c.jid, 'pesanan');
 
     if (metode === 'TUNAI') return pesananTunai(c, p, o);
 
     const qr = qrOutlet(o.kode);
-    if (qr) toko.kirimStiker(c.jid, 'qr');
     balas(c, [
       `Pesanan *${kode(p.nomor)}* di *${o.nama}* sudah dicatat 📝`,
       ...(p.tanggal_ambil > p.tanggal ? [`Diambil *${toko.labelAmbil(p.tanggal_ambil)}* jam *${p.jam_ambil}*.`] : []),
@@ -270,7 +262,6 @@ function buatAlurCustomer(toko) {
     }
     const qr = qrOutlet(p.outlet);
     if (!qr) return false;
-    toko.kirimStiker(c.jid, 'qr');
     balas(c, `Ini QR untuk pesanan *${kode(p.nomor)}*, total *${rp(p.total)}*. Sesudah bayar, kirim foto buktinya ke sini ya.`, qr);
     return true;
   }
@@ -665,7 +656,6 @@ function buatAlurCustomer(toko) {
           delete c.s.jam;
           return ke(c, 'JAM');
         }
-        stikerRingkasan(c);
         return balas(c, [
           teksRingkasan(c, jamAmbil),
           '',
@@ -916,6 +906,8 @@ function buatAlurCustomer(toko) {
 
     db.prepare('UPDATE pesanan SET bukti_at = ?, jumlah_diingatkan = 0, diingatkan_at = NULL WHERE id = ?').run(toko.iso(), p.id);
     toko.catat(c.jid, 'KIRIM_BUKTI', p.id);
+    // Foto susulan tidak diberi stiker lagi
+    if (!p.bukti_at) toko.kirimStiker(c.jid, 'bukti');
     toko.kirimKasir(p.outlet, [
       `📎 Bukti bayar ${kode(p.nomor)} | ${p.nama} | tagihan ${rp(p.total)}`,
       kedaluwarsa ? '⚠️ Pesanan ini sudah KEDALUWARSA. Cek dulu masih bisa dikerjakan atau tidak.' : '',
@@ -971,6 +963,7 @@ function buatAlurCustomer(toko) {
       if (p) {
         if (!p.bukti_at) {
           db.prepare('UPDATE pesanan SET bukti_at = ? WHERE id = ?').run(toko.iso(), p.id);
+          toko.kirimStiker(c.jid, 'bukti');
           toko.kirimKasir(p.outlet, `💬 ${p.nama} bilang sudah bayar ${kode(p.nomor)} (${rp(p.total)}), TANPA foto. Cek mutasi, kalau masuk balas: lunas ${p.nomor}`);
         }
         return balas(c, 'Manager akan mengecek pembayarannya. Kalau ada, kirim juga foto buktinya ya 🙏');
@@ -1024,13 +1017,14 @@ function buatAlurCustomer(toko) {
     // Sekadar habis ngobrol dengan agent (keranjang kosong) bukan sedang menyusun pesanan
     if (s.langkah !== 'AWAL' && !(s.langkah === 'AGEN' && !s.keranjang?.length)) return;
     const c = { jid: p.jid, p: toko.pelanggan(p.jid), s: { langkah: 'AWAL', keranjang: [], pesananRating: p.id } };
+    toko.kirimStiker(p.jid, 'selesai');
     ke(c, 'RATING');
     toko.simpanSesi(p.jid, c.s);
   }
 
   // Bagian yang dipakai bersama agent, supaya aturan dan pesannya sama persis
   const api = {
-    catatPesanan, teksRingkasan, stikerRingkasan, buangYangHabis, rapikanJadwal, minHari, punyaMenuUtama, pesananSebelumnya,
+    catatPesanan, teksRingkasan, buangYangHabis, rapikanJadwal, minHari, punyaMenuUtama, pesananSebelumnya,
     batalkanPesanan, simpanKomplain, teruskanKeKasir, gambar, kirimCaraBayar,
     bisaDiubah, bukaUntukDiubah, lepasPesananLama, gantiCaraBayar, simpanRating,
   };

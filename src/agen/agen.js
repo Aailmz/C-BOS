@@ -378,7 +378,6 @@ function buatAgen({ toko, customer, llm }) {
       const kurang = syaratBelumLengkap(c);
       if (kurang) return gagal(kurang);
       const jamAmbil = toko.jamAmbil(c.s.jam, c.s.tanggal);
-      api.stikerRingkasan(c);
       toko.kirim(c.jid, [
         ...(c.s.ganti ? [`Ini perubahan untuk pesanan ${kode(toko.pesanan(c.s.ganti).nomor)}. Yang lama masih berlaku sampai kamu pilih cara bayar di bawah.`, ''] : []),
         api.teksRingkasan(c, jamAmbil),

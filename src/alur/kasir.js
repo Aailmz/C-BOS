@@ -150,6 +150,8 @@ function buatAlurKasir(toko, { mintaRating }) {
         // KEDALUWARSA boleh dihidupkan lagi: uangnya sudah masuk, kasir yang memutuskan
         if (!toko.ubahStatus(p.id, ['MENUNGGU_BAYAR', 'KEDALUWARSA'], 'DIPROSES', { lunas_at: toko.iso() })) return salahStatus();
         toko.catat(jid, 'LUNAS', p.id, String(p.total));
+        toko.kirimStiker(p.jid, 'lunas');
+        toko.kirimStiker(p.jid, 'proses');
         // Customer cash biasanya sedang menunggu di outlet, jadi jam rencananya tidak diulang
         toko.kirim(p.jid, p.metode === 'TUNAI'
           ? `✅ Pembayaran pesanan *${kode(p.nomor)}* diterima. Pesanan sedang disiapkan, aku kabari kalau sudah siap ya, Kak ${p.nama}.`

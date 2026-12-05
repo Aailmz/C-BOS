@@ -146,9 +146,10 @@ AI tetap bisa salah menafsirkan ketikan kasir. Pengamannya adalah kasir membaca 
   kalau ternyata belum, isi persennya. `grup` mengelompokkan daftar panjang, `pilihan` ditanyakan ke customer
   (rasa, minuman paket Plus; opsi bisa mengikuti stok menu lain), `bahan` dipakai perintah `habis <bahan>`,
   `min_hari` untuk pesan beberapa hari sebelumnya, `keterangan_grup` tampil di atas daftar.
-- `data/stiker/`: stiker WhatsApp (`.webp` 512x512, di bawah 100 KB). Yang dipakai: `sapa` (balasan pertama sesudah
-  6 jam tidak ada obrolan), `ringkasan` (sebelum ringkasan pesanan), `qr` (sebelum QR). File `cadangan-*` belum
-  dipakai. Ganti stiker cukup dengan menimpa filenya; hapus filenya kalau tidak mau dikirim.
+- `data/stiker/`: stiker WhatsApp (`.webp` 512x512, di bawah 100 KB). Dikirim tepat sebelum pesan teksnya:
+  `sapa` (balasan pertama sesudah 6 jam tidak ada obrolan, kalau ada outlet yang menerima pesanan), `pesanan`
+  (pesanan tercatat), `bukti` (bukti atau pengakuan bayar diterima, tunggu dicek), `lunas` lalu `proses` (manager
+  mengetik `lunas`), `selesai` (pesanan diambil, sebelum ditanya penilaian). Ganti stiker cukup dengan menimpa filenya; hapus filenya kalau tidak mau dikirim.
 - `data/gambar/`: foto per menu (`item/`) dan gambar daftar (`daftar/`). Setelah mengubah menu atau foto jalankan
   `python alat/gambar_daftar.py` (butuh Pillow), karena nama dan harga tertulis di gambarnya.
 - `data/outlet.json`: data awal outlet. Sesudah ada simpanan dari web, database yang berlaku.

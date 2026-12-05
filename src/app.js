@@ -42,11 +42,13 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
   }
 
   // Sapaan = balasan pertama sesudah lama tidak ada obrolan. Yang masih punya pesanan berjalan tidak disapa ulang.
+  // Stikernya mengajak memilih menu, jadi hanya dikirim kalau memang sedang ada outlet yang menerima pesanan.
   function sapaDenganStiker(pesan) {
     if (!pesan.teks && !pesan.lokasi) return;
     const batas = new Date(sekarang() - JEDA_SAPAAN_MS).toISOString();
     if (db.prepare("SELECT 1 FROM riwayat WHERE jid = ? AND peran = 'assistant' AND waktu >= ?").get(pesan.jid, batas)) return;
     if (toko.pesananAktifPelanggan(pesan.jid).length) return;
+    if (!toko.outletAktif().some((o) => toko.outletTerima(o.kode))) return;
     toko.kirimStiker(pesan.jid, 'sapa');
   }
 
