@@ -70,8 +70,8 @@ test('outlet baru dan nomor kasirnya langsung berlaku tanpa restart', async (t) 
   assert.match(await w.kirim(KASIR_BARU, 'buka'), /Outlet Galaxy BUKA/);
   assert.equal(w.app.toko.outletTerima('BKS9'), true);
   assert.equal(w.app.toko.petaOutlet.get('BKS9').lat, -6.26);
-  assert.match(w.semuaKe(KASIR_BARU)[0].teks, /terdaftar sebagai kasir Outlet Galaxy/);
-  assert.match(w.semuaKe(PUSAT).map((x) => x.teks).join('\n'), /Nomor kasir Outlet Galaxy diubah/);
+  assert.match(w.semuaKe(KASIR_BARU)[0].teks, /terdaftar sebagai manager Outlet Galaxy/);
+  assert.match(w.semuaKe(PUSAT).map((x) => x.teks).join('\n'), /Nomor manager Outlet Galaxy diubah/);
   // Pesan ke kasir tidak dicatat sebagai obrolan customer
   assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM riwayat WHERE jid = ?').get(KASIR_BARU).n, 0);
 });
@@ -82,7 +82,7 @@ test('isian salah ditolak dan tidak mengubah apa pun', async (t) => {
     [{ kode: 'CTH1' }, /sudah dipakai/],
     [{ kode: 'ada spasi' }, /Kode harus/],
     [{ maps: 'javascript:alert(1)' }, /https/],
-    [{ kasir: '0822-2000-001' }, /sudah jadi kasir outlet CTH1/],
+    [{ kasir: '0822-2000-001' }, /sudah jadi manager outlet CTH1/],
     [{ kasir: '08333000001' }, /dipakai sebagai pusat/],
     [{ kasir: '123' }, /tidak valid/],
     [{ nama: '' }, /Nama wajib/],

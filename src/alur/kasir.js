@@ -4,7 +4,7 @@ const { rapikan } = require('../parse');
 const { labelTanggal } = require('../waktu');
 
 const BANTUAN = [
-  '*Perintah kasir*',
+  '*Perintah manager*',
   'buka / tutup',
   'pesanan : daftar pesanan hari ini',
   'terjadwal : pre-order untuk hari lain',
@@ -175,7 +175,7 @@ function buatAlurKasir(toko, { mintaRating }) {
         const perluRefund = p.lunas_at || p.bukti_at ? 1 : 0;
         if (!toko.ubahStatus(p.id, STATUS_AKTIF, 'BATAL', { batal_alasan: lanjutan, perlu_refund: perluRefund, pindah_ke: null })) return salahStatus();
         toko.catat(jid, 'BATAL_OLEH_KASIR', p.id, lanjutan);
-        toko.kirim(p.jid, `Maaf Kak ${p.nama}, pesanan ${kode(p.nomor)} dibatalkan kasir: ${lanjutan}.${perluRefund ? ' Kalau sudah membayar, pengembalian uangnya diurus kasir ya.' : ''}`);
+        toko.kirim(p.jid, `Maaf Kak ${p.nama}, pesanan ${kode(p.nomor)} dibatalkan manager: ${lanjutan}.${perluRefund ? ' Kalau sudah membayar, pengembalian uangnya diurus manager ya.' : ''}`);
         if (perluRefund) toko.kirimPusat(`💸 Perlu dicek refund | ${o.nama} | ${kode(p.nomor)} | ${p.nama} (${p.jid.split('@')[0]}) | ${rp(p.total)} | alasan: ${lanjutan}`);
         return balas(`✅ ${kode(p.nomor)} dibatalkan.${perluRefund ? ` Kalau uangnya sudah masuk, kembalikan lalu balas: refund ${p.nomor}` : ''}`);
       }
@@ -190,7 +190,7 @@ function buatAlurKasir(toko, { mintaRating }) {
 
       case 'balas': {
         if (!lanjutan) return balas(`Tulis pesannya: balas ${p.nomor} <pesan>`);
-        toko.kirim(p.jid, `💬 Kasir ${o.nama}: ${lanjutan}`);
+        toko.kirim(p.jid, `💬 Manager ${o.nama}: ${lanjutan}`);
         return balas('✅ Terkirim ke customer.');
       }
 

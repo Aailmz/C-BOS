@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS outlet (
   lat REAL,
   lng REAL,
   maps TEXT,
+  manager TEXT,
   aktif INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS kasir (
@@ -167,6 +168,7 @@ function bukaDb(file) {
   // Database yang dibuat versi sebelumnya belum punya kolom-kolom ini
   const punya = (tabel, kolom) => db.prepare(`PRAGMA table_info(${tabel})`).all().some((k) => k.name === kolom);
   if (!punya('pesanan_item', 'pilihan')) db.exec('ALTER TABLE pesanan_item ADD COLUMN pilihan TEXT');
+  if (!punya('outlet', 'manager')) db.exec('ALTER TABLE outlet ADD COLUMN manager TEXT');
   if (!punya('komplain', 'gambar')) db.exec('ALTER TABLE komplain ADD COLUMN gambar TEXT');
   if (!punya('pesanan', 'tanggal_ambil')) db.exec('ALTER TABLE pesanan ADD COLUMN tanggal_ambil TEXT; UPDATE pesanan SET tanggal_ambil = tanggal');
   if (!punya('pesanan', 'metode')) db.exec("ALTER TABLE pesanan ADD COLUMN metode TEXT NOT NULL DEFAULT 'QR'");

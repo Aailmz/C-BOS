@@ -99,7 +99,7 @@ function daftarTool(config) {
     fungsi('kirim_cara_bayar', 'Kirim ulang QR atau cara bayar untuk pesanan yang belum dibayar.'),
     fungsi('batalkan_pesanan', 'Batalkan pesanan yang SUDAH dibuat, atas permintaan customer.'),
     fungsi('komplain', 'Teruskan komplain ke kantor pusat.', { isi: teks('isi komplain dengan kata-kata customer') }, ['isi']),
-    fungsi('hubungi_kasir', 'Teruskan pertanyaan atau permintaan ke kasir outlet.', { pesan: teks('pesannya') }, ['pesan']),
+    fungsi('hubungi_kasir', 'Teruskan pertanyaan atau permintaan ke manager outlet.', { pesan: teks('pesannya') }, ['pesan']),
   ];
 }
 
@@ -108,7 +108,7 @@ const KLAIM = [
   { klaim: 'pesanan sudah dicatat atau diubah', tool: ['ubah_pesanan', 'tampilkan_ringkasan', 'buat_pesanan', 'status_pesanan', 'ubah_pesanan_dibuat', 'batalkan_perubahan', 'ganti_cara_bayar', 'beri_rating'], re: /\b(sudah|udah|udh)\b[^\n]{0,25}\b(masuk|(di|ku)?catat|(di|ku)?tambah\w*|(di|ku)?ganti|(di|ku)?hapus)\b|\b(kucatat|kutambah\w*|kumasuk\w*|aku (catat|tambah\w*|masuk\w*|ganti|hapus))\b/i },
   { klaim: 'pesanan sudah dibuat atau diteruskan', tool: ['buat_pesanan', 'status_pesanan', 'ganti_cara_bayar', 'batalkan_perubahan'], re: /pesanan\w*[^\n]{0,30}\b(sudah|udah)\b[^\n]{0,15}\b(dibuat|diteruskan|diproses|dikirim)|#\d{3}/i },
   { klaim: 'pembayaran sudah diterima', tool: ['status_pesanan'], re: /pembayaran[^\n]{0,25}\b(diterima|berhasil|lunas|masuk)\b|\bsudah lunas\b/i },
-  { klaim: 'sudah diteruskan ke kasir atau pusat', tool: ['komplain', 'hubungi_kasir', 'batalkan_pesanan', 'buat_pesanan', 'beri_rating'], re: /\b(sudah|udah)\b[^\n]{0,20}\b(kuteruskan|diteruskan|kusampaikan|disampaikan|aku (teruskan|sampaikan))\b/i },
+  { klaim: 'sudah diteruskan ke manager atau pusat', tool: ['komplain', 'hubungi_kasir', 'batalkan_pesanan', 'buat_pesanan', 'beri_rating'], re: /\b(sudah|udah)\b[^\n]{0,20}\b(kuteruskan|diteruskan|kusampaikan|disampaikan|aku (teruskan|sampaikan))\b/i },
 ];
 
 // Cara bayar harus benar-benar disebut customer, bukan dipilihkan AI
@@ -146,7 +146,7 @@ function buatAgen({ toko, customer, llm }) {
 
   const keteranganUbah = (p) => {
     if (p.status !== 'MENUNGGU_BAYAR') return ' (isinya tidak bisa diubah lagi)';
-    return p.bukti_at ? ' (bukti bayar sedang dicek kasir)' : ' (masih bisa diubah)';
+    return p.bukti_at ? ' (bukti bayar sedang dicek manager)' : ' (masih bisa diubah)';
   };
 
   function teksState(c) {
@@ -226,7 +226,7 @@ function buatAgen({ toko, customer, llm }) {
       const belumBayar = !c.s.ganti && toko.pesananAktifPelanggan(c.jid).find((p) => p.status === 'MENUNGGU_BAYAR');
       if (belumBayar && operasi.some((op) => op.aksi !== 'kosongkan')) {
         return gagal(belumBayar.bukti_at
-          ? `Bukti bayar ${kode(belumBayar.nomor)} sedang dicek kasir. Tambahan baru bisa dipesan setelah itu dikonfirmasi.`
+          ? `Bukti bayar ${kode(belumBayar.nomor)} sedang dicek manager. Tambahan baru bisa dipesan setelah itu dikonfirmasi.`
           : `Pesanan ${kode(belumBayar.nomor)} belum dibayar. Panggil ubah_pesanan_dibuat dulu, baru ubah isinya.`);
       }
       const asli = [...c.s.keranjang]; // nomor baris merujuk keadaan sebelum diubah
@@ -285,7 +285,7 @@ function buatAgen({ toko, customer, llm }) {
       if (!bisaMenerima()) return gagal('Di luar jam pre-order.');
       if (c.s.ganti) return { sukses: true, catatan: 'Sudah terbuka.', ...keadaan(c) };
       const p = api.bisaDiubah(c.jid);
-      if (!p) return gagal('Tidak ada pesanan yang masih bisa diubah. Kalau sudah dibayar atau buktinya sedang dicek, pakai hubungi_kasir; tambahan menu jadi pesanan baru sesudah dikonfirmasi.');
+      if (!p) return gagal('Tidak ada pesanan yang masih bisa diubah. Kalau sudah dibayar atau buktinya sedang dicek manager, pakai hubungi_kasir; tambahan menu jadi pesanan baru sesudah dikonfirmasi.');
       api.bukaUntukDiubah(c, p);
       c.s.outletDisebut = c.s.outlet;
       return { sukses: true, catatan: `Draf berisi ${kode(p.nomor)}. Lakukan perubahannya, lalu tampilkan_ringkasan.`, ...keadaan(c) };
@@ -506,7 +506,7 @@ function buatAgen({ toko, customer, llm }) {
       const outlet = p?.outlet || c.s.outlet || c.p.outlet_terakhir;
       if (!outlet || !petaOutlet.has(outlet)) return gagal('Outletnya belum diketahui. Tanyakan outlet mana.');
       api.teruskanKeKasir(c, outlet, p, pesan);
-      return { sukses: true, catatan: `Diteruskan ke kasir ${petaOutlet.get(outlet).nama}.` };
+      return { sukses: true, catatan: `Diteruskan ke manager ${petaOutlet.get(outlet).nama}.` };
     },
   };
 

@@ -35,15 +35,15 @@ function buatDataOutlet(toko) {
 
   const nomorKasir = (kode) => [...config.kasir].filter(([, k]) => k === kode).map(([n]) => n);
 
-  const TULIS_OUTLET = `INSERT INTO outlet (kode, nama, kota, area, alamat, lat, lng, maps, aktif)
-    VALUES (@kode, @nama, @kota, @area, @alamat, @lat, @lng, @maps, @aktif)
+  const TULIS_OUTLET = `INSERT INTO outlet (kode, nama, kota, area, alamat, lat, lng, maps, manager, aktif)
+    VALUES (@kode, @nama, @kota, @area, @alamat, @lat, @lng, @maps, @manager, @aktif)
     ON CONFLICT(kode) DO UPDATE SET nama = @nama, kota = @kota, area = @area, alamat = @alamat,
-      lat = @lat, lng = @lng, maps = @maps, aktif = @aktif`;
+      lat = @lat, lng = @lng, maps = @maps, manager = @manager, aktif = @aktif`;
 
   const baris = (o) => ({
     kode: o.kode, nama: o.nama, kota: o.kota, area: o.area, alamat: o.alamat,
     lat: Number.isFinite(o.lat) ? o.lat : null, lng: Number.isFinite(o.lng) ? o.lng : null,
-    maps: o.maps || null, aktif: o.aktif === false ? 0 : 1,
+    maps: o.maps || null, manager: o.manager || null, aktif: o.aktif === false ? 0 : 1,
   });
 
   // Simpanan pertama: seluruh data yang sekarang berlaku dipindahkan dulu, supaya tidak ada yang hilang
@@ -62,6 +62,7 @@ function buatDataOutlet(toko) {
       area: rapi(isian.area),
       alamat: rapi(isian.alamat, 200),
       maps: rapi(isian.maps, 400),
+      manager: rapi(isian.manager, 60),
       aktif: !!isian.aktif,
       lat: null,
       lng: null,
@@ -88,10 +89,10 @@ function buatDataOutlet(toko) {
       const nomor = normalisasiNomor(mentah);
       if (!/^62\d{8,14}$/.test(nomor)) galat.push(`Nomor "${mentah.slice(0, 30)}" tidak valid. Tulis diawali 08 atau 62.`);
       else if (config.pusat.has(nomor)) galat.push(`Nomor ${nomor} sudah dipakai sebagai pusat.`);
-      else if (config.kasir.has(nomor) && config.kasir.get(nomor) !== o.kode) galat.push(`Nomor ${nomor} sudah jadi kasir outlet ${config.kasir.get(nomor)}.`);
+      else if (config.kasir.has(nomor) && config.kasir.get(nomor) !== o.kode) galat.push(`Nomor ${nomor} sudah jadi manager outlet ${config.kasir.get(nomor)}.`);
       else if (!kasir.includes(nomor)) kasir.push(nomor);
     }
-    if (kasir.length > MAKS_KASIR) galat.push(`Maksimal ${MAKS_KASIR} nomor kasir per outlet.`);
+    if (kasir.length > MAKS_KASIR) galat.push(`Maksimal ${MAKS_KASIR} nomor manager per outlet.`);
     return { o, kasir, galat };
   }
 
@@ -111,13 +112,13 @@ function buatDataOutlet(toko) {
       for (const n of kasir) db.prepare('INSERT INTO kasir (nomor, outlet) VALUES (?, ?)').run(n, o.kode);
 
       // Yang dicabut dikabari selagi masih tercatat sebagai staf
-      for (const n of dicabut) toko.kirim(jidDariNomor(n), `Nomor ini tidak lagi terdaftar sebagai kasir ${o.nama} (diubah lewat web pusat).`);
+      for (const n of dicabut) toko.kirim(jidDariNomor(n), `Nomor ini tidak lagi terdaftar sebagai manager ${o.nama} (diubah lewat web pusat).`);
       muat();
       if (!o.aktif) toko.setOutletBuka(o.kode, false);
-      for (const n of ditambah) toko.kirim(jidDariNomor(n), `Nomor ini sekarang terdaftar sebagai kasir ${o.nama}. Balas "bantuan" untuk daftar perintah.`);
+      for (const n of ditambah) toko.kirim(jidDariNomor(n), `Nomor ini sekarang terdaftar sebagai manager ${o.nama}. Balas "bantuan" untuk daftar perintah.`);
       if (kabarKasir) {
-        toko.kirimPusat(`👤 Nomor kasir ${o.nama} diubah lewat web.${ditambah.length ? `\nDitambah: ${ditambah.join(', ')}` : ''}${dicabut.length ? `\nDicabut: ${dicabut.join(', ')}` : ''}`);
-        for (const n of kasir.filter((x) => !ditambah.includes(x))) toko.kirim(jidDariNomor(n), `Daftar nomor kasir ${o.nama} diubah lewat web pusat. Kalau ini tidak kamu ketahui, segera hubungi pusat.`);
+        toko.kirimPusat(`👤 Nomor manager ${o.nama} diubah lewat web.${ditambah.length ? `\nDitambah: ${ditambah.join(', ')}` : ''}${dicabut.length ? `\nDicabut: ${dicabut.join(', ')}` : ''}`);
+        for (const n of kasir.filter((x) => !ditambah.includes(x))) toko.kirim(jidDariNomor(n), `Daftar nomor manager ${o.nama} diubah lewat web pusat. Kalau ini tidak kamu ketahui, segera hubungi pusat.`);
       }
       toko.catat('web', baru ? 'TAMBAH_OUTLET' : 'UBAH_OUTLET', null, `${o.kode} aktif=${o.aktif ? 1 : 0} kasir=${kasir.join(' ')}`);
     })();
