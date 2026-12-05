@@ -1,23 +1,13 @@
 // Semua tanggal dan jam bisnis memakai WIB, tidak tergantung zona waktu server.
-const FORMAT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Jakarta',
-  year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
+// WIB selalu UTC+7 tanpa daylight saving, jadi cukup digeser. Jauh lebih cepat daripada Intl.
+const wib = (date) => new Date(date.getTime() + 7 * 3600 * 1000);
 
-function bagian(date) {
-  return Object.fromEntries(FORMAT.formatToParts(date).map((p) => [p.type, p.value]));
-}
-
-function tanggal(date) {
-  const b = bagian(date);
-  return `${b.year}-${b.month}-${b.day}`;
-}
+const tanggal = (date) => wib(date).toISOString().slice(0, 10);
 
 // Menit sejak 00:00 WIB
 function menitHari(date) {
-  const b = bagian(date);
-  return Number(b.hour) * 60 + Number(b.minute);
+  const d = wib(date);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
 }
 
 function keMenit(jam) {
