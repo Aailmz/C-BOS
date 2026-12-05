@@ -1,7 +1,7 @@
 # Roscik PoS: bot pre-order WhatsApp (prototype)
 
 Customer pre-order lewat WhatsApp, bayar QR statis, lalu ambil di outlet. Satu nomor untuk semua outlet.
-Kasir bekerja lewat WhatsApp, kantor pusat memantau outlet dan menangani komplain lewat web.
+Manager outlet bekerja lewat WhatsApp, owner dan kantor pusat memantau lewat web.
 
 > Status: **prototype**. Menu dan harga sudah diisi dari halaman order Roscik. Outlet di `data/outlet.json` masih **dummy**.
 
@@ -51,10 +51,14 @@ Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`,
 `refund 12`, `habis <kode>`, `ada <kode>`, `habis ayam`, `ada ayam`, `stok`, `terjadwal`, `menu`, `balas 12 <pesan>`, `pindah 12 <outlet>`,
 `terima <outlet> 12`, `tolak <outlet> 12`.
 
-**Pusat (web):** kelola outlet (data, link Maps, nomor kasir, unggah QR; langsung berlaku), ringkasan per outlet (buka/belum, stok habis, pesanan, omzet, pre-order terjadwal), "Perlu perhatian"
-(refund, kasir tidak merespons, pesanan belum tuntas, rating rendah), komplain (baca, lihat foto, balas ke WhatsApp
-customer, tutup), dan rating. Opsional lewat WhatsApp (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`,
-`balas <no> <pesan>`, `selesai <no>`.
+**Owner / pusat (web):** dashboard (omzet, chat jadi pesanan, sorotan, peringkat cabang), halaman per cabang dengan
+nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
+(jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
+rating, "Perlu perhatian", dan data outlet. Angkanya hanya dari pre-order WhatsApp. Opsional lewat WhatsApp
+(`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`.
+
+Orang di outlet yang sekarang disebut **manager** (sementara); nama internal di kode masih `kasir`.
+Data contoh untuk presentasi: `docs/DEMO.md`.
 
 ## Pengingat otomatis
 
