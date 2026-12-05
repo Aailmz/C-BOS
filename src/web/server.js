@@ -1,11 +1,12 @@
-// Dashboard pusat. Satu password, sesi cookie, tanpa dependensi tambahan.
+// Dashboard owner/pusat. Satu password, sesi cookie, tanpa dependensi tambahan.
 // Secara bawaan hanya mendengarkan di 127.0.0.1; dari luar harus lewat reverse proxy HTTPS (lihat docs/DEPLOY.md).
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const tampilan = require('./tampilan');
-const { tambahHari } = require('../waktu');
+const { buatAnalitik } = require('../analitik');
+const { LABEL_STATUS } = require('../toko');
 
 const UMUR_SESI_MS = 12 * 3600 * 1000;
 const MAKS_GAGAL = 5;
@@ -42,6 +43,7 @@ const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
 
 function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
   const { db, petaOutlet } = toko;
+  const analitik = buatAnalitik(toko);
   const sesi = new Map(); // token -> { csrf, sampai }
   const gagal = new Map(); // ip -> { n, sampai }
   const namaOutlet = (k) => petaOutlet.get(k)?.nama || k;
@@ -110,7 +112,7 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
 
   function halamanIsian(res, csrf, { isian, baru, galat, pesan, status = 200 }) {
     const qr = !baru && petaOutlet.has(isian.kode) ? dataOutlet.qr(isian.kode) : null;
-    return kirim(res, status, tampilan.isianOutlet({ isian, baru, galat, pesan, qr, csrf }));
+    return kirim(res, status, tampilan.isianOutlet({ isian, baru, galat, pesan, qr, csrf, info: info() }));
   }
 
   async function unggahQr(req, res, s) {
@@ -156,32 +158,193 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
       .map((b) => ({ waktu: b.waktu, detail: b.detail.slice(b.detail.indexOf(': ') + 2) })),
   }));
 
+  // Dipakai bingkai halaman: lencana komplain dan penanda data contoh
+  const info = () => ({
+    komplainTerbuka: db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE selesai_at IS NULL').get().n,
+    dataContoh: analitik.adaDataContoh(),
+  });
+  const hariDari = (url, bawaan = 30) => ([1, 7, 30].includes(Number(url.searchParams.get('hari'))) ? Number(url.searchParams.get('hari')) : bawaan);
+  const halamanKe = (url) => Math.max(1, Math.min(1000, Number(url.searchParams.get('hal')) || 1));
+  const adaOutlet = (k) => (petaOutlet.has(k) ? k : null);
+  const tanggalSah = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : '');
+  const isiPesanan = (daftar) => daftar.map((p) => ({ ...p, items: toko.itemPesanan(p.id) }));
+  // Grafik harian tetap sebulan walau angka yang dipilih cuma hari ini
+  const rentangGrafik = (r) => (r.hari === 1 ? analitik.rentang(30) : r);
+  const chatHari = (jid, tgl) => db.prepare("SELECT peran, isi, waktu FROM riwayat WHERE jid = ? AND date(waktu, '+7 hours') = ? ORDER BY id LIMIT 300").all(jid, tgl);
+
+  function saringTransaksi(url) {
+    const ambil = (k) => (url.searchParams.get(k) || '').slice(0, 60);
+    const q = { outlet: adaOutlet(ambil('outlet')) || '', status: ambil('status'), metode: ambil('metode'), dari: tanggalSah(ambil('dari')), sampai: tanggalSah(ambil('sampai')), cari: ambil('cari').trim() };
+    const syarat = ["batal_alasan IS NOT 'diubah customer'"];
+    const nilai = {};
+    const pakai = (kolom, k, isi = q[k]) => { syarat.push(kolom); nilai[k] = isi; };
+    if (q.outlet) pakai('outlet = @outlet', 'outlet');
+    if (q.status === 'REFUND') syarat.push('perlu_refund = 1 AND refund_at IS NULL');
+    else if (Object.hasOwn(LABEL_STATUS, q.status)) pakai('status = @status', 'status');
+    if (['QR', 'TUNAI'].includes(q.metode)) pakai('metode = @metode', 'metode');
+    if (q.dari) pakai('tanggal >= @dari', 'dari');
+    if (q.sampai) pakai('tanggal <= @sampai', 'sampai');
+    if (q.cari) {
+      const angka = q.cari.replace(/[\s-]/g, '').replace(/^0/, '62');
+      pakai(/^\d+$/.test(angka) ? 'jid LIKE @cari' : 'nama LIKE @cari', 'cari', `%${/^\d+$/.test(angka) ? angka : q.cari}%`);
+    }
+    return { q: Object.fromEntries(Object.entries(q).filter(([, v]) => v)), where: syarat.join(' AND '), nilai };
+  }
+
   const GET = {
-    '/': (res, url, csrf) => kirim(res, 200, tampilan.ringkasan({
-      tanggal: toko.hariIni(),
-      data: config.outlet.map((o) => ({ o, r: ringkas(o.kode) })),
-      peringatan: db.prepare('SELECT * FROM peringatan WHERE dibaca_at IS NULL ORDER BY id DESC LIMIT 50').all(),
-      riwayat: db.prepare(`SELECT tanggal_ambil, COUNT(*) AS jumlah, SUM(total) AS omzet FROM pesanan
-        WHERE status IN ('DIPROSES','SIAP','DIAMBIL') AND tanggal_ambil BETWEEN ? AND ? GROUP BY tanggal_ambil ORDER BY tanggal_ambil DESC`)
-        .all(tambahHari(toko.hariIni(), -6), toko.hariIni()),
-      komplainTerbuka: db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE selesai_at IS NULL').get().n,
-      cari: (url.searchParams.get('cari') || '').slice(0, 60),
-      csrf,
-      terhubung: statusWa(),
-    })),
+    '/': (res, url, csrf) => {
+      const r = analitik.rentang(hariDari(url));
+      const cabang = analitik.perOutlet(r);
+      return kirim(res, 200, tampilan.dashboard({
+        r,
+        kini: analitik.angka(r),
+        dulu: analitik.angka({ dari: r.sebelumDari, sampai: r.sebelumSampai }),
+        harian: analitik.harian(rentangGrafik(r)),
+        cabang,
+        sorotan: analitik.sorotan(r, cabang),
+        menu: analitik.menuTerlaris(r, 6),
+        bayar: analitik.bayar(r),
+        corong: analitik.corong(r),
+        peringatan: db.prepare('SELECT * FROM peringatan WHERE dibaca_at IS NULL ORDER BY id DESC LIMIT 15').all(),
+        buka: config.outlet.filter((o) => toko.outletSudahBuka(o.kode)).length,
+        jumlahOutlet: config.outlet.length,
+        csrf,
+        terhubung: statusWa(),
+        info: info(),
+      }));
+    },
+
+    '/cabang': (res, url, csrf) => {
+      const r = analitik.rentang(hariDari(url));
+      return kirim(res, 200, tampilan.cabangSemua({
+        r,
+        daftar: analitik.perOutlet(r).map((c) => ({ c, nomor: dataOutlet.nomorKasir(c.o.kode), buka: toko.outletSudahBuka(c.o.kode) })),
+        csrf,
+        info: info(),
+      }));
+    },
 
     '/outlet': (res, url, csrf) => {
       const o = petaOutlet.get(url.searchParams.get('kode'));
       if (!o) return kirim(res, 404, 'Outlet tidak ada.');
-      const pesanan = db.prepare('SELECT * FROM pesanan WHERE outlet = ? AND tanggal_ambil >= ? ORDER BY tanggal_ambil, jam_ambil, id LIMIT 200')
-        .all(o.kode, toko.hariIni()).map((p) => ({ ...p, items: toko.itemPesanan(p.id) }));
-      const r = ringkas(o.kode);
-      return kirim(res, 200, tampilan.outlet({ o, r, pesanan, csrf }));
+      const r = analitik.rentang(hariDari(url));
+      const opsi = { ...r, outlet: o.kode };
+      return kirim(res, 200, tampilan.outlet({
+        o, r,
+        a: analitik.angka(opsi),
+        live: ringkas(o.kode),
+        nomor: dataOutlet.nomorKasir(o.kode),
+        harian: analitik.harian({ ...rentangGrafik(r), outlet: o.kode }),
+        perJam: analitik.perJam(opsi),
+        menu: analitik.menuTerlaris(opsi, 6),
+        bayar: analitik.bayar(opsi),
+        kecepatan: analitik.kecepatan(opsi),
+        alasan: analitik.alasanGagal(opsi),
+        pesanan: isiPesanan(db.prepare('SELECT * FROM pesanan WHERE outlet = ? AND tanggal_ambil >= ? ORDER BY tanggal_ambil, jam_ambil, id LIMIT 100').all(o.kode, toko.hariIni())),
+        komplain: db.prepare('SELECT * FROM komplain WHERE outlet = ? ORDER BY id DESC LIMIT 6').all(o.kode),
+        rating: db.prepare('SELECT * FROM rating WHERE outlet = ? ORDER BY dibuat_at DESC LIMIT 6').all(o.kode),
+        csrf,
+        info: info(),
+      }));
+    },
+
+    '/transaksi': (res, url, csrf) => {
+      const { q, where, nilai } = saringTransaksi(url);
+      const hal = halamanKe(url);
+      const daftar = db.prepare(`SELECT * FROM pesanan WHERE ${where} ORDER BY dibuat_at DESC, id DESC LIMIT 41 OFFSET ${(hal - 1) * 40}`).all(nilai);
+      return kirim(res, 200, tampilan.transaksi({
+        daftar: daftar.slice(0, 40),
+        adaLagi: daftar.length > 40,
+        ringkas: db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN lunas_at IS NOT NULL AND status <> 'BATAL' THEN total END), 0) AS omzet FROM pesanan WHERE ${where}`).get(nilai),
+        q, hal, outletSemua: config.outlet, namaOutlet, csrf, info: info(),
+      }));
+    },
+
+    '/transaksi/detail': (res, url, csrf) => {
+      const p = toko.pesanan(Number(url.searchParams.get('id')) || 0);
+      if (!p) return kirim(res, 404, 'Pesanan tidak ada.');
+      return kirim(res, 200, tampilan.transaksiDetail({
+        p,
+        o: petaOutlet.get(p.outlet),
+        items: toko.itemPesanan(p.id),
+        jejak: db.prepare('SELECT waktu, aksi FROM log_aksi WHERE pesanan_id = ? ORDER BY id').all(p.id).filter((j) => !/KOMPLAIN/.test(j.aksi)),
+        chat: chatHari(p.jid, p.tanggal),
+        rating: db.prepare('SELECT * FROM rating WHERE pesanan_id = ?').get(p.id),
+        komplain: db.prepare('SELECT * FROM komplain WHERE pesanan_id = ? ORDER BY id').all(p.id),
+        csrf,
+        info: info(),
+      }));
+    },
+
+    '/chat': (res, url, csrf) => {
+      const hasil = ['jadi', 'tidak'].includes(url.searchParams.get('hasil')) ? url.searchParams.get('hasil') : '';
+      const tglPilih = tanggalSah(url.searchParams.get('tgl'));
+      const cari = (url.searchParams.get('cari') || '').slice(0, 60).trim();
+      const hal = halamanKe(url);
+      const nilai = {};
+      const luar = [];
+      if (hasil) luar.push(hasil === 'jadi' ? 'pesanan > 0' : 'pesanan = 0');
+      if (tglPilih) { luar.push('tgl = @tgl'); nilai.tgl = tglPilih; }
+      if (cari) {
+        const angka = cari.replace(/[\s-]/g, '').replace(/^0/, '62');
+        luar.push(/^\d+$/.test(angka) ? 'jid LIKE @cari' : 'nama LIKE @cari');
+        nilai.cari = `%${/^\d+$/.test(angka) ? angka : cari}%`;
+      }
+      // Satu percakapan = satu customer pada satu hari (WIB)
+      const dasar = `SELECT c.*, pl.nama,
+          (SELECT COUNT(*) FROM pesanan o WHERE o.jid = c.jid AND o.tanggal = c.tgl AND o.batal_alasan IS NOT 'diubah customer') AS pesanan
+        FROM (SELECT jid, date(waktu, '+7 hours') AS tgl, MIN(waktu) AS mulai, COUNT(*) AS n, MIN(CASE WHEN peran = 'user' THEN id END) AS awal
+              FROM riwayat GROUP BY jid, tgl HAVING awal IS NOT NULL) c
+        LEFT JOIN pelanggan pl ON pl.jid = c.jid`;
+      const where = luar.length ? `WHERE ${luar.join(' AND ')}` : '';
+      const daftar = db.prepare(`SELECT x.*, r.isi AS pertama FROM (SELECT * FROM (${dasar}) ${where} ORDER BY mulai DESC LIMIT 41 OFFSET ${(hal - 1) * 40}) x JOIN riwayat r ON r.id = x.awal`).all(nilai);
+      const q = Object.fromEntries(Object.entries({ hasil, tgl: tglPilih, cari }).filter(([, v]) => v));
+      return kirim(res, 200, tampilan.chatSemua({
+        daftar: daftar.slice(0, 40),
+        adaLagi: daftar.length > 40,
+        ringkas: db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(pesanan > 0), 0) AS jadi FROM (${dasar}) ${where}`).get(nilai),
+        q, hal, csrf, info: info(),
+      }));
+    },
+
+    '/chat/detail': (res, url, csrf) => {
+      const jid = (url.searchParams.get('jid') || '').slice(0, 80);
+      const tglPilih = tanggalSah(url.searchParams.get('tgl'));
+      const chat = jid && tglPilih ? chatHari(jid, tglPilih) : [];
+      if (!chat.length) return kirim(res, 404, 'Percakapan tidak ada.');
+      return kirim(res, 200, tampilan.chatDetail({
+        jid, tanggal: tglPilih, chat,
+        nama: db.prepare('SELECT nama FROM pelanggan WHERE jid = ?').get(jid)?.nama,
+        pesanan: db.prepare('SELECT * FROM pesanan WHERE jid = ? AND tanggal = ? ORDER BY id').all(jid, tglPilih),
+        csrf,
+        info: info(),
+      }));
+    },
+
+    '/analitik': (res, url, csrf) => {
+      const r = analitik.rentang(hariDari(url));
+      const outletDipilih = adaOutlet(url.searchParams.get('outlet'));
+      const opsi = { ...r, outlet: outletDipilih };
+      return kirim(res, 200, tampilan.analitik({
+        r, outletDipilih, outletSemua: config.outlet,
+        kini: analitik.angka(opsi),
+        perJam: analitik.perJam(opsi),
+        perHari: analitik.perHari({ ...rentangGrafik(r), outlet: outletDipilih }),
+        menu: analitik.menuTerlaris(opsi),
+        bayar: analitik.bayar(opsi),
+        alasan: analitik.alasanGagal(opsi),
+        kecepatan: analitik.kecepatan(opsi),
+        corong: outletDipilih ? null : analitik.corong(r),
+        cabang: outletDipilih ? null : analitik.perOutlet(r),
+        csrf,
+        info: info(),
+      }));
     },
 
     '/kelola': (res, url, csrf) => kirim(res, 200, tampilan.kelola({
-      daftar: config.outlet.map((o) => ({ o, kasir: dataOutlet.nomorKasir(o.kode), qr: dataOutlet.qr(o.kode) })),
+      daftar: config.outlet.map((o) => ({ o, nomor: dataOutlet.nomorKasir(o.kode), qr: dataOutlet.qr(o.kode) })),
       csrf,
+      info: info(),
     })),
 
     '/kelola/edit': (res, url, csrf) => {
@@ -205,6 +368,7 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
       selesai: komplainDenganBalasan(db.prepare('SELECT * FROM komplain WHERE selesai_at IS NOT NULL ORDER BY selesai_at DESC LIMIT 20').all()),
       namaOutlet,
       csrf,
+      info: info(),
       pesan: { terkirim: 'Balasan masuk antrean kirim.', ditutup: 'Komplain ditutup.' }[url.searchParams.get('ok')],
     })),
 
@@ -216,13 +380,21 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
       return kirim(res, 200, fs.readFileSync(file), { 'Content-Type': 'image/jpeg' });
     },
 
-    '/rating': (res, url, csrf) => kirim(res, 200, tampilan.rating({
-      perOutlet: db.prepare(`SELECT outlet, AVG(nilai) AS rata, COUNT(*) AS n, SUM(nilai <= 3) AS rendah FROM rating
-        WHERE tanggal >= ? GROUP BY outlet ORDER BY rata, n DESC`).all(tambahHari(toko.hariIni(), -29)),
-      terbaru: db.prepare('SELECT * FROM rating ORDER BY dibuat_at DESC LIMIT 50').all(),
-      namaOutlet,
-      csrf,
-    })),
+    '/rating': (res, url, csrf) => {
+      const r = analitik.rentang(hariDari(url));
+      const nilai = [r.dari, r.sampai];
+      const hitung = new Map(db.prepare('SELECT nilai, COUNT(*) AS n FROM rating WHERE tanggal BETWEEN ? AND ? GROUP BY nilai').all(...nilai).map((x) => [x.nilai, x.n]));
+      return kirim(res, 200, tampilan.rating({
+        r,
+        sebaran: [5, 4, 3, 2, 1].map((n) => ({ nilai: n, n: hitung.get(n) || 0 })),
+        perOutlet: db.prepare(`SELECT outlet, AVG(nilai) AS rata, COUNT(*) AS n, SUM(nilai <= 3) AS rendah FROM rating
+          WHERE tanggal BETWEEN ? AND ? GROUP BY outlet ORDER BY rata, n DESC`).all(...nilai),
+        terbaru: db.prepare('SELECT * FROM rating ORDER BY dibuat_at DESC LIMIT 50').all(),
+        namaOutlet,
+        csrf,
+        info: info(),
+      }));
+    },
   };
 
   const POST = {
@@ -232,7 +404,7 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
     },
     '/kelola/simpan': (res, form, s) => {
       const baru = form.get('baru') === '1';
-      const isian = Object.fromEntries(['kode', 'nama', 'kota', 'area', 'alamat', 'maps', 'lat', 'lng', 'kasir'].map((k) => [k, form.get(k) || '']));
+      const isian = Object.fromEntries(['kode', 'nama', 'kota', 'area', 'alamat', 'maps', 'lat', 'lng', 'manager', 'kasir'].map((k) => [k, form.get(k) || '']));
       isian.aktif = form.get('aktif') === '1';
       const hasil = dataOutlet.simpan(isian, { baru });
       if (hasil.galat) return halamanIsian(res, s.csrf, { isian, baru, galat: hasil.galat, status: 400 });
