@@ -300,6 +300,8 @@ async function buatDataContoh({ dirData, outlet, sekarang = new Date(), hari = 3
       const isi = satu([
         'ayamnya agak gosong di bagian paha', 'sambalnya ketinggalan padahal udah dibayar', 'pesanan saya kurang 1 nasi', 'ayamnya kurang matang di dalam',
         'nunggunya lama banget padahal udah datang sesuai jam', 'dapet rasa original padahal pesennya western', 'ayamnya udah dingin pas diambil', 'minumnya ga dikasih',
+        'sausnya tumpah di kantong', 'struk sama isinya ga sama', 'ayamnya ada bagian yang masih merah', 'sambal korek diganti sambal lain tanpa dikasih tau',
+        'petugasnya bilang pesanan saya belum masuk padahal udah transfer',
       ]);
       await chat(c, `kak mau komplain, ${isi}`, [panggil('komplain', { isi })]);
       const k = db.prepare('SELECT * FROM komplain ORDER BY id DESC LIMIT 1').get();
@@ -326,7 +328,9 @@ async function buatDataContoh({ dirData, outlet, sekarang = new Date(), hari = 3
         await chat(c, satu([`${nilai}`, `${nilai} kak`, `${nilai} mantap`, `${nilai} enak banget ayamnya`, `${nilai}, sambelnya juara`, `${nilai} cepet pelayanannya`, '⭐'.repeat(nilai)]), []);
       } else {
         await chat(c, `${nilai}`, []);
-        await chat(c, satu(['antrinya lama kak', 'ayamnya agak kering', 'sambalnya kurang banyak', 'udah dingin pas sampe rumah', 'pesanan sempet kelewat sama mbaknya']), []);
+        await chat(c, satu(['antrinya lama kak', 'ayamnya agak kering', 'sambalnya kurang banyak', 'udah dingin pas sampe rumah', 'pesanan sempet kelewat sama mbaknya',
+          'nunggu 20 menit padahal udah sesuai jam', 'bumbunya kurang meresap hari ini', 'nasinya agak keras', 'kemasannya bocor kuahnya', 'kulitnya kurang garing',
+          'porsinya terasa lebih kecil dari biasanya', 'parkirnya susah jadi ribet', 'sendoknya ga dikasih']), []);
       }
     } else if (mungkin(0.12)) {
       maju(antara(20, 90));
