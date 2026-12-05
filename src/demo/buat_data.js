@@ -81,6 +81,10 @@ async function buatDataContoh({ dirData, outlet, sekarang = new Date(), hari = 3
   config.dirStiker = path.join(dirQr, 'tanpa-stiker');
 
   const db = bukaDb(':memory:');
+  // Puluhan ribu giliran: query yang sama cukup disiapkan sekali
+  const siapkan = db.prepare.bind(db);
+  const tersimpan = new Map();
+  db.prepare = (sql) => tersimpan.get(sql) || tersimpan.set(sql, siapkan(sql)).get(sql);
   for (const o of outlet) {
     db.prepare('INSERT INTO outlet (kode, nama, kota, area, alamat, lat, lng, maps, manager, aktif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)')
       .run(o.kode, o.nama, o.kota, o.area, o.alamat, o.lat, o.lng, o.maps, o.manager);
@@ -343,7 +347,8 @@ async function buatDataContoh({ dirData, outlet, sekarang = new Date(), hari = 3
     const lama = antara(w.cek[0], w.cek[1]) + (mungkin(w.lambat * 0.6) ? antara(6, 15) : 0);
     for (let sisa = lama; sisa > 0; sisa -= 6) {
       maju(Math.min(6, sisa));
-      tugas();
+      // Pengingat pertama baru ada sesudah 5 menit
+      if (lama >= 5) tugas();
     }
     await manager(p.outlet, `lunas ${p.nomor}`);
     return masihJalan(p).status === 'DIPROSES';
