@@ -12,6 +12,7 @@
     "sim": "node src/sim.js",
     "cek-ai": "node src/cek_ai.js",
     "backup": "node alat/backup.js",
+    "demo-isi": "node alat/data_demo.js",
     "test": "node --test"
   },
   "dependencies": {
