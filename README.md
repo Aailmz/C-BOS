@@ -58,6 +58,13 @@ nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pes
 rekomendasi customer, "Perlu perhatian", dan data outlet. Angkanya hanya dari pre-order WhatsApp. Opsional lewat WhatsApp
 (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`.
 
+**Tanya AI (web):** tombol di pojok kanan bawah untuk berkonsultasi soal angka, cabang, menu, dan komplain. Isi
+`AI_KONSUL_API_KEY` di `.env` (DeepSeek); kalau kosong dipakai `AI_*`, kalau dua-duanya kosong tombolnya tidak muncul.
+Yang dikirim ke penyedia AI di setiap pertanyaan: ringkasan angka per cabang, daftar menu terjual, serta isi komplain
+dan ulasan 30 hari terakhir. Nama dan nomor customer tidak dikirim (deretan nomor di dalam teks disamarkan), tetapi
+nama yang ditulis customer di dalam komplain atau ulasan tetap ikut. AI hanya menjawab, tidak bisa mengubah data.
+Riwayatnya hilang saat keluar atau bot direstart.
+
 Orang di outlet yang sekarang disebut **manager** (sementara); nama internal di kode masih `kasir`.
 Data contoh untuk presentasi: `docs/DEMO.md`.
 

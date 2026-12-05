@@ -1,4 +1,5 @@
-// HTML dashboard owner, dirender di server tanpa JavaScript. Semua isi dari database WAJIB lewat esc().
+// HTML dashboard owner, dirender di server. JavaScript hanya untuk panel konsultasi AI (klien/konsul.js).
+// Semua isi dari database WAJIB lewat esc().
 const { rp, kode, LABEL_STATUS } = require('../toko');
 const { esc, batang, peringkat, bagi, ringkasRp } = require('./grafik');
 const CSS = require('./gaya');
@@ -27,17 +28,30 @@ const metode = (m) => (m === 'TUNAI' ? 'Cash' : 'QR');
 const MENU = [['/', 'Dashboard'], ['/cabang', 'Cabang'], ['/transaksi', 'Transaksi'], ['/chat', 'Chat customer'], ['/analitik', 'Analitik'],
   ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/kelola', 'Data outlet']];
 
-// info: { komplainTerbuka, dataContoh }
+const SARAN_KONSUL = ['Cabang mana yang paling perlu diperhatikan?', 'Apa keluhan yang paling sering muncul?', 'Bagaimana cara menaikkan omzet minggu depan?'];
+const panelKonsul = (model, csrf) => `<div class="konsul" data-csrf="${csrf}">
+<section class="konsul-panel" aria-label="Konsultasi AI" hidden>
+<header><div><b>Konsultasi AI</b><small>${esc(model)}</small></div><button type="button" data-aksi="hapus">Hapus obrolan</button><button type="button" data-aksi="tutup" aria-label="Tutup">✕</button></header>
+<div class="konsul-isi" aria-live="polite"><div class="konsul-saran"><p class="redup">Tanya soal penjualan, cabang, menu, atau komplain. Jawaban AI bisa keliru, cek lagi angkanya sebelum mengambil keputusan.</p>${SARAN_KONSUL.map((s) => `<button type="button">${s}</button>`).join('')}</div></div>
+<form><textarea maxlength="500" rows="2" placeholder="Tulis pertanyaan..." aria-label="Pertanyaan" required></textarea><button>Kirim</button></form>
+</section>
+<button type="button" class="konsul-buka" aria-expanded="false">✦ Tanya AI</button>
+</div>
+<script src="/konsul.js" defer></script>`;
+
+// info: { komplainTerbuka, dataContoh, konsul }
 function halaman({ judul, aktif, csrf, isi, info = {}, segarkan = false }) {
   const menu = MENU.map(([href, label]) => `<a href="${href}"${aktif === href ? ' aria-current="page"' : ''}>${label}${href === '/komplain' && info.komplainTerbuka ? `<span class="lencana">${info.komplainTerbuka}</span>` : ''}</a>`).join('');
   const badan = csrf
     ? `<div class="bingkai"><nav class="sisi"><div class="merek">Ros<b>cik</b><small>Pre-order WhatsApp</small></div>${menu}
 <form method="post" action="/keluar"><input type="hidden" name="csrf" value="${csrf}"><button>Keluar</button></form></nav>
-<main class="isi">${info.dataContoh ? '<p class="contoh"><b>Data contoh.</b> Transaksi, customer, chat, dan nama manager di sini dibuat untuk presentasi, bukan penjualan sungguhan.</p>' : ''}${isi}</main></div>`
+<main class="isi">${info.dataContoh ? '<p class="contoh"><b>Data contoh.</b> Transaksi, customer, chat, dan nama manager di sini dibuat untuk presentasi, bukan penjualan sungguhan.</p>' : ''}${isi}</main></div>${info.konsul ? panelKonsul(info.konsul, csrf) : ''}`
     : `<main>${isi}</main>`;
+  // Dengan panel AI, penyegaran diatur skripnya supaya tidak memotong obrolan
+  const lewatSkrip = segarkan && !!info.konsul;
   return `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${segarkan ? '<meta http-equiv="refresh" content="60">' : ''}<title>${esc(judul)} | Roscik</title><style>${CSS}</style></head><body>${badan}</body></html>`;
+${segarkan && !lewatSkrip ? '<meta http-equiv="refresh" content="60">' : ''}<title>${esc(judul)} | Roscik</title><style>${CSS}</style></head><body${lewatSkrip ? ' data-segarkan="1"' : ''}>${badan}</body></html>`;
 }
 
 const login = (galat) => halaman({

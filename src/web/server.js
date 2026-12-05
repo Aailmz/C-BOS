@@ -7,6 +7,10 @@ const crypto = require('crypto');
 const tampilan = require('./tampilan');
 const { buatAnalitik } = require('../analitik');
 const { LABEL_STATUS } = require('../toko');
+const { buatLLM } = require('../agen/llm');
+const { buatKonsul, MAKS_PERTANYAAN } = require('../konsul');
+
+const SKRIP_KONSUL = fs.readFileSync(path.join(__dirname, 'klien', 'konsul.js'));
 
 const UMUR_SESI_MS = 12 * 3600 * 1000;
 const MAKS_GAGAL = 5;
@@ -41,9 +45,14 @@ const acak = () => crypto.randomBytes(32).toString('hex');
 const sidik = (x) => crypto.createHash('sha256').update(String(x)).digest();
 const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
 
-function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
+function buatWeb({
+  toko, pusat, dataOutlet, config, statusWa = () => true,
+  // Batas waktu dipendekkan supaya (dengan satu percobaan ulang) tidak diputus lebih dulu oleh proxy
+  llmKonsul = buatLLM({ ai: config.aiKonsul }, { batasMs: 45000 }),
+}) {
   const { db, petaOutlet } = toko;
   const analitik = buatAnalitik(toko);
+  const konsul = llmKonsul && buatKonsul({ toko, pusat, llm: llmKonsul });
   const sesi = new Map(); // token -> { csrf, sampai }
   const gagal = new Map(); // ip -> { n, sampai }
   const namaOutlet = (k) => petaOutlet.get(k)?.nama || k;
@@ -73,7 +82,7 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
   function kirim(res, status, isi, header = {}) {
     res.writeHead(status, {
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Cache-Control': 'no-store',
@@ -82,6 +91,7 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
     res.end(isi);
   }
   const alihkan = (res, ke, header = {}) => kirim(res, 303, '', { Location: ke, ...header });
+  const kirimJson = (res, status, data) => kirim(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8' });
 
   const bacaForm = (req) => new Promise((resolve, reject) => {
     let isi = '';
@@ -158,8 +168,9 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
       .map((b) => ({ waktu: b.waktu, detail: b.detail.slice(b.detail.indexOf(': ') + 2) })),
   }));
 
-  // Dipakai bingkai halaman: lencana komplain dan penanda data contoh
+  // Dipakai bingkai halaman: lencana komplain, penanda data contoh, dan panel konsultasi AI
   const info = () => ({
+    konsul: konsul ? config.aiKonsul?.model || 'AI' : null,
     komplainTerbuka: db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE selesai_at IS NULL').get().n,
     dataContoh: analitik.adaDataContoh(),
   });
@@ -397,7 +408,31 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
     },
   };
 
+  // Riwayat konsultasi disimpan di sesi login: hilang saat keluar atau bot direstart
+  async function tanyaKonsul(res, form, token) {
+    if (!konsul) return kirimJson(res, 404, { galat: 'AI belum diatur.' });
+    const s = sesi.get(token);
+    const pertanyaan = String(form.get('pesan') || '').trim().slice(0, MAKS_PERTANYAAN);
+    if (!pertanyaan) return kirimJson(res, 400, { galat: 'Pertanyaannya masih kosong.' });
+    if (s.sibuk) return kirimJson(res, 429, { galat: 'Jawaban sebelumnya masih dikerjakan.' });
+    s.sibuk = true;
+    try {
+      s.konsul ||= [];
+      return kirimJson(res, 200, { jawaban: await konsul.tanya(s.konsul, pertanyaan) });
+    } catch (err) {
+      console.error('⚠️  Konsultasi AI gagal:', err.message);
+      return kirimJson(res, 502, { galat: 'AI sedang tidak bisa dihubungi. Coba lagi sebentar.' });
+    } finally {
+      s.sibuk = false;
+    }
+  }
+
   const POST = {
+    '/konsul': (res, form, s) => tanyaKonsul(res, form, s.token),
+    '/konsul/hapus': (res, form, s) => {
+      sesi.get(s.token).konsul = [];
+      return kirimJson(res, 200, {});
+    },
     '/komplain/balas': (res, form) => {
       const terkirim = pusat.balasKomplain(Number(form.get('id')), String(form.get('pesan') || '').trim().slice(0, 500), 'web');
       alihkan(res, terkirim ? '/komplain?ok=terkirim' : '/komplain');
@@ -429,7 +464,11 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
     if (url.pathname === '/login') return req.method === 'POST' ? masuk(req, res) : kirim(res, 200, tampilan.login());
 
     const s = sesiDari(req);
-    if (!s) return alihkan(res, '/login');
+    // Panel konsultasi memanggil lewat fetch: beri jawaban yang bisa dibacanya, bukan halaman login
+    if (!s) return url.pathname.startsWith('/konsul') ? kirimJson(res, 401, { galat: 'Sesi berakhir. Muat ulang halaman.' }) : alihkan(res, '/login');
+
+    if (req.method === 'GET' && url.pathname === '/konsul.js') return kirim(res, 200, SKRIP_KONSUL, { 'Content-Type': 'text/javascript; charset=utf-8' });
+    if (req.method === 'GET' && url.pathname === '/konsul') return kirimJson(res, 200, { riwayat: sesi.get(s.token).konsul || [] });
 
     if (req.method === 'POST' && url.pathname === '/kelola/qr') return unggahQr(req, res, s);
     if (req.method === 'GET' && GET[url.pathname]) return GET[url.pathname](res, url, s.csrf);

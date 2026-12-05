@@ -14,7 +14,7 @@ a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}
 .sisi a[aria-current]{background:var(--kuning);color:#1d1b17;font-weight:700}
 .sisi .lencana{background:var(--merah);color:#fff;border-radius:99px;font-size:11px;padding:0 7px;line-height:18px;font-weight:700}
 .sisi form{margin-top:auto}.sisi button{width:100%;background:transparent;border:1px solid #4a443b;color:#e9e4d8;font-weight:500}
-.isi{padding:22px 26px 48px;max-width:1280px;width:100%}
+.isi{padding:22px 26px 84px;max-width:1280px;width:100%}
 .contoh{background:#fff4c2;border:1px solid #e8cf55;border-radius:10px;padding:9px 14px;margin:0 0 16px;font-size:13.5px}
 .judul{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 h1{font-size:24px;margin:0;letter-spacing:-.02em}h2{font-size:15.5px;margin:0 0 12px}
@@ -92,12 +92,30 @@ img.qr,img.bukti{max-width:240px;border:1px solid var(--garis);border-radius:8px
 .masuk{max-width:360px;margin:14vh auto;padding:26px;background:#fff;border:1px solid var(--garis);border-radius:16px}
 .masuk input{width:100%;margin-bottom:10px}.masuk button{width:100%}.masuk .merek{margin:0 0 16px}.masuk .merek b{color:var(--merah)}.masuk .merek small{color:var(--redup)}
 details summary{cursor:pointer;color:var(--redup);font-size:13px;margin-top:8px}
+.konsul{position:fixed;right:18px;bottom:18px;z-index:10;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.konsul-buka{background:var(--sisi);border-color:var(--sisi);color:var(--kuning);border-radius:99px;padding:12px 20px;box-shadow:0 6px 18px #0004}
+.konsul-panel{width:min(390px,calc(100vw - 36px));height:min(560px,calc(100vh - 100px));background:var(--kartu);border:1px solid var(--garis);border-radius:16px;box-shadow:0 12px 40px #0003;display:flex;flex-direction:column;overflow:hidden}
+.konsul-panel[hidden],.konsul-saran[hidden]{display:none}
+.konsul-panel header{display:flex;align-items:center;gap:6px;padding:10px 12px;background:var(--sisi);color:#fff}
+.konsul-panel header div{margin-right:auto;line-height:1.25}.konsul-panel header small{display:block;color:#b9b2a4;font-size:11.5px}
+.konsul-panel header button{background:transparent;border:1px solid #4a443b;color:#e9e4d8;font-weight:500;font-size:12.5px;padding:4px 9px}
+.konsul-isi{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#faf8f3}
+.konsul-saran{display:grid;gap:7px}.konsul-saran p{margin:0 0 3px}
+.konsul-saran button{background:#fff;border-color:var(--garis);font-weight:500;font-size:13.5px;text-align:left}
+.konsul-pesan{max-width:88%;padding:8px 11px;border-radius:11px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.konsul-pesan.saya{align-self:flex-end;background:#fff0b8}
+.konsul-pesan.ai{align-self:flex-start;background:#fff;border:1px solid var(--garis)}
+.konsul-pesan.tunggu{color:var(--redup);font-style:italic}
+.konsul-pesan.galat{align-self:stretch;max-width:none;background:#fdecea;color:var(--awas)}
+.konsul-panel form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--garis);align-items:flex-end}
+.konsul-panel textarea{min-height:0;resize:none;flex:1}
+.konsul-panel button:disabled{opacity:.5;cursor:default}
 @media (max-width:980px){.k8,.k6,.k4{grid-column:span 12}}
 @media (max-width:760px){
 .bingkai{display:block}
 .sisi{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:10px;align-items:center}
 .merek{margin:0 8px 0 0;white-space:nowrap}.merek small{display:none}
 .sisi a{white-space:nowrap}.sisi form{margin:0 0 0 auto}
-.isi{padding:14px 12px 40px}.bubble{max-width:90%}.waktu-baris li{grid-template-columns:1fr}
+.isi{padding:14px 12px 84px}.konsul{right:12px;bottom:12px}.bubble{max-width:90%}.waktu-baris li{grid-template-columns:1fr}
 }
 `;

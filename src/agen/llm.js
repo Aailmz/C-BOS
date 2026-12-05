@@ -7,7 +7,7 @@ function buatLLM(config, { fetchFn = fetch, batasMs = 60000 } = {}) {
     const res = await fetchFn(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.ai.key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: config.ai.model, messages, tools, tool_choice: 'auto', temperature: 0.5 }),
+      body: JSON.stringify({ model: config.ai.model, messages, ...(tools ? { tools, tool_choice: 'auto' } : {}), temperature: 0.5 }),
       signal: AbortSignal.timeout(batasMs),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);

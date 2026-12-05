@@ -126,6 +126,14 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
   const jedaBalas = Number(env.JEDA_BALAS_DETIK || 2);
   if (!(jedaBalas >= 0 && jedaBalas <= 30)) throw new Error('JEDA_BALAS_DETIK harus 0 sampai 30');
 
+  const ai = env.AI_API_KEY && env.AI_BASE_URL && env.AI_MODEL
+    ? { key: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model: env.AI_MODEL }
+    : null;
+  // Konsultasi owner di web. Diisi AI_KONSUL_API_KEY = DeepSeek (atau lainnya); kosong = ikut AI bot.
+  const aiKonsul = env.AI_KONSUL_API_KEY
+    ? { key: env.AI_KONSUL_API_KEY, baseUrl: env.AI_KONSUL_BASE_URL || 'https://api.deepseek.com', model: env.AI_KONSUL_MODEL || 'deepseek-flash' }
+    : ai;
+
   return {
     web,
     menu,
@@ -144,9 +152,8 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     dirStiker: path.join(dirData, 'stiker'),
     dirBukti: path.join(AKAR, 'runtime', 'bukti'),
     dbPath: path.resolve(AKAR, env.DB_PATH || 'runtime/roscik.db'),
-    ai: env.AI_API_KEY && env.AI_BASE_URL && env.AI_MODEL
-      ? { key: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model: env.AI_MODEL }
-      : null,
+    ai,
+    aiKonsul,
   };
 }
 
