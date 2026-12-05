@@ -11,6 +11,9 @@ function normalisasiNomor(nomor) {
   return String(nomor || '').split('@')[0].split(':')[0].replace(/\D/g, '').replace(/^0/, '62');
 }
 
+// Awalan nomor data contoh. 0800 bukan nomor seluler, jadi tidak mungkin milik pengguna WhatsApp.
+const AWALAN_CONTOH = '62800';
+
 const jidDariNomor = (nomor) => `${normalisasiNomor(nomor)}@s.whatsapp.net`;
 
 function bacaJson(file) {
@@ -147,4 +150,4 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
   };
 }
 
-module.exports = { muatConfig, normalisasiNomor, jidDariNomor, KATEGORI };
+module.exports = { muatConfig, normalisasiNomor, jidDariNomor, KATEGORI, AWALAN_CONTOH };

@@ -59,6 +59,7 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
     if (pesan.bagian) pesan.teks = baru.map((b) => b.teks).join('\n');
     if (peran(pesan).jenis === 'customer') {
       if (pesan.teks && !pesan.media) toko.ingat(pesan.jid, 'user', pesan.teks);
+      if (pesan.media === 'gambar') toko.ingat(pesan.jid, 'user', `[mengirim foto]${pesan.teks ? ` ${pesan.teks}` : ''}`);
       sapaDenganStiker(pesan);
     }
     return arahkan(pesan, { bolehAI: !!ai, agen: !!agen });

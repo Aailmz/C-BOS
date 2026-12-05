@@ -4,6 +4,7 @@ const path = require('path');
 const baileys = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
 const { redamLog } = require('./redam_log');
+const { AWALAN_CONTOH } = require('./config');
 
 redamLog();
 
@@ -137,6 +138,8 @@ function buatWhatsApp({ dirAuth, dirBukti, onPesan }) {
   }
 
   async function kirimSatu({ tujuan, teks, gambar }) {
+    // Nomor data contoh: dianggap terkirim, tidak diteruskan ke WhatsApp
+    if (tujuan.startsWith(AWALAN_CONTOH)) return;
     if (!tersambung) throw new Error('belum terhubung');
     if (gambar?.endsWith('.webp')) {
       // Stiker yang gagal tidak boleh menahan pesan sesudahnya (misalnya QR)

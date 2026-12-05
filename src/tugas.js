@@ -2,6 +2,7 @@
 // Pengingat hanya bertanya. Status pesanan tidak pernah diubah sendiri, kecuali kedaluwarsa karena belum dibayar.
 const { rp, kode, LABEL_STATUS } = require('./toko');
 const { menitHari, keMenit, dariMenit } = require('./waktu');
+const { AWALAN_CONTOH } = require('./config');
 
 const MENIT = 60 * 1000;
 const JEDA_INGATKAN_MENIT = 5;
@@ -52,8 +53,8 @@ function jalankanTugas(toko) {
       if (p.jumlah_diingatkan < MAKS_INGATKAN) {
         toko.kirimKasir(p.outlet, `⏳ ${p.nama} menunggu konfirmasi bayar ${kode(p.nomor)} (${rp(p.total)}). Masuk: lunas ${p.nomor} | tidak masuk: batal ${p.nomor} <alasan>`);
       } else {
-        toko.kirimPusat(`⚠️ Kasir ${namaOutlet(p.outlet)} belum merespons pembayaran ${kode(p.nomor)} (${p.nama}, ${rp(p.total)}).`);
-        toko.kirim(p.jid, `Maaf Kak, kasir belum sempat mengecek pembayaran ${kode(p.nomor)}. Sudah kami teruskan ke pusat 🙏`);
+        toko.kirimPusat(`⚠️ Manager ${namaOutlet(p.outlet)} belum merespons pembayaran ${kode(p.nomor)} (${p.nama}, ${rp(p.total)}).`);
+        toko.kirim(p.jid, `Maaf Kak, manager belum sempat mengecek pembayaran ${kode(p.nomor)}. Sudah kami teruskan ke pusat 🙏`);
       }
     }
 
@@ -71,7 +72,7 @@ function jalankanTugas(toko) {
       const ke = giliran(`telat:${p.id}`, TELAT.maks + 1, TELAT.jedaMenit);
       if (!ke) continue;
       if (ke <= TELAT.maks) toko.kirimKasir(p.outlet, `⏰ ${kode(p.nomor)} (${p.nama}) sudah lewat jam ambil ${p.jam_ambil} dan belum "siap". Kalau sudah, balas: siap ${p.nomor}`);
-      else toko.kirimPusat(`⚠️ Kasir ${namaOutlet(p.outlet)} belum menandai siap ${kode(p.nomor)} (${p.nama}), jam ambil ${p.jam_ambil}.`);
+      else toko.kirimPusat(`⚠️ Manager ${namaOutlet(p.outlet)} belum menandai siap ${kode(p.nomor)} (${p.nama}), jam ambil ${p.jam_ambil}.`);
     }
 
     // Sudah siap tapi belum ditandai diambil. Yang jatuh tempo bersamaan digabung jadi satu pesan per outlet.
@@ -125,7 +126,7 @@ function jalankanTugas(toko) {
     }
 
     db.prepare('DELETE FROM pengingat WHERE terakhir < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
-    db.prepare('DELETE FROM riwayat WHERE waktu < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
+    db.prepare(`DELETE FROM riwayat WHERE waktu < ? AND jid NOT LIKE '${AWALAN_CONTOH}%'`).run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
     db.prepare('DELETE FROM pesan_masuk WHERE diterima_at < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
   })();
 }
