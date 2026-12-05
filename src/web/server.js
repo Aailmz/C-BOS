@@ -383,12 +383,12 @@ function buatWeb({ toko, pusat, dataOutlet, config, statusWa = () => true }) {
     '/rating': (res, url, csrf) => {
       const r = analitik.rentang(hariDari(url));
       const nilai = [r.dari, r.sampai];
-      const hitung = new Map(db.prepare('SELECT nilai, COUNT(*) AS n FROM rating WHERE tanggal BETWEEN ? AND ? GROUP BY nilai').all(...nilai).map((x) => [x.nilai, x.n]));
+      const hitung = new Map(db.prepare('SELECT rekomendasi, COUNT(*) AS n FROM rating WHERE tanggal BETWEEN ? AND ? GROUP BY rekomendasi').all(...nilai).map((x) => [x.rekomendasi, x.n]));
       return kirim(res, 200, tampilan.rating({
         r,
-        sebaran: [5, 4, 3, 2, 1].map((n) => ({ nilai: n, n: hitung.get(n) || 0 })),
-        perOutlet: db.prepare(`SELECT outlet, AVG(nilai) AS rata, COUNT(*) AS n, SUM(nilai <= 3) AS rendah FROM rating
-          WHERE tanggal BETWEEN ? AND ? GROUP BY outlet ORDER BY rata, n DESC`).all(...nilai),
+        sebaran: [1, 0].map((suka) => ({ suka, n: hitung.get(suka) || 0 })),
+        perOutlet: db.prepare(`SELECT outlet, 100.0 * AVG(rekomendasi) AS persen, COUNT(*) AS n, SUM(rekomendasi = 0) AS tidak FROM rating
+          WHERE tanggal BETWEEN ? AND ? GROUP BY outlet ORDER BY persen, n DESC`).all(...nilai),
         terbaru: db.prepare('SELECT * FROM rating ORDER BY dibuat_at DESC LIMIT 50').all(),
         namaOutlet,
         csrf,

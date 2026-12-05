@@ -13,11 +13,11 @@ const MENIT = 60 * 1000;
 
 // Perbedaan antar cabang dibuat-buat supaya grafiknya berarti
 const WATAK = {
-  GDL: { ramai: 1.25, cash: 0.28, cek: [1, 5], lambat: 0.03, komplain: 0.015, rating: [1, 2, 5, 22, 70], tren: 0.1 },
-  KKS: { ramai: 1.15, cash: 0.46, cek: [1, 7], lambat: 0.06, komplain: 0.025, rating: [1, 2, 7, 28, 62], tren: 0.05 },
-  RDS: { ramai: 0.95, cash: 0.3, cek: [1, 4], lambat: 0.02, komplain: 0.008, rating: [0, 0, 2, 12, 86], tren: 0.15 },
-  JTJ: { ramai: 0.65, cash: 0.35, cek: [1, 8], lambat: 0.05, komplain: 0.02, rating: [1, 2, 6, 25, 66], tren: 0.55 },
-  KYP: { ramai: 0.75, cash: 0.33, cek: [2, 12], lambat: 0.18, komplain: 0.045, rating: [3, 5, 12, 30, 50], tren: -0.1 },
+  GDL: { ramai: 1.25, cash: 0.28, cek: [1, 5], lambat: 0.03, komplain: 0.015, suka: 0.92, tren: 0.1 },
+  KKS: { ramai: 1.15, cash: 0.46, cek: [1, 7], lambat: 0.06, komplain: 0.025, suka: 0.9, tren: 0.05 },
+  RDS: { ramai: 0.95, cash: 0.3, cek: [1, 4], lambat: 0.02, komplain: 0.008, suka: 0.98, tren: 0.15 },
+  JTJ: { ramai: 0.65, cash: 0.35, cek: [1, 8], lambat: 0.05, komplain: 0.02, suka: 0.91, tren: 0.55 },
+  KYP: { ramai: 0.75, cash: 0.33, cek: [2, 12], lambat: 0.18, komplain: 0.045, suka: 0.8, tren: -0.1 },
 };
 
 const NAMA = ('Budi Sari Dodi Rina Agus Wulan Fajar Nabila Rudi Intan Bayu Putri Hendra Maya Yoga Lestari Arif Dinda Reza Citra '
@@ -327,11 +327,10 @@ async function buatDataContoh({ dirData, outlet, sekarang = new Date(), hari = 3
     if (mungkin(0.46) && sesi(c.jid).langkah === 'RATING') {
       maju(antara(8, 70));
       if (sesi(c.jid).langkah !== 'RATING') return;
-      const nilai = berbobot([1, 2, 3, 4, 5].map((n, i) => [n, w.rating[i]]))[0];
-      if (nilai >= 4) {
-        await chat(c, satu([`${nilai}`, `${nilai} kak`, `${nilai} mantap`, `${nilai} enak banget ayamnya`, `${nilai}, sambelnya juara`, `${nilai} cepet pelayanannya`, '⭐'.repeat(nilai)]), []);
+      if (mungkin(w.suka)) {
+        await chat(c, satu(['recommended', 'rekomen kak', 'recommended banget', 'recommended, enak banget ayamnya', 'recommended, sambelnya juara', 'recommended, cepet pelayanannya', '👍']), []);
       } else {
-        await chat(c, `${nilai}`, []);
+        await chat(c, satu(['tidak', 'tidak recommended', 'ga rekomen', '👎']), []);
         await chat(c, satu(['antrinya lama kak', 'ayamnya agak kering', 'sambalnya kurang banyak', 'udah dingin pas sampe rumah', 'pesanan sempet kelewat sama mbaknya',
           'nunggu 20 menit padahal udah sesuai jam', 'bumbunya kurang meresap hari ini', 'nasinya agak keras', 'kemasannya bocor kuahnya', 'kulitnya kurang garing',
           'porsinya terasa lebih kecil dari biasanya', 'parkirnya susah jadi ribet', 'sendoknya ga dikasih']), []);

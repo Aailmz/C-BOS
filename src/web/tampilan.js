@@ -12,7 +12,10 @@ const tgl = (t) => (t ? TANGGAL.format(new Date(`${t}T12:00:00+07:00`)) : '');
 const angkaId = (n) => Number(n).toLocaleString('id-ID');
 const menit = (n) => (n === null || n === undefined ? '-' : n >= 120 ? `${(n / 60).toFixed(1)} jam` : `${Math.round(n)} mnt`);
 const persen = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '-');
-const bintang = (n) => (n ? `★ ${Number(n).toFixed(1)}` : '-');
+// 0% tetap ditampilkan; '-' hanya kalau belum ada penilaian
+const persenSuka = (n) => (n === null ? '-' : `👍 ${Math.round(n)}%`);
+const labelSuka = (suka) => (suka ? 'Recommended' : 'Tidak recommended');
+const cipSuka = (suka) => `<span class="cip ${suka ? 'baik' : 'awas'}">${labelSuka(suka)}</span>`;
 
 // 6281234567890 -> 0812-3456-7890
 const telp = (n) => String(n).replace(/@.*$/, '').replace(/^62/, '0').replace(/(\d{4})(?=\d)/g, '$1-');
@@ -22,7 +25,7 @@ const cip = (p) => `<span class="cip ${NADA[p.status]}">${esc(p.status === 'KEDA
 const metode = (m) => (m === 'TUNAI' ? 'Cash' : 'QR');
 
 const MENU = [['/', 'Dashboard'], ['/cabang', 'Cabang'], ['/transaksi', 'Transaksi'], ['/chat', 'Chat customer'], ['/analitik', 'Analitik'],
-  ['/komplain', 'Komplain'], ['/rating', 'Rating'], ['/kelola', 'Data outlet']];
+  ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/kelola', 'Data outlet']];
 
 // info: { komplainTerbuka, dataContoh }
 function halaman({ judul, aktif, csrf, isi, info = {}, segarkan = false }) {
@@ -77,10 +80,10 @@ const grafikBayar = (bayar) => bagi(bayar.map((b) => ({ label: metode(b.metode),
 const grafikAlasan = (alasan) => peringkat(alasan.map((x) => ({ label: x.alasan, nilai: x.n, teks: `${x.n} · ${rp(x.nilai)}` })));
 const grafikJam = (perJam, tinggi = 220) => batang(perJam.map((j) => ({ label: `${j.jam}`, nilai: j.n, judul: `Jam ${j.jam}.00: ${j.n} pesanan` })), { namaGrafik: 'Pesanan per jam', tinggi });
 
-const tabelCabang = (cabang, hari) => tabel(['Cabang', 'Manager', '>Omzet', '>Pesanan lunas', '>Batal/tdk bayar', '>Cek bayar', '>Rating'], cabang.map((c) => [
+const tabelCabang = (cabang, hari) => tabel(['Cabang', 'Manager', '>Omzet', '>Pesanan lunas', '>Batal/tdk bayar', '>Cek bayar', '>Recommended'], cabang.map((c) => [
   `<a href="/outlet?kode=${esc(c.o.kode)}&hari=${hari}"><b>${esc(c.o.nama)}</b></a><br><span class="redup">${esc(c.o.area)}, ${esc(c.o.kota)}</span>`,
   esc(c.o.manager || '-'),
-  rp(c.omzet), c.lunas, `${c.persenGagal.toFixed(0)}%`, menit(c.cekBayar), bintang(c.ratingRata),
+  rp(c.omzet), c.lunas, `${c.persenGagal.toFixed(0)}%`, menit(c.cekBayar), persenSuka(c.persenRekomendasi),
 ]));
 
 const daftarSorotan = (sorotan, hari) => (sorotan.length
@@ -98,7 +101,7 @@ ${angka([
     ['Pesanan lunas', angkaId(kini.lunas), banding(kini.lunas, dulu.lunas) || `${angkaId(kini.pesanan)} pesanan dibuat`],
     ['Rata-rata per pesanan', rp(kini.rata), `${angkaId(kini.pelanggan)} pelanggan, ${angkaId(kini.langganan)} pesan lagi`],
     ['Chat jadi pesanan', persen(corong[1].n, chat), `${angkaId(corong[1].n)} dari ${angkaId(chat)} chat`],
-    ['Rating', bintang(kini.ratingRata), `${angkaId(kini.ratingN)} penilaian`],
+    ['Recommended', persenSuka(kini.persenRekomendasi), `${angkaId(kini.ratingN)} penilaian`],
     ['Komplain terbuka', info.komplainTerbuka, `${kini.komplain} masuk periode ini`],
   ])}
 <div class="kisi-kartu">
@@ -129,7 +132,7 @@ function cabangSemua({ r, daftar, csrf, info }) {
 <div><h2 style="margin:0"><a href="/outlet?kode=${esc(c.o.kode)}&hari=${r.hari}">${esc(c.o.nama)}</a></h2><span class="redup">${esc(c.o.area)}, ${esc(c.o.kota)} · ${buka ? '<span class="buka">buka</span>' : '<span class="tutup">belum buka</span>'}${c.o.aktif === false ? ' · nonaktif' : ''}</span></div>
 ${kartuManajer(c.o, nomor)}
 <div class="dua"><div><span>Omzet</span><b>${rp(c.omzet)}</b></div><div><span>Pesanan lunas</span><b>${c.lunas}</b></div>
-<div><span>Rating</span><b>${bintang(c.ratingRata)}</b></div><div><span>Batal/tidak bayar</span><b>${c.persenGagal.toFixed(0)}%</b></div></div>
+<div><span>Recommended</span><b>${persenSuka(c.persenRekomendasi)}</b></div><div><span>Batal/tidak bayar</span><b>${c.persenGagal.toFixed(0)}%</b></div></div>
 </section>`).join('')}</div>`,
   });
 }
@@ -148,7 +151,7 @@ ${angka([
     ['Batal / tidak dibayar', `${a.persenGagal.toFixed(0)}%`, `${rp(a.hilang)} hilang`],
     ['Cek pembayaran', menit(kecepatan.cekBayar), 'nilai tengah'],
     ['Menyiapkan', menit(kecepatan.siapkan), 'lunas sampai siap'],
-    ['Rating', bintang(a.ratingRata), `${a.ratingN} penilaian, ${a.komplain} komplain`],
+    ['Recommended', persenSuka(a.persenRekomendasi), `${a.ratingN} penilaian, ${a.komplain} komplain`],
   ])}
 <div class="kisi-kartu">
 ${kotak('Omzet per hari', grafikOmzet(harian), 'k8')}
@@ -168,7 +171,7 @@ ${kotak('Pesanan hari ini dan mendatang', `${tabel(['No', 'Ambil', 'Nama', 'Isi'
 ${kotak('Penyebab tidak jadi', grafikAlasan(alasan), 'k6')}
 ${kotak('Stok', `<p>${live.habis.length ? `Ditandai habis: ${esc(live.habis.join(', '))}` : 'Semua menu tersedia.'}</p>`, 'k6')}
 ${kotak('Komplain terakhir', tabel(['Waktu', 'Isi', 'Status'], komplain.map((k) => [waktu(k.dibuat_at), esc(k.teks), k.selesai_at ? '<span class="cip baik">selesai</span>' : '<span class="cip awas">terbuka</span>']), 'Tidak ada komplain.'), 'k6')}
-${kotak('Penilaian terakhir', tabel(['Waktu', '>Nilai', 'Ulasan'], rating.map((x) => [waktu(x.dibuat_at), `★ ${x.nilai}`, esc(x.ulasan || '')]), 'Belum ada.'), 'k6')}
+${kotak('Penilaian terakhir', tabel(['Waktu', 'Penilaian', 'Ulasan'], rating.map((x) => [waktu(x.dibuat_at), cipSuka(x.rekomendasi), esc(x.ulasan || '')]), 'Belum ada.'), 'k6')}
 </div>`,
   });
 }
@@ -223,7 +226,7 @@ ${tabel(['Menu', '>Jumlah', '>Harga', '>Subtotal'], items.map((i) => [esc(i.nama
 <p style="text-align:right">Total <b style="font-size:18px">${rp(p.total)}</b></p>
 ${p.batal_alasan ? `<p class="redup">Alasan batal: ${esc(p.batal_alasan)}</p>` : ''}${p.perlu_refund ? `<p class="${p.refund_at ? 'redup' : 'awas'}">${p.refund_at ? `Refund dicatat ${waktu(p.refund_at)}` : 'Uang belum dikembalikan'}</p>` : ''}
 <h2>Perjalanan</h2><ul class="waktu-baris">${langkah.map(([w, label]) => `<li><span class="redup">${waktu(w)}</span><span>${esc(label)}</span></li>`).join('')}${p.status === 'KEDALUWARSA' ? '<li><span></span><span>Hangus karena tidak dibayar</span></li>' : ''}</ul>
-${rating ? `<h2 style="margin-top:16px">Penilaian</h2><p>★ ${rating.nilai} ${esc(rating.ulasan || '')}</p>` : ''}
+${rating ? `<h2 style="margin-top:16px">Penilaian</h2><p>${cipSuka(rating.rekomendasi)} ${esc(rating.ulasan || '')}</p>` : ''}
 ${komplain.map((k) => `<h2 style="margin-top:16px">Komplain</h2><p>${esc(k.teks)} <span class="redup">${k.selesai_at ? '(selesai)' : '(terbuka)'}</span></p>`).join('')}`, 'k6')}
 ${kotak('Percakapan hari itu', gelembung(chat), 'k6')}
 </div>`,
@@ -308,13 +311,13 @@ ${terbuka.length ? terbuka.map((k) => kartu(k, true)).join('') : '<p class="redu
 
 function rating({ r, sebaran, perOutlet, terbaru, namaOutlet, csrf, info }) {
   return halaman({
-    judul: 'Rating', aktif: '/rating', csrf, info,
-    isi: `${judulHalaman('Rating customer', rentangTeks(r), tabHari('/rating', r.hari))}
+    judul: 'Rekomendasi', aktif: '/rating', csrf, info,
+    isi: `${judulHalaman('Rekomendasi customer', rentangTeks(r), tabHari('/rating', r.hari))}
 <div class="kisi-kartu">
-${kotak('Sebaran nilai', peringkat(sebaran.map((s) => ({ label: `★ ${s.nilai}`, nilai: s.n, teks: angkaId(s.n) }))), 'k4')}
-${kotak('Per cabang', tabel(['Cabang', '>Rata-rata', '>Jumlah', '>Rendah (1-3)'], perOutlet.map((x) => [esc(namaOutlet(x.outlet)), `★ ${x.rata.toFixed(1)}`, x.n, x.rendah ? `<span class="awas">${x.rendah}</span>` : '0']), 'Belum ada rating.'), 'k8')}
+${kotak('Sebaran penilaian', peringkat(sebaran.map((s) => ({ label: labelSuka(s.suka), nilai: s.n, teks: angkaId(s.n) }))), 'k4')}
+${kotak('Per cabang', tabel(['Cabang', '>Recommended', '>Jumlah', '>Tidak recommended'], perOutlet.map((x) => [esc(namaOutlet(x.outlet)), persenSuka(x.persen), x.n, x.tidak ? `<span class="awas">${x.tidak}</span>` : '0']), 'Belum ada penilaian.'), 'k8')}
 </div>
-${kotak('Terbaru', tabel(['Waktu', 'Cabang', '>Nilai', 'Ulasan'], terbaru.map((x) => [`<a href="/transaksi/detail?id=${x.pesanan_id}">${waktu(x.dibuat_at)}</a>`, esc(namaOutlet(x.outlet)), x.nilai <= 3 ? `<span class="awas">★ ${x.nilai}</span>` : `★ ${x.nilai}`, esc(x.ulasan || '')]), 'Belum ada rating.'))}`,
+${kotak('Terbaru', tabel(['Waktu', 'Cabang', 'Penilaian', 'Ulasan'], terbaru.map((x) => [`<a href="/transaksi/detail?id=${x.pesanan_id}">${waktu(x.dibuat_at)}</a>`, esc(namaOutlet(x.outlet)), cipSuka(x.rekomendasi), esc(x.ulasan || '')]), 'Belum ada penilaian.'))}`,
   });
 }
 

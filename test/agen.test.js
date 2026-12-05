@@ -243,23 +243,23 @@ async function sudahDiambil(...lanjutan) {
   await t.kirim(KASIR1, 'diambil 1');
   return t;
 }
-const rating = (t) => t.db.prepare('SELECT nilai, ulasan FROM rating').get();
+const rating = (t) => t.db.prepare('SELECT rekomendasi, ulasan FROM rating').get();
 
 test('rating dengan komentar tercatat tanpa lewat AI', async () => {
   const t = await sudahDiambil();
-  assert.match(await t.kirim(CUST, '5 mantap banget'), /Terima kasih/);
-  assert.deepEqual(rating(t), { nilai: 5, ulasan: 'mantap banget' });
+  assert.match(await t.kirim(CUST, 'recommended, mantap banget'), /Terima kasih/);
+  assert.deepEqual(rating(t), { rekomendasi: 1, ulasan: 'mantap banget' });
 });
 
-test('rating dalam kalimat bebas dicatat agent, tapi angkanya tidak boleh dikarang', async () => {
+test('rating dalam kalimat bebas dicatat agent, tapi tidak boleh dikarang', async () => {
   const t = await sudahDiambil(
-    panggil('beri_rating', { nilai: 5 }), ucap('Seneng dengernya! Dari 1 sampai 5 kasih berapa?'),
-    panggil('beri_rating', { nilai: 2 }), ucap('Maaf ya Kak'),
+    panggil('beri_rating', { recommended: true }), ucap('Seneng dengernya! Recommended atau tidak, Kak?'),
+    panggil('beri_rating', { recommended: false }), ucap('Maaf ya Kak'),
   );
   await t.kirim(CUST, 'enak sih kak');
   assert.equal(rating(t), undefined);
-  await t.kirim(CUST, 'ya dua deh, kurang anget');
-  assert.deepEqual(rating(t), { nilai: 2, ulasan: 'ya dua deh, kurang anget' });
+  await t.kirim(CUST, 'ngga dulu deh, kurang anget');
+  assert.deepEqual(rating(t), { rekomendasi: 0, ulasan: 'ngga dulu deh, kurang anget' });
 });
 
 test('"2 paket" sesudah diambil dianggap pesanan, bukan rating', async () => {

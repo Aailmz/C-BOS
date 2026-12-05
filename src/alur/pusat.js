@@ -26,9 +26,9 @@ function buatAlurPusat(toko) {
         COALESCE(SUM(perlu_refund = 1 AND refund_at IS NULL), 0) AS refund
       FROM pesanan WHERE tanggal_ambil = ? AND outlet = ?`).get(tgl, outlet);
     const mendatang = db.prepare("SELECT COUNT(*) AS n FROM pesanan WHERE tanggal_ambil > ? AND outlet = ? AND status IN ('MENUNGGU_BAYAR','DIPROSES','SIAP')").get(tgl, outlet).n;
-    const r = db.prepare('SELECT COUNT(*) AS n, AVG(nilai) AS rata FROM rating WHERE tanggal = ? AND outlet = ?').get(tgl, outlet);
+    const r = db.prepare('SELECT COUNT(*) AS n, SUM(rekomendasi) AS suka FROM rating WHERE tanggal = ? AND outlet = ?').get(tgl, outlet);
     const k = db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE outlet = ? AND selesai_at IS NULL').get(outlet).n;
-    return { ...p, ratingJumlah: r.n, ratingRata: r.rata, komplain: k, mendatang, habis: toko.tandaHabis(outlet).map((t) => t.replace('*', '')), buka: toko.outletSudahBuka(outlet) };
+    return { ...p, ratingJumlah: r.n, ratingSuka: r.suka, komplain: k, mendatang, habis: toko.tandaHabis(outlet).map((t) => t.replace('*', '')), buka: toko.outletSudahBuka(outlet) };
   }
 
   function rekapSemua() {
@@ -45,7 +45,7 @@ function buatAlurPusat(toko) {
         `*${o.kode}* ${o.nama} ${r.buka ? '🟢' : '🔴'}`,
         `pesanan ${r.masuk} (jalan ${r.berjalan}, selesai ${r.selesai}, batal ${r.batal}) | ${rp(r.omzet)}`,
         [
-          r.ratingJumlah ? `rating ${r.ratingRata.toFixed(1)} (${r.ratingJumlah})` : '',
+          r.ratingJumlah ? `recommended ${r.ratingSuka}/${r.ratingJumlah}` : '',
           r.komplain ? `komplain terbuka ${r.komplain}` : '',
           r.habis.length ? `habis ${r.habis.join(', ')}` : '',
           r.refund ? `refund belum beres ${r.refund}` : '',

@@ -44,13 +44,13 @@ function buatAnalitik(toko) {
         COUNT(DISTINCT CASE WHEN ${LUNAS} THEN jid END) AS pelanggan
       FROM pesanan WHERE ${w}`, p);
     const langganan = satu(`SELECT COUNT(*) AS n FROM (SELECT jid FROM pesanan WHERE ${w} AND ${LUNAS} GROUP BY jid HAVING COUNT(*) > 1)`, p).n;
-    const r = satu(`SELECT COUNT(*) AS n, AVG(nilai) AS rata, COALESCE(SUM(nilai <= 3), 0) AS rendah FROM rating WHERE ${w}`, p);
+    const r = satu(`SELECT COUNT(*) AS n, 100.0 * AVG(rekomendasi) AS persen FROM rating WHERE ${w}`, p);
     const k = satu(`SELECT COUNT(*) AS n, COALESCE(SUM(selesai_at IS NULL), 0) AS terbuka FROM komplain WHERE ${w}`, p);
     return {
       ...a, langganan,
       rata: a.lunas ? Math.round(a.omzet / a.lunas) : 0,
       persenGagal: a.pesanan ? ((a.batal + a.kedaluwarsa) / a.pesanan) * 100 : 0,
-      ratingN: r.n, ratingRata: r.rata, ratingRendah: r.rendah,
+      ratingN: r.n, persenRekomendasi: r.persen,
       komplain: k.n, komplainTerbuka: k.terbuka,
     };
   }
@@ -139,8 +139,8 @@ function buatAnalitik(toko) {
       }
       const lambat = ujung((c) => c.cekBayar || 0);
       if (lambat.cekBayar) hasil.push({ nada: 'awas', outlet: lambat.o.kode, teks: `${lambat.o.nama} paling lama mengecek pembayaran: nilai tengah ${Math.round(lambat.cekBayar)} menit.` });
-      const rating = [...berisi].filter((c) => c.ratingN >= 5).sort((a, b) => a.ratingRata - b.ratingRata)[0];
-      if (rating) hasil.push({ nada: 'awas', outlet: rating.o.kode, teks: `Rating terendah di ${rating.o.nama}: ${rating.ratingRata.toFixed(1)} dari ${rating.ratingN} penilaian.` });
+      const rating = [...berisi].filter((c) => c.ratingN >= 5).sort((a, b) => a.persenRekomendasi - b.persenRekomendasi)[0];
+      if (rating) hasil.push({ nada: 'awas', outlet: rating.o.kode, teks: `Paling sedikit direkomendasikan: ${rating.o.nama}, ${Math.round(rating.persenRekomendasi)}% dari ${rating.ratingN} penilaian.` });
       hasil.push({ nada: 'baik', outlet: berisi[0].o.kode, teks: `Omzet tertinggi: ${berisi[0].o.nama}.` });
     }
     if (total.refundBelum) hasil.push({ nada: 'awas', teks: `${total.refundBelum} refund belum dikembalikan ke customer, total Rp${total.refundBelumRp.toLocaleString('id-ID')}.` });

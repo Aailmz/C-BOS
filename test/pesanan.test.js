@@ -23,8 +23,8 @@ test('alur penuh: pesan, bukti, lunas, siap, diambil, rating', async () => {
   await t.kirim(KASIR1, 'diambil 1');
   assert.match(t.balasan(CUST), /Gimana pesanannya/);
 
-  await t.kirim(CUST, '5');
-  assert.equal(t.db.prepare('SELECT nilai FROM rating').get().nilai, 5);
+  await t.kirim(CUST, 'recommended');
+  assert.equal(t.db.prepare('SELECT rekomendasi FROM rating').get().rekomendasi, 1);
 });
 
 test('pesan yang sama dari WhatsApp hanya diproses sekali', async () => {
@@ -241,13 +241,13 @@ test('komplain di tengah pesanan masuk ke pusat tanpa menghilangkan draf', async
   assert.match(await t.kirim(PUSAT, 'komplain'), /Tidak ada/);
 });
 
-test('rating rendah diteruskan ke pusat; chat biasa tidak terjebak di rating', async () => {
+test('tidak recommended diteruskan ke pusat; chat biasa tidak terjebak di rating', async () => {
   const t = buat();
   await t.pesan();
   await t.kirim(KASIR1, 'lunas 1');
   await t.kirim(KASIR1, 'diambil 1');
-  await t.banyak(CUST, '2', 'dingin');
-  assert.match(t.balasan(PUSAT), /Rating rendah/);
+  await t.banyak(CUST, 'tidak', 'dingin');
+  assert.match(t.balasan(PUSAT), /Tidak recommended[\s\S]*dingin/);
 
   const u = buat();
   await u.pesan();
@@ -283,4 +283,36 @@ test('draf yang merujuk menu yang sudah dihapus tidak membuat bot macet', async 
   t.db.prepare('UPDATE sesi SET data = ? WHERE jid = ?')
     .run(JSON.stringify({ langkah: 'RINGKASAN', outlet: 'CTH1', jam: 'SECEPATNYA', keranjang: [{ id: 'X9', qty: 1 }] }), CUST);
   assert.match(await t.kirim(CUST, '1'), /Selamat datang/);
+});
+
+test('jawaban penilaian dibaca ketat', () => {
+  const { rekomendasi } = require('../src/parse');
+  for (const t of ['recommended', 'Rekomen banget kak', 'recomended', 'ya', '👍', '👍🏽']) assert.equal(rekomendasi(t)?.suka, true, t);
+  for (const t of ['tidak', 'tidak recommended', 'ga rekomen', 'kurang recommended, dingin', '👎']) assert.equal(rekomendasi(t)?.suka, false, t);
+  for (const t of ['rekomendasi menu dong', 'rekomen yang mana?', 'recommended apa kak', 'tidak, mau pesan lagi', 'enak', '5']) assert.equal(rekomendasi(t), null, t);
+});
+
+test('penilaian bintang di database lama diubah jadi recommended atau tidak', (t) => {
+  const fs = require('fs');
+  const path = require('path');
+  const Database = require('better-sqlite3');
+  const { bukaDb } = require('../src/db');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'roscik-migrasi-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'lama.db');
+  const lama = new Database(file);
+  lama.exec(`CREATE TABLE rating (pesanan_id INTEGER PRIMARY KEY, outlet TEXT NOT NULL, jid TEXT NOT NULL,
+    nilai INTEGER NOT NULL CHECK (nilai BETWEEN 1 AND 5), ulasan TEXT, dibuat_at TEXT NOT NULL, tanggal TEXT NOT NULL)`);
+  lama.pragma('foreign_keys = OFF');
+  for (const n of [1, 2, 3, 4, 5]) lama.prepare("INSERT INTO rating VALUES (?, 'A', 'x', ?, 'u', 'w', 't')").run(n, n);
+  lama.close();
+
+  // Baris contoh di atas tidak punya pesanan induk, jadi pemeriksaan kunci asing dimatikan selama migrasi tes ini
+  const asli = Database.prototype.pragma;
+  Database.prototype.pragma = function (sql, ...x) { return asli.call(this, sql === 'foreign_keys = ON' ? 'foreign_keys = OFF' : sql, ...x); };
+  let db;
+  try { db = bukaDb(file); } finally { Database.prototype.pragma = asli; }
+  assert.deepEqual(db.prepare('SELECT rekomendasi FROM rating ORDER BY pesanan_id').all().map((r) => r.rekomendasi), [0, 0, 0, 1, 1]);
+  db.close();
+  bukaDb(file).close(); // dibuka lagi tidak memigrasi dua kali
 });

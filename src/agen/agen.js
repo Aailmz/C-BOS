@@ -94,8 +94,8 @@ function daftarTool(config) {
     fungsi('batalkan_perubahan', 'Batal mengubah pesanan: draf perubahan dibuang, pesanan lama tetap seperti semula.'),
     fungsi('ganti_cara_bayar', 'Ganti cara bayar pesanan bernomor yang belum dibayar, tanpa mengubah isinya.',
       { cara_bayar: { type: 'string', enum: ['QR', 'CASH'] } }, ['cara_bayar']),
-    fungsi('beri_rating', 'Catat nilai 1 sampai 5 untuk pesanan yang baru diambil, kalau customer menyebut angkanya.',
-      { nilai: { type: 'integer' } }, ['nilai']),
+    fungsi('beri_rating', 'Catat penilaian pesanan yang baru diambil (recommended atau tidak), kalau customer menyebutnya.',
+      { recommended: { type: 'boolean' } }, ['recommended']),
     fungsi('kirim_cara_bayar', 'Kirim ulang QR atau cara bayar untuk pesanan yang belum dibayar.'),
     fungsi('batalkan_pesanan', 'Batalkan pesanan yang SUDAH dibuat, atas permintaan customer.'),
     fungsi('komplain', 'Teruskan komplain ke kantor pusat.', { isi: teks('isi komplain dengan kata-kata customer') }, ['isi']),
@@ -116,7 +116,6 @@ const SEBUT_BAYAR = {
   TUNAI: /\b(cash|cas|tunai|kes|kasir|(bayar )?di ?(tempat|sana|outlet|toko))\b/i,
   QR: /\b(qr|qris|kris|transfer|trf|tf)\b|scan/i,
 };
-const ANGKA_KATA = ['satu', 'dua', 'tiga', 'empat', 'lima'];
 
 function buatAgen({ toko, customer, llm }) {
   const { db, config, petaMenu, petaOutlet } = toko;
@@ -172,7 +171,7 @@ function buatAgen({ toko, customer, llm }) {
       `Pesanan yang sudah dibuat dan belum selesai: ${aktif.map((p) => `${kode(p.nomor)} ${LABEL_STATUS[p.status]}${keteranganUbah(p)}, ${rp(p.total)}, ${p.metode === 'TUNAI' ? 'cash' : 'QR'}`).join('; ') || 'tidak ada'}`,
       c.s.ganti ? `SEDANG MENGUBAH pesanan ${kode(toko.pesanan(c.s.ganti).nomor)}: keranjang di atas adalah versi barunya. Pesanan lama masih berlaku sampai buat_pesanan berhasil.` : '',
       c.catatanSistem || '',
-      c.s.pesananRating ? 'Customer baru saja diminta menilai pesanan yang sudah diambil (1 sampai 5). Kalau pesan ini penilaian, pakai beri_rating.' : '',
+      c.s.pesananRating ? 'Customer baru saja diminta menilai pesanan yang sudah diambil (recommended atau tidak). Kalau pesan ini penilaian, pakai beri_rating.' : '',
       lama ? `Pesanan terakhir customer: ${lama.map((k) => `${k.qty}x ${namaBaris(k)} [${k.id}]`).join(', ')}` : '',
       '=== MENU (kode | nama | harga | bagian | pilihan | catatan) ===',
       teksMenu(c),
@@ -315,16 +314,14 @@ function buatAgen({ toko, customer, llm }) {
       return { sukses: true, catatan: 'Cara bayar baru SUDAH terkirim. Jangan menulis apa pun lagi.' };
     },
 
-    beri_rating(c, { nilai }) {
+    beri_rating(c, { recommended }) {
       const p = c.s.pesananRating && toko.pesanan(c.s.pesananRating);
       if (!p || p.jid !== c.jid) return gagal('Tidak ada pesanan yang menunggu dinilai.');
-      if (!Number.isInteger(nilai) || nilai < 1 || nilai > 5) return gagal('Nilai harus 1 sampai 5.');
-      const disebut = new RegExp(`(?<!\\d)${nilai}(?!\\d)|\\b${ANGKA_KATA[nilai - 1]}\\b`, 'i').test(c.pesan)
-        || (c.pesan.match(/⭐|🌟/gu) || []).length === nilai;
-      if (!disebut) return gagal('Customer belum menyebut angkanya. Tanyakan nilainya 1 sampai 5.');
-      api.simpanRating(c, p, nilai, c.pesan);
+      if (typeof recommended !== 'boolean') return gagal('recommended harus true atau false.');
+      if (parse.sebutRekomendasi(c.pesan) !== recommended) return gagal('Customer belum menyebutnya. Tanyakan: recommended atau tidak?');
+      api.simpanRating(c, p, recommended, c.pesan);
       delete c.s.pesananRating;
-      return { sukses: true, catatan: nilai <= 3 ? 'Tercatat dan diteruskan ke pusat. Minta maaf dengan tulus.' : 'Tercatat. Ucapkan terima kasih.' };
+      return { sukses: true, catatan: !recommended ? 'Tercatat dan diteruskan ke pusat. Minta maaf dengan tulus.' : 'Tercatat. Ucapkan terima kasih.' };
     },
 
     cari_outlet(c, { kata }) {

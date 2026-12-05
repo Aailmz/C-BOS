@@ -46,18 +46,35 @@ function nama(teks) {
   return n.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 }
 
-// Kata yang menandakan angka di depannya soal pesanan ("1 lagi dong"), bukan nilai
+// Kata yang menandakan chatnya soal pesanan ("tidak, mau pesan lagi"), bukan ulasan
 const BUKAN_ULASAN = /\b(paket|pcs|porsi|ekor|original|western|sambal|saus|teh|minum|combo|trio|hampers|ricebox|pesan|order|mau|tambah|jam|lagi)\b/i;
 
-// Penilaian: "5", "5 mantap", "bintang 4", "4/5, enak", "⭐⭐⭐⭐". Selain itu null.
-function rating(teks) {
-  const t = String(teks || '').replace(/\ufe0f/g, '').trim();
-  if (/^(?:⭐|🌟){1,5}$/u.test(t)) return { nilai: [...t].length, ulasan: null };
-  const m = /^(?:(?:bintang|nilai|rating)\s*)?([1-5])(?:\s*\/\s*5)?(?:\s*(?:bintang|⭐))?(?:[\s,.!:-]+([^]*))?$/iu.exec(t);
+// "rekomen", "recommended", "recomended". "rekomendasi" sengaja tidak: itu biasanya minta saran menu.
+const REKOMEN = 're[ck]om+(?:ended|end|en|ed)(?![a-z])';
+const SANGKAL = '(?:tidak|tdk|gak|ga|nggak|ngga|enggak|engga|kurang|bukan|not|no)';
+const bersihEmoji = (teks) => String(teks || '').replace(/[\ufe0f\u{1f3fb}-\u{1f3ff}]/gu, '').trim();
+
+// Jawaban penilaian: "recommended", "ga rekomen, dingin", "👍", "ya", "tidak". Selain itu null.
+function rekomendasi(teks) {
+  const t = bersihEmoji(teks);
+  if (/\?$/.test(t)) return null;
+  if (/^(?:👍)+$|^(?:ya|iya|yes)(?:\s+kak)?[.!]*$/iu.test(t)) return { suka: true, ulasan: null };
+  if (/^(?:👎)+$|^(?:tidak|tdk|gak|ga|nggak|ngga|enggak|engga|no)(?:\s+kak)?[.!]*$/iu.test(t)) return { suka: false, ulasan: null };
+  const m = new RegExp(`^(${SANGKAL}\\s*)?(?:${REKOMEN}|👍|(👎))(?:\\s+(?:banget|bgt|sekali|kok|kak|deh|sih|dong))*(?![a-z])(?:[\\s,.!:-]+([^]*))?$`, 'iu').exec(t);
   if (!m) return null;
-  const ulasan = (m[2] || '').trim() || null;
-  if (ulasan && BUKAN_ULASAN.test(ulasan)) return null;
-  return { nilai: Number(m[1]), ulasan };
+  const ulasan = (m[3] || '').trim() || null;
+  if (ulasan && (BUKAN_ULASAN.test(ulasan) || /^(apa|yang|yg|menu|mana)\b/i.test(ulasan))) return null;
+  return { suka: !m[1] && !m[2], ulasan };
 }
 
-module.exports = { rapikan, pilihanBanyak, angka, jam, sapaanAtauMulai, ya, nama, rating };
+// Untuk memeriksa catatan AI: penilaian apa yang benar-benar disebut di kalimat bebas? null kalau tidak ada.
+function sebutRekomendasi(teks) {
+  const t = bersihEmoji(teks).toLowerCase();
+  if (t.includes('👎') || new RegExp(`\\b${SANGKAL}\\s*(?:begitu\\s+|terlalu\\s+|di\\s*)?${REKOMEN}`).test(t)) return false;
+  if (t.includes('👍') || new RegExp(`\\b(?:di)?${REKOMEN}`).test(t)) return true;
+  if (/^(ya|iya|yes)\b/.test(t)) return true;
+  if (/^(tidak|tdk|gak|ga|nggak|ngga|enggak|engga|no)\b/.test(t)) return false;
+  return null;
+}
+
+module.exports = { rapikan, pilihanBanyak, angka, jam, sapaanAtauMulai, ya, nama, rekomendasi, sebutRekomendasi };

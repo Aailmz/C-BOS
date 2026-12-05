@@ -31,7 +31,8 @@ Nomor kasir dan pusat tidak bisa dipakai sebagai customer. Menjalankan di server
 **Customer (AI aktif):** ngobrol biasa, tanpa angka atau kata perintah. Agent memahami ketikan bebas, mengerjakan
 koreksi ("jadi 3 aja", "ganti western"), menjawab soal menu, dan menuntun sesuai urutan: paket / ala carte, saus,
 minum, ringkasan, bayar QR (kirim bukti, tunggu kasir) atau cash di kasir (sebut nomor, bayar). Sesudah `lunas`
-pesanan disiapkan, diambil, lalu rating (angka saja, "5 mantap", atau kalimat bebas yang menyebut angkanya).
+pesanan disiapkan, diambil, lalu penilaian recommended atau tidak (boleh sekalian komentar, atau 👍 / 👎). Yang tidak recommended diteruskan ke pusat
+bersama ulasannya.
 Selama **belum dibayar dan belum kirim bukti**, customer boleh menambah atau mengganti isi pesanan, atau pindah QR ke
 cash. Ganti cara bayar tetap di nomor yang sama; ganti isi menjadi nomor baru, dan pesanan lama baru dibatalkan saat
 penggantinya dikonfirmasi. Sesudah dibayar, tambahan menjadi pesanan terpisah.
@@ -54,7 +55,7 @@ Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`,
 **Owner / pusat (web):** dashboard (omzet, chat jadi pesanan, sorotan, peringkat cabang), halaman per cabang dengan
 nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
 (jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
-rating, "Perlu perhatian", dan data outlet. Angkanya hanya dari pre-order WhatsApp. Opsional lewat WhatsApp
+rekomendasi customer, "Perlu perhatian", dan data outlet. Angkanya hanya dari pre-order WhatsApp. Opsional lewat WhatsApp
 (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`.
 
 Orang di outlet yang sekarang disebut **manager** (sementara); nama internal di kode masih `kasir`.
@@ -108,7 +109,7 @@ Aktif kalau `AI_*` di `.env` diisi (endpoint format OpenAI). Untuk customer, mod
   ada, ditahan dan diperbaiki sekali; kalau masih salah, diganti pesan dari kode.
 - Pesanan yang sudah ada uang atau bukti bayarnya tidak bisa diubah. Kalau pembayaran masuk saat customer sedang
   mengubah, draf perubahannya dibuang supaya tidak terpesan dua kali.
-- Nilai rating hanya dicatat kalau angkanya disebut customer.
+- Penilaian hanya dicatat kalau customer menyebutnya (recommended atau tidak), bukan ditebak AI dari nada chat.
 - AI tidak bisa menandai lunas. Itu tetap hanya perintah kasir.
 - Yang dikirim ke penyedia AI: isi chat customer 6 jam terakhir (termasuk balasan bot dan pesan kasir), nama,
   keranjang, status pesanan, daftar menu dan outlet. Nomor telepon tidak dikirim, kecuali diketik di chat.

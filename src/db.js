@@ -2,6 +2,19 @@ const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
 
+// Penilaian customer: recommended (1) atau tidak (0)
+const TABEL_RATING = `
+CREATE TABLE IF NOT EXISTS rating (
+  pesanan_id INTEGER PRIMARY KEY REFERENCES pesanan(id),
+  outlet TEXT NOT NULL,
+  jid TEXT NOT NULL,
+  rekomendasi INTEGER NOT NULL CHECK (rekomendasi IN (0, 1)),
+  ulasan TEXT,
+  dibuat_at TEXT NOT NULL,
+  tanggal TEXT NOT NULL
+);
+`;
+
 const SKEMA = `
 CREATE TABLE IF NOT EXISTS pelanggan (
   jid TEXT PRIMARY KEY,
@@ -87,15 +100,7 @@ CREATE TABLE IF NOT EXISTS outlet_buka (
   outlet TEXT PRIMARY KEY,
   tanggal TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS rating (
-  pesanan_id INTEGER PRIMARY KEY REFERENCES pesanan(id),
-  outlet TEXT NOT NULL,
-  jid TEXT NOT NULL,
-  nilai INTEGER NOT NULL CHECK (nilai BETWEEN 1 AND 5),
-  ulasan TEXT,
-  dibuat_at TEXT NOT NULL,
-  tanggal TEXT NOT NULL
-);
+${TABEL_RATING}
 CREATE TABLE IF NOT EXISTS komplain (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   jid TEXT NOT NULL,
@@ -172,6 +177,16 @@ function bukaDb(file) {
   if (!punya('komplain', 'gambar')) db.exec('ALTER TABLE komplain ADD COLUMN gambar TEXT');
   if (!punya('pesanan', 'tanggal_ambil')) db.exec('ALTER TABLE pesanan ADD COLUMN tanggal_ambil TEXT; UPDATE pesanan SET tanggal_ambil = tanggal');
   if (!punya('pesanan', 'metode')) db.exec("ALTER TABLE pesanan ADD COLUMN metode TEXT NOT NULL DEFAULT 'QR'");
+  // Penilaian bintang 1-5 versi lama: 4 dan 5 jadi recommended, 1-3 jadi tidak
+  if (punya('rating', 'nilai')) {
+    db.transaction(() => {
+      db.exec('ALTER TABLE rating RENAME TO rating_bintang');
+      db.exec(TABEL_RATING);
+      db.exec(`INSERT INTO rating (pesanan_id, outlet, jid, rekomendasi, ulasan, dibuat_at, tanggal)
+        SELECT pesanan_id, outlet, jid, nilai >= 4, ulasan, dibuat_at, tanggal FROM rating_bintang`);
+      db.exec('DROP TABLE rating_bintang');
+    })();
+  }
   return db;
 }
 

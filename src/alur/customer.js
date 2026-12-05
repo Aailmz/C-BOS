@@ -326,13 +326,13 @@ function buatAlurCustomer(toko) {
   function simpanUlasan(p, teks) {
     const ulasan = String(teks).slice(0, 500);
     db.prepare('UPDATE rating SET ulasan = ? WHERE pesanan_id = ?').run(ulasan, p.id);
-    const nilai = db.prepare('SELECT nilai FROM rating WHERE pesanan_id = ?').get(p.id)?.nilai;
-    if (nilai <= 3) toko.kirimPusat(`⭐ Rating rendah (${nilai}/5) | ${petaOutlet.get(p.outlet)?.nama || p.outlet} | pesanan ${kode(p.nomor)} | ${p.nama}\n"${ulasan}"`);
+    const suka = db.prepare('SELECT rekomendasi FROM rating WHERE pesanan_id = ?').get(p.id)?.rekomendasi;
+    if (suka === 0) toko.kirimPusat(`👎 Tidak recommended | ${petaOutlet.get(p.outlet)?.nama || p.outlet} | pesanan ${kode(p.nomor)} | ${p.nama}\n"${ulasan}"`);
   }
 
-  function simpanRating(c, p, nilai, ulasan = null) {
-    db.prepare('INSERT OR IGNORE INTO rating (pesanan_id, outlet, jid, nilai, dibuat_at, tanggal) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(p.id, p.outlet, c.jid, nilai, toko.iso(), toko.hariIni());
+  function simpanRating(c, p, suka, ulasan = null) {
+    db.prepare('INSERT OR IGNORE INTO rating (pesanan_id, outlet, jid, rekomendasi, dibuat_at, tanggal) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(p.id, p.outlet, c.jid, suka ? 1 : 0, toko.iso(), toko.hariIni());
     if (ulasan) simpanUlasan(p, ulasan);
   }
 
@@ -735,18 +735,18 @@ function buatAlurCustomer(toko) {
     },
 
     RATING: {
-      tampil: (c) => balas(c, 'Gimana pesanannya, Kak? Boleh kasih nilai 1 sampai 5, sekalian ceritain kalau mau 😊'),
+      tampil: (c) => balas(c, 'Gimana pesanannya, Kak? *Recommended* atau *tidak*? Sekalian ceritain kalau mau 😊'),
       jawab(c, teks) {
-        const r = parse.rating(teks);
+        const r = parse.rekomendasi(teks);
         const p = toko.pesanan(c.s.pesananRating);
         if (!r || !p) {
           // Bukan jawaban rating: jangan menahan customer, proses sebagai chat biasa
           c.s = { langkah: 'AWAL', keranjang: [] };
           return diAwal(c, teks);
         }
-        simpanRating(c, p, r.nilai, r.ulasan);
-        if (r.nilai <= 3 && !r.ulasan) return ke(c, 'ULASAN');
-        balas(c, r.nilai <= 3 ? 'Maaf ya Kak 🙏 Masukannya sudah aku teruskan ke pusat.' : 'Terima kasih banyak, Kak! Ditunggu pesanan berikutnya 😊');
+        simpanRating(c, p, r.suka, r.ulasan);
+        if (!r.suka && !r.ulasan) return ke(c, 'ULASAN');
+        balas(c, !r.suka ? 'Maaf ya Kak 🙏 Masukannya sudah aku teruskan ke pusat.' : 'Terima kasih banyak, Kak! Ditunggu pesanan berikutnya 😊');
         c.s = { langkah: 'AWAL', keranjang: [] };
         return undefined;
       },
@@ -929,11 +929,11 @@ function buatAlurCustomer(toko) {
   // Obrolan diserahkan ke agent, kecuali jawaban yang memang ditunggu kode (rating, klaim bayar, sisa langkah menu)
   function keAgen(c, t, teks) {
     if (['KOMPLAIN', 'BANTUAN'].includes(c.s.langkah)) return false;
-    if (c.s.langkah === 'RATING' && parse.rating(teks)) return false;
+    if (c.s.langkah === 'RATING' && parse.rekomendasi(teks)) return false;
     if (c.s.langkah === 'ULASAN' && !parse.sapaanAtauMulai(teks) && !/\b(pesan|order|paket)\b/.test(t)) return false;
     if (KLAIM_BAYAR.test(t) && toko.pesananAktifPelanggan(c.jid).some((p) => p.status === 'MENUNGGU_BAYAR')) return false;
     if (['RATING', 'ULASAN'].includes(c.s.langkah)) {
-      // Penilaian yang belum dijawab tetap diingat, biar agent bisa mencatatnya ("mantap, lima deh")
+      // Penilaian yang belum dijawab tetap diingat, biar agent bisa mencatatnya ("enak kok, rekomen deh")
       c.s = { langkah: 'AWAL', keranjang: [], pesananRating: c.s.langkah === 'RATING' ? c.s.pesananRating : undefined };
       toko.simpanSesi(c.jid, c.s);
     }
