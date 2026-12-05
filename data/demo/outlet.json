@@ -1,0 +1,10 @@
+{
+  "catatan": "Cabang untuk data contoh. Nama dan alamat dari Google; koordinat perkiraan; nama dan nomor manager FIKTIF.",
+  "outlet": [
+    { "kode": "GDL", "nama": "Roscik Gandul", "kota": "Depok", "area": "Cinere", "alamat": "Jl. Bukit Cinere Raya, Gandul", "lat": -6.3449, "lng": 106.7946, "maps": "https://www.google.com/maps/search/?api=1&query=Roscik+Gandul+Cinere+Depok", "manager": "Rizky Pratama", "nomor": "6280010000001" },
+    { "kode": "KKS", "nama": "Roscik Kukusan", "kota": "Depok", "area": "Beji", "alamat": "Jl. K.H.M. Usman No.163c, Kukusan", "lat": -6.3702, "lng": 106.8163, "maps": "https://www.google.com/maps/search/?api=1&query=Roscik+Ayam+Panggang+Kukusan+Depok", "manager": "Dewi Lestari", "nomor": "6280010000002" },
+    { "kode": "RDS", "nama": "Roscik Raden Saleh", "kota": "Depok", "area": "Sukmajaya", "alamat": "Jl. Raden Saleh, RT.05/RW.05", "lat": -6.3948, "lng": 106.8448, "maps": "https://www.google.com/maps/search/?api=1&query=Roscik+Raden+Saleh+Depok", "manager": "Andi Saputra", "nomor": "6280010000003" },
+    { "kode": "JTJ", "nama": "Roscik Jatijajar", "kota": "Depok", "area": "Tapos", "alamat": "Jl. Perumahan Jatijajar No.5", "lat": -6.4286, "lng": 106.8612, "maps": "https://www.google.com/maps/search/?api=1&query=Roscik+Jatijajar+Depok", "manager": "Siti Rahmawati", "nomor": "6280010000004" },
+    { "kode": "KYP", "nama": "Roscik Kayu Putih", "kota": "Jakarta Timur", "area": "Pulo Gadung", "alamat": "Jl. Pondasi No.40, Kayu Putih", "lat": -6.1857, "lng": 106.8872, "maps": "https://www.google.com/maps/search/?api=1&query=Ayam+Panggang+Roscik+Kayu+Putih", "manager": "Bagus Firmansyah", "nomor": "6280010000005" }
+  ]
+}
