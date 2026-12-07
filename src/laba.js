@@ -27,11 +27,10 @@ function buatLaba(toko) {
   const stok = buatStok(toko);
   const biaya = buatBiaya(toko);
 
-  // bulan: "YYYY-MM". Hanya outlet yang punya catatan di bulan itu.
-  function perOutlet(bulan) {
+  // periode: "YYYY-MM" atau { dari, sampai }. Hanya outlet yang punya catatan di periode itu.
+  function perOutlet(periode) {
     stok.catatPemakaian();
-    const dari = `${bulan}-01`;
-    const sampai = `${bulan}-31`;
+    const { dari, sampai } = typeof periode === 'string' ? { dari: `${periode}-01`, sampai: `${periode}-31` } : periode;
     const peta = new Map();
     const di = (outlet) => {
       if (!peta.has(outlet)) peta.set(outlet, { outlet, ...kosong() });
@@ -39,7 +38,7 @@ function buatLaba(toko) {
     };
 
     // Pre-order yang hari ambilnya belum tiba belum dihitung, sama seperti pemakaian bahannya
-    const sampaiJual = [sampai, toko.hariIni()].sort()[0];
+    const sampaiJual = sampai < toko.hariIni() ? sampai : toko.hariIni();
     for (const r of db.prepare(`SELECT outlet, COUNT(*) AS n, SUM(subtotal) AS penjualan, SUM(pajak) AS pajak,
         SUM(NOT EXISTS (SELECT 1 FROM mutasi_bahan m WHERE m.pesanan_id = p.id AND m.jenis = 'PAKAI')) AS tanpa
       FROM pesanan p WHERE lunas_at IS NOT NULL AND status IN ('DIPROSES','SIAP','DIAMBIL') AND tanggal_ambil BETWEEN ? AND ?
