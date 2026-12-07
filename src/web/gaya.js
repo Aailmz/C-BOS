@@ -137,6 +137,9 @@ button.besar{width:100%;padding:13px;font-size:16px}
 .saklar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--garis)}
 .saklar button{min-width:92px}.saklar button.ada{background:#e9f6ed;border-color:var(--baik);color:var(--baik)}
 .saklar button.habis{background:var(--awas);border-color:var(--awas);color:#fff}
+.hitung{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;margin:0;border-bottom:1px solid var(--garis);color:var(--tinta);font-size:14.5px}
+.hitung small{color:var(--redup)}label.hitung input{width:110px;flex:none;margin:0;text-align:right}
+.resep-baris{display:flex;gap:8px;margin-bottom:6px;max-width:460px}.resep-baris select{flex:1;min-width:0}.resep-baris input{width:100px;flex:none}
 @media (max-width:820px){.jual{grid-template-columns:1fr}.kartu.nota{top:auto;bottom:0;max-height:55vh;box-shadow:0 -6px 18px #0002}}
 @media (max-width:980px){.k8,.k6,.k4{grid-column:span 12}}
 @media (max-width:760px){

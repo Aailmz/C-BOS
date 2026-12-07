@@ -4,7 +4,7 @@ const { rp, kode } = require('../toko');
 const { esc } = require('./grafik');
 const CSS = require('./gaya');
 
-const TAB = [['dapur', 'Dapur'], ['jual', 'Jual'], ['pesanan', 'Pesanan'], ['stok', 'Stok']];
+const TAB = [['dapur', 'Dapur'], ['jual', 'Jual'], ['pesanan', 'Pesanan'], ['stok', 'Stok'], ['bahan', 'Bahan']];
 
 const kerangka = (judul, isi, { segarkan = 0 } = {}) => `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -98,4 +98,27 @@ ${bahan.length ? `<section class="kartu"><h2>Bahan</h2>${bahan.map((b) => saklar
   });
 }
 
-module.exports = { masuk, dapur, pesanan, jual, bayarQr, stok, rp };
+// Stok menurut catatan sengaja tidak ditampilkan: hitungannya harus dari barang yang benar-benar ada
+function bahan({ o, csrf, kabar, daftar, hariIni }) {
+  const kepala = `<input type="hidden" name="csrf" value="${csrf}">`;
+  const pilihBahan = `<label>Bahan<select name="bahan" required><option value="">Pilih</option>${daftar.map((b) => `<option value="${b.id}">${esc(b.nama)} (${esc(b.satuan)})</option>`).join('')}</select></label>`;
+  const jumlah = '<label>Jumlah<input name="jumlah" required inputmode="decimal" autocomplete="off"></label>';
+  return halaman({
+    o, aktif: 'bahan', csrf, kabar,
+    isi: daftar.length ? `<section class="kartu"><h2>Hitung sisa bahan</h2>
+<p class="redup">Isi saat tutup, sesudah semua pesanan selesai dimasak. Tulis yang benar-benar ada. Yang tidak dihitung dikosongkan.</p>
+<form method="post" action="/s/${o.kode}/hitung">${kepala}
+${daftar.map((b) => `<label class="hitung"><span>${esc(b.nama)} <small>${esc(b.satuan)}${b.dihitung === hariIni ? ' · ✓ sudah hari ini' : ''}</small></span><input name="s_${b.id}" inputmode="decimal" autocomplete="off"></label>`).join('')}
+<div class="baris"><button class="besar">Simpan hitungan</button></div></form></section>
+<section class="kartu"><h2>Barang datang</h2>
+<form method="post" action="/s/${o.kode}/masuk-bahan" class="saring">${kepala}${pilihBahan}${jumlah}
+<label>Total harga (boleh kosong)<input name="total" inputmode="numeric" autocomplete="off" placeholder="150000"></label><button>Catat</button></form></section>
+<section class="kartu"><h2>Bahan terbuang</h2>
+<form method="post" action="/s/${o.kode}/buang" enctype="multipart/form-data" class="saring">${kepala}${pilihBahan}${jumlah}
+<label>Alasan<input name="alasan" required maxlength="200" autocomplete="off" placeholder="gosong, basi, jatuh"></label>
+<label>Foto<input type="file" name="foto" accept="image/jpeg,image/png" capture="environment" required></label><button>Catat</button></form></section>`
+      : '<p class="redup">Belum ada bahan. Minta owner mengisinya di web, menu Stok bahan.</p>',
+  });
+}
+
+module.exports = { masuk, dapur, pesanan, jual, bayarQr, stok, bahan, rp };

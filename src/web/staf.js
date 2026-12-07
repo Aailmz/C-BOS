@@ -9,6 +9,14 @@ const { buatAlurKasir } = require('../alur/kasir');
 const { buatAlurCustomer } = require('../alur/customer');
 const { buatPenjualan } = require('../penjualan');
 const { buatQrNominal } = require('../qris');
+const { buatStok, fmtJumlah } = require('../stok');
+
+const MAKS_FOTO_BYTE = 12 * 1024 * 1024;
+// Dikenali dari isi filenya, bukan dari nama yang dikirim browser
+const jenisFoto = (isi) => {
+  if (isi?.[0] === 0xff && isi[1] === 0xd8) return 'jpg';
+  return isi?.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) ? 'png' : null;
+};
 
 const SKRIP_JUAL = fs.readFileSync(path.join(__dirname, 'klien', 'jual.js'));
 const UMUR_SESI_MS = 16 * 3600 * 1000;
@@ -17,8 +25,9 @@ const KUNCI_MS = 15 * 60 * 1000;
 const MAKS_GAGAL = 5;
 const MAKS_GAGAL_OUTLET = 30;
 
-function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, ip }) {
+function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUnggahan, ip }) {
   const { db, petaOutlet } = toko;
+  const stok = buatStok(toko);
   const kasir = buatAlurKasir(toko, { mintaRating: buatAlurCustomer(toko).mintaRating });
   const penjualan = buatPenjualan(toko);
   const sesi = new Map(); // token -> { outlet, csrf, sampai, kabar }
@@ -121,6 +130,30 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, ip }) {
     return buatQrNominal(asli.file, p.total, config.dirQrNominal)?.file || asli.file;
   }
 
+  // Bahan terbuang wajib disertai foto
+  async function terbuang(req, res, o, s) {
+    const ke = () => alihkan(res, `/s/${o.kode}/bahan`);
+    const unggahan = await bacaUnggahan(req, MAKS_FOTO_BYTE);
+    if (!unggahan) {
+      s.kabar = 'Fotonya terlalu besar (maksimal 12 MB). Belum dicatat.';
+      return ke();
+    }
+    const { isian, berkas } = unggahan;
+    if (isian.get('csrf') !== s.csrf) return kirim(res, 403, 'Permintaan ditolak. Muat ulang halaman.');
+    const jenis = jenisFoto(berkas.foto);
+    if (!jenis) {
+      s.kabar = 'Foto bahannya wajib, format JPG atau PNG. Belum dicatat.';
+      return ke();
+    }
+    fs.mkdirSync(config.dirBukti, { recursive: true });
+    const foto = path.join(config.dirBukti, `buang_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${jenis}`);
+    fs.writeFileSync(foto, berkas.foto);
+    const hasil = stok.buang({ outlet: o.kode, bahanId: Number(isian.get('bahan')), jumlah: isian.get('jumlah'), alasan: isian.get('alasan'), foto, oleh: `web:${o.kode}` });
+    if (hasil.galat) fs.rmSync(foto, { force: true });
+    s.kabar = hasil.galat || `Tercatat terbuang: ${hasil.bahan.nama} ${fmtJumlah(hasil.qty)} ${hasil.bahan.satuan}.`;
+    return ke();
+  }
+
   // ---------- rute ----------
   async function layani(req, res, url) {
     if (url.pathname === '/s/jual.js') return kirim(res, 200, SKRIP_JUAL, { 'Content-Type': 'text/javascript; charset=utf-8' });
@@ -135,6 +168,7 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, ip }) {
     const ke = (tujuan) => alihkan(res, `/s/${o.kode}/${tujuan}`);
 
     if (req.method === 'POST') {
+      if (halaman === 'buang') return terbuang(req, res, o, s);
       const form = await bacaForm(req);
       if (form.get('csrf') !== s.csrf) return kirim(res, 403, 'Permintaan ditolak. Muat ulang halaman.');
       if (halaman === 'keluar') {
@@ -154,6 +188,17 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, ip }) {
         const sah = toko.daftarBahan.includes(tanda) || toko.petaMenu.has(tanda);
         s.kabar = sah ? perintah(o.kode, `${form.get('habis') === '1' ? 'habis' : 'ada'} ${tanda}`) : 'Menu tidak dikenal.';
         return ke('stok');
+      }
+      if (halaman === 'hitung') {
+        const isian = stok.daftarBahan().map((b) => [b.id, form.get(`s_${b.id}`)]);
+        const hasil = stok.hitung({ outlet: o.kode, isian, oleh: `web:${o.kode}` });
+        s.kabar = hasil.galat || `Hitungan ${hasil.jumlah} bahan tersimpan.`;
+        return ke('bahan');
+      }
+      if (halaman === 'masuk-bahan') {
+        const hasil = stok.masuk({ outlet: o.kode, bahanId: Number(form.get('bahan')), jumlah: form.get('jumlah'), total: form.get('total'), oleh: `web:${o.kode}` });
+        s.kabar = hasil.galat || `Tercatat masuk: ${hasil.bahan.nama} ${fmtJumlah(hasil.qty)} ${hasil.bahan.satuan}.`;
+        return ke('bahan');
       }
       if (halaman === 'jual') {
         let isi;
@@ -189,6 +234,7 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, ip }) {
     if (halaman === 'stok') {
       return kirim(res, 200, layar.stok({ ...dasar, bahan: toko.daftarBahan, tanda: new Set(toko.tandaHabis(o.kode)), habis: toko.idHabis(o.kode), menu: config.menu.item }));
     }
+    if (halaman === 'bahan') return kirim(res, 200, layar.bahan({ ...dasar, daftar: stok.keadaan(o.kode), hariIni: toko.hariIni() }));
     if (halaman === 'qr' || halaman === 'qr.png') {
       const p = toko.pesanan(Number(url.searchParams.get('id')) || 0);
       if (!p || p.outlet !== o.kode || p.status !== 'MENUNGGU_BAYAR') return ke('pesanan');

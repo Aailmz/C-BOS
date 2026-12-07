@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const tampilan = require('./tampilan');
 const { buatStaf } = require('./staf');
+const { buatRuteStok } = require('./rute_stok');
 const { buatAnalitik } = require('../analitik');
 const { buatBiaya } = require('../biaya');
 const { LABEL_STATUS } = require('../toko');
@@ -120,7 +121,15 @@ function buatWeb({
     req.on('error', reject);
   });
 
-  const staf = buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, ip });
+  // null = lebih besar dari maks
+  async function bacaUnggahan(req, maks) {
+    const batas = /boundary=(?:"([^"]+)"|([^;]+))/.exec(req.headers['content-type'] || '');
+    const badan = await bacaBiner(req, maks + MAKS_BODY);
+    if (!badan) return null;
+    return batas ? pisahMultipart(badan, batas[1] || batas[2].trim()) : { isian: new URLSearchParams(), berkas: {} };
+  }
+
+  const staf = buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUnggahan, ip });
 
   // ---------- kelola outlet ----------
   const isianDari = (o) => ({ ...o, kasir: dataOutlet.nomorKasir(o.kode).join('\n') });
@@ -131,11 +140,9 @@ function buatWeb({
   }
 
   async function unggahQr(req, res, s) {
-    const batas = /boundary=(?:"([^"]+)"|([^;]+))/.exec(req.headers['content-type'] || '');
-    const badan = await bacaBiner(req, dataOutlet.MAKS_QR_BYTE + MAKS_BODY);
-    if (!badan) return kirim(res, 413, 'Gambar terlalu besar, maksimal 3 MB.');
-    if (!batas) return kirim(res, 400, 'Permintaan tidak valid.');
-    const { isian, berkas } = pisahMultipart(badan, batas[1] || batas[2].trim());
+    const unggahan = await bacaUnggahan(req, dataOutlet.MAKS_QR_BYTE);
+    if (!unggahan) return kirim(res, 413, 'Gambar terlalu besar, maksimal 3 MB.');
+    const { isian, berkas } = unggahan;
     if (!sama(isian.get('csrf') || '', s.csrf)) return kirim(res, 403, 'Permintaan ditolak. Muat ulang halaman.');
     const o = petaOutlet.get(isian.get('kode'));
     if (!o) return kirim(res, 404, 'Outlet tidak ada.');
@@ -177,11 +184,13 @@ function buatWeb({
   function kirimFoto(res, jalur) {
     const file = jalur && path.resolve(jalur);
     if (!file || !file.startsWith(path.resolve(config.dirBukti) + path.sep) || !fs.existsSync(file)) return kirim(res, 404, 'Foto tidak ada.');
-    return kirim(res, 200, fs.readFileSync(file), { 'Content-Type': 'image/jpeg' });
+    return kirim(res, 200, fs.readFileSync(file), { 'Content-Type': file.endsWith('.png') ? 'image/png' : 'image/jpeg' });
   }
 
+  const bulanDari = (x) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(x || '') ? x : toko.hariIni().slice(0, 7));
+
   function halamanBiaya(res, csrf, { bulan, outletDipilih = null, isian, galat, pesan, status = 200 }) {
-    const bulanSah = /^\d{4}-(0[1-9]|1[0-2])$/.test(bulan || '') ? bulan : toko.hariIni().slice(0, 7);
+    const bulanSah = bulanDari(bulan);
     // Tanggal dibandingkan sebagai teks, jadi "-31" aman untuk bulan yang lebih pendek
     const saring = { dari: `${bulanSah}-01`, sampai: `${bulanSah}-31`, outlet: outletDipilih };
     return kirim(res, status, tampilan.biaya({
@@ -514,6 +523,10 @@ function buatWeb({
       alihkan(res, '/login', { 'Set-Cookie': cookie(req, '', 0) });
     },
   };
+
+  const ruteStok = buatRuteStok({ toko, config, kirim, alihkan, info, kirimFoto, bulanDari });
+  Object.assign(GET, ruteStok.GET);
+  Object.assign(POST, ruteStok.POST);
 
   async function layani(req, res) {
     const url = new URL(req.url, 'http://x');
