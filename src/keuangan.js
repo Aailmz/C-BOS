@@ -2,6 +2,7 @@
 // sudah memakai nama cabang dan tanpa nomor telepon.
 const { buatLaba, gabung } = require('./laba');
 const { KATEGORI } = require('./biaya');
+const { buatKiriman } = require('./kiriman');
 
 // Nomor telepon atau rekening yang diketik orang di komplain, ulasan, atau keterangan tidak ikut keluar
 const tanpaNomor = (teks) => String(teks || '').replace(/\+?\d(?:[\s.-]?\d){7,}/g, '[nomor]').slice(0, 300);
@@ -9,6 +10,7 @@ const tanpaNomor = (teks) => String(teks || '').replace(/\+?\d(?:[\s.-]?\d){7,}/
 function buatKeuangan(toko) {
   const { db, petaOutlet } = toko;
   const laba = buatLaba(toko);
+  const kiriman = buatKiriman(toko);
   const nama = (k) => petaOutlet.get(k)?.nama || k;
 
   const pos = (x) => ({
@@ -17,6 +19,7 @@ function buatKeuangan(toko) {
     modalBahan: x.modal,
     bahanTerbuang: x.terbuang,
     selisihStokKurang: x.hilang,
+    selisihKirimanKurang: x.kiriman,
     labaKotor: x.kotor,
     biayaOperasional: Object.fromEntries(Object.entries(x.biaya).map(([k, n]) => [KATEGORI[k], n])),
     totalBiayaOperasional: x.operasional,
@@ -47,6 +50,8 @@ function buatKeuangan(toko) {
       biayaTerbesar,
       terbuang,
       selisihStok: selisih,
+      kirimanTidakSama: kiriman.selisih({ dari, sampai }).slice(0, 15)
+        .map((x) => ({ cabang: nama(x.outlet), tanggal: x.tanggal, bahan: x.nama, dikirim: x.dikirim, diterima: x.diterima, satuan: x.satuan, rupiah: Math.round(x.rupiah) })),
     };
   }
 

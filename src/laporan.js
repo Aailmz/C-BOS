@@ -60,7 +60,7 @@ function buatLaporan(toko) {
 
     const catatan = [
       'Penjualan tidak termasuk pajak dan dihitung di hari pesanan diambil. Sumbernya pre-order WhatsApp dan yang dicatat di kasir; yang tidak dicatat tidak ada di sini.',
-      'Laba kotor = penjualan − modal bahan − bahan terbuang − selisih stok. Laba bersih = laba kotor − biaya operasional. Ini alat pantau, bukan laporan akuntansi.',
+      'Laba kotor = penjualan − modal bahan − bahan terbuang − selisih stok − selisih kiriman dapur pusat. Laba bersih = laba kotor − biaya operasional. Ini alat pantau, bukan laporan akuntansi.',
       'Tidak ada data iklan, kampanye, atau pesaing.',
       ...(panjang ? [] : ['Gaji dan sewa dicatat bulanan, jadi laba bersih tidak dihitung untuk periode sependek ini.']),
       ...(stok.resepContoh() ? ['PERINGATAN: resep dan harga bahan masih contoh, jadi modal bahan dan laba belum nyata.'] : []),
@@ -79,6 +79,7 @@ function buatLaporan(toko) {
       `Modal bahan: ${rp(t.modalBahan)} (${persen(t.modalBahan, t.penjualan)} dari penjualan${dulu.penjualan ? `; periode sebelumnya ${persen(dulu.modalBahan, dulu.penjualan)}` : ''})`,
       `Bahan terbuang: ${rupiah(t.bahanTerbuang)}`,
       `Saat sisa bahan dihitung, ${t.selisihStokKurang < 0 ? 'yang ada lebih banyak' : 'yang ada lebih sedikit'} dari catatan senilai ${rp(Math.abs(t.selisihStokKurang))}`,
+      ...(t.selisihKirimanKurang ? [`Kiriman dari dapur pusat yang diterima ${t.selisihKirimanKurang < 0 ? 'lebih banyak' : 'lebih sedikit'} dari yang dikirim, senilai ${rp(Math.abs(t.selisihKirimanKurang))}`] : []),
       `Laba kotor: ${rupiah(t.labaKotor)} (${persen(t.labaKotor, t.penjualan)})`,
       `Biaya operasional yang tercatat: ${rp(t.totalBiayaOperasional)}`,
       ...(panjang ? [`Laba bersih: ${rupiah(t.labaBersih)} (${persen(t.labaBersih, t.penjualan)})`] : []),
@@ -88,7 +89,7 @@ function buatLaporan(toko) {
     const rentang = { dari: p.dari, sampai: p.sampai };
     const cabang = [...u.cabang].sort((a, b) => b.penjualan - a.penjualan).map((c) => {
       const a = analitik.angka({ ...rentang, outlet: c.kode });
-      return [c.cabang, rp(c.penjualan), persen(c.modalBahan, c.penjualan), rupiah(c.bahanTerbuang + c.selisihStokKurang), rp(c.totalBiayaOperasional),
+      return [c.cabang, rp(c.penjualan), persen(c.modalBahan, c.penjualan), rupiah(c.bahanTerbuang + c.selisihStokKurang + c.selisihKirimanKurang), rp(c.totalBiayaOperasional),
         rupiah(c.labaKotor), ...(panjang ? [rupiah(c.labaBersih)] : []), a.ratingN ? `${Math.round(a.persenRekomendasi)}% dari ${a.ratingN}` : '-'];
     });
 
@@ -114,6 +115,7 @@ function buatLaporan(toko) {
       `## Pengeluaran terbesar\n${tabel(['Tanggal', 'Cabang', 'Kategori', 'Nominal', 'Keterangan'], u.biayaTerbesar.map((b) => [b.tanggal, b.cabang, b.kategori, rp(b.nominal), b.keterangan]))}`,
       `## Bahan terbuang\n${tabel(['Tanggal', 'Cabang', 'Bahan', 'Jumlah', 'Nilai', 'Alasan'], u.terbuang.map((x) => [x.tanggal, x.cabang, x.bahan, `${fmtJumlah(x.jumlah)} ${x.satuan}`, rp(x.rupiah), x.alasan]))}`,
       `## Selisih stok per bahan (minus = kurang)\n${tabel(['Cabang', 'Bahan', 'Selisih', 'Nilai'], u.selisihStok.map((x) => [x.cabang, x.bahan, `${fmtJumlah(x.jumlah)} ${x.satuan}`, rupiah(x.rupiah)]))}`,
+      ...(u.kirimanTidakSama.length ? [`## Kiriman dapur pusat yang tidak sama\n${tabel(['Tanggal', 'Cabang', 'Bahan', 'Dikirim', 'Diterima'], u.kirimanTidakSama.map((x) => [x.tanggal, x.cabang, x.bahan, `${fmtJumlah(x.dikirim)} ${x.satuan}`, `${fmtJumlah(x.diterima)} ${x.satuan}`]))}`] : []),
       `## Pelanggan dan layanan\n${butir([
         `Pelanggan WhatsApp: ${a.pelanggan}, yang pesan lebih dari sekali: ${a.langganan}`,
         `Pesanan batal atau tidak dibayar: ${Math.round(a.persenGagal)}%`,

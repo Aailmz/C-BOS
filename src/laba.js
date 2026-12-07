@@ -3,12 +3,12 @@
 const { buatStok } = require('./stok');
 const { buatBiaya } = require('./biaya');
 
-const ANGKA = ['pesanan', 'tanpaBahan', 'penjualan', 'pajak', 'modal', 'terbuang', 'hilang', 'dihitung', 'belanja', 'menunggu'];
+const ANGKA = ['pesanan', 'tanpaBahan', 'penjualan', 'pajak', 'modal', 'terbuang', 'hilang', 'kiriman', 'dihitung', 'belanja', 'menunggu'];
 const kosong = () => ({ ...Object.fromEntries(ANGKA.map((k) => [k, 0])), biaya: {} });
 
 // Turunan yang sama untuk satu outlet maupun gabungan
 function lengkapi(x) {
-  const kotor = x.penjualan - x.modal - x.terbuang - x.hilang;
+  const kotor = x.penjualan - x.modal - x.terbuang - x.hilang - x.kiriman;
   const operasional = Object.values(x.biaya).reduce((s, n) => s + n, 0);
   return { ...x, kotor, operasional, bersih: kotor - operasional };
 }
@@ -53,6 +53,12 @@ function buatLaba(toko) {
         SUM(jenis = 'HITUNG') AS dihitung
       FROM mutasi_bahan WHERE tanggal BETWEEN ? AND ? GROUP BY outlet`).all(dari, sampai)) {
       Object.assign(di(r.outlet), { modal: Math.round(r.modal), terbuang: Math.round(r.terbuang), hilang: Math.round(r.hilang), dihitung: r.dihitung });
+    }
+
+    // Kurang di jalan dari dapur pusat: tidak pernah masuk stok, jadi dihitung terpisah. Dibebankan ke outlet tujuan.
+    for (const r of db.prepare(`SELECT k.outlet, SUM((i.dikirim - i.diterima) * i.harga) AS n FROM kiriman_item i JOIN kiriman k ON k.id = i.kiriman_id
+      WHERE k.status = 'DITERIMA' AND k.diterima_tanggal BETWEEN ? AND ? GROUP BY k.outlet`).all(dari, sampai)) {
+      di(r.outlet).kiriman = Math.round(r.n);
     }
 
     for (const r of biaya.total({ dari, sampai })) {
