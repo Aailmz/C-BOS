@@ -66,6 +66,12 @@ catatan tercatat sebagai selisih, dan yang kurang dikabarkan ke pusat. Kru tidak
 Owner melihat angkanya di menu *Stok bahan* dan mengatur bahan, harga, serta takaran per menu di halaman resepnya.
 `data/resep.json` hanya isi pertama dan angkanya **contoh**; sesudah itu database yang berlaku.
 
+**Laba rugi (web):** per bulan, gabungan dan per cabang. Laba bersih = penjualan tanpa pajak − modal bahan terpakai −
+bahan terbuang − selisih stok − biaya operasional yang disetujui. Belanja bahan tidak dikurangkan lagi, jadi bahan
+yang dibeli tapi tidak ada di daftar bahan tidak masuk hitungan. Pre-order yang hari ambilnya belum tiba belum
+dihitung. Halamannya memberi tahu kalau angkanya belum lengkap (resep contoh, pesanan tanpa resep, belum hitung sisa,
+gaji atau sewa belum dicatat, biaya belum disetujui). Ini alat pantau, bukan pembukuan akuntansi.
+
 **Kru outlet (web, `/s/<kode>`):** masuk dengan PIN 6 angka yang dibuat owner di menu Data outlet. Layar *Dapur*
 (antrean, tandai siap), *Jual* (penjualan langsung, tunai atau QRIS bernominal), *Pesanan* (konfirmasi bayar, diambil,
 buka/tutup, batalkan penjualan kasir), *Stok* (habis/ada), dan *Bahan* (lihat Stok bahan). Tombolnya menjalankan perintah manager yang sama, jadi
@@ -75,7 +81,7 @@ lewat HTTPS (docs/DEPLOY.md), dan `WEB_PASSWORD` harus terisi supaya webnya akti
 **Owner / pusat (web):** dashboard (omzet, chat jadi pesanan, sorotan, peringkat cabang), halaman per cabang dengan
 nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
 (jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
-rekomendasi customer, stok bahan dan resep, biaya cabang, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
+rekomendasi customer, stok bahan dan resep, biaya cabang, laba rugi, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
 (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, dan perintah biaya di atas.
 
 **Tanya AI (web):** tombol di pojok kanan bawah untuk berkonsultasi soal angka, cabang, menu, dan komplain. Isi
