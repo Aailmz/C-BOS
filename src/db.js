@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS pesanan (
   diingatkan_at TEXT,
   telat_diingatkan INTEGER NOT NULL DEFAULT 0,
   metode TEXT NOT NULL DEFAULT 'QR',
+  kanal TEXT NOT NULL DEFAULT 'WA',
   UNIQUE (tanggal, outlet, nomor)
 );
 CREATE INDEX IF NOT EXISTS idx_pesanan_jid ON pesanan (jid, tanggal);
@@ -64,6 +65,12 @@ CREATE TABLE IF NOT EXISTS pesanan_item (
   harga INTEGER NOT NULL,
   qty INTEGER NOT NULL CHECK (qty > 0),
   pilihan TEXT
+);
+-- PIN layar dapur dan kasir per outlet. Yang disimpan hanya hasil scrypt.
+CREATE TABLE IF NOT EXISTS pin_staf (
+  outlet TEXT PRIMARY KEY,
+  garam TEXT NOT NULL,
+  hash TEXT NOT NULL
 );
 -- Nomor urut per outlet per hari. Dipisah dari tabel pesanan supaya nomor tidak pernah dipakai ulang
 -- setelah pesanan dipindah ke outlet lain.
@@ -177,6 +184,7 @@ function bukaDb(file) {
   if (!punya('komplain', 'gambar')) db.exec('ALTER TABLE komplain ADD COLUMN gambar TEXT');
   if (!punya('pesanan', 'tanggal_ambil')) db.exec('ALTER TABLE pesanan ADD COLUMN tanggal_ambil TEXT; UPDATE pesanan SET tanggal_ambil = tanggal');
   if (!punya('pesanan', 'metode')) db.exec("ALTER TABLE pesanan ADD COLUMN metode TEXT NOT NULL DEFAULT 'QR'");
+  if (!punya('pesanan', 'kanal')) db.exec("ALTER TABLE pesanan ADD COLUMN kanal TEXT NOT NULL DEFAULT 'WA'");
   // Penilaian bintang 1-5 versi lama: 4 dan 5 jadi recommended, 1-3 jadi tidak
   if (punya('rating', 'nilai')) {
     db.transaction(() => {
