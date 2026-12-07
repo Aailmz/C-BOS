@@ -27,8 +27,8 @@ console.log(config.ai ? `AI aktif (${config.ai.model}): percakapan customer dan 
 const wa = buatWhatsApp({
   dirAuth: path.join(AKAR, 'auth_session'),
   dirBukti: config.dirBukti,
-  // Hanya foto dari customer yang perlu disimpan (bukti bayar / komplain)
-  onPesan: (pesan, unduh) => app.terima({ ...pesan, unduh: app.peran(pesan).jenis === 'customer' ? unduh : null }),
+  // Foto yang disimpan: dari customer (bukti bayar / komplain) dan dari outlet (nota biaya)
+  onPesan: (pesan, unduh) => app.terima({ ...pesan, unduh: app.peran(pesan).jenis === 'pusat' ? null : unduh }),
 });
 
 if (config.web) {

@@ -5,6 +5,7 @@ const { buatAlurCustomer } = require('./alur/customer');
 const { buatAlurKasir } = require('./alur/kasir');
 const { buatKasirBebas } = require('./alur/kasir_bebas');
 const { buatAlurPusat } = require('./alur/pusat');
+const { buatAlurBiaya } = require('./alur/biaya');
 const { buatAI } = require('./ai');
 const { buatLLM } = require('./agen/llm');
 const { buatAgen } = require('./agen/agen');
@@ -24,6 +25,7 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
   const kasir = buatAlurKasir(toko, { mintaRating: customer.mintaRating });
   const kasirBebas = buatKasirBebas(toko, kasir);
   const pusat = buatAlurPusat(toko);
+  const biaya = buatAlurBiaya(toko, kasir);
   const agen = llm ? buatAgen({ toko, customer, llm }) : null;
 
   function peran(pesan) {
@@ -36,7 +38,10 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
 
   function arahkan(pesan, opsi) {
     const p = peran(pesan);
-    if (p.jenis === 'kasir') return kasirBebas.tangani({ ...pesan, outlet: p.outlet }, opsi);
+    if (p.jenis === 'kasir') {
+      if (biaya.tangani({ ...pesan, outlet: p.outlet })) return undefined;
+      return kasirBebas.tangani({ ...pesan, outlet: p.outlet }, opsi);
+    }
     if (p.jenis === 'pusat') return pusat.tangani(pesan);
     return customer.tangani(pesan, opsi);
   }

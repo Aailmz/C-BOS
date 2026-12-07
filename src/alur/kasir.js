@@ -21,6 +21,7 @@ const BANTUAN = [
   'menu : daftar kode menu',
   'balas 12 <pesan ke customer>',
   'pindah 12 <kode outlet> : salah outlet, belum dimasak',
+  'biaya : lapor pengeluaran (siapkan foto notanya)',
 ].join('\n');
 
 // Ditandai diambil jauh sesudah siap berarti kasirnya lupa: janggal kalau customer baru ditanya sekarang

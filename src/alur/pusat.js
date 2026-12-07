@@ -1,6 +1,7 @@
 // Perintah nomor pusat: memantau outlet dan menangani komplain. Tanpa AI.
 const { rp, kode } = require('../toko');
 const { rapikan } = require('../parse');
+const { buatBiaya } = require('../biaya');
 
 const BANTUAN = [
   '*Perintah pusat*',
@@ -9,10 +10,13 @@ const BANTUAN = [
   'komplain : komplain yang belum selesai',
   'balas <no komplain> <pesan>',
   'selesai <no komplain>',
+  'biaya : pengeluaran outlet yang menunggu persetujuan',
+  'setuju <no biaya> / tolak <no biaya> <alasan>',
 ].join('\n');
 
 function buatAlurPusat(toko) {
   const { db, config, petaOutlet } = toko;
+  const biaya = buatBiaya(toko);
 
   // Angka dari pre-order WA dan penjualan yang dicatat di layar kasir
   function ringkas(outlet) {
@@ -95,6 +99,19 @@ function buatAlurPusat(toko) {
 
     let m = /^rekap ([a-z0-9]{2,8})$/.exec(t);
     if (m) return balas(rekapOutlet(m[1].toUpperCase()));
+
+    if (t === 'biaya') {
+      const daftar = biaya.menunggu();
+      return balas(daftar.length ? ['Menunggu persetujuan:', ...daftar.map(biaya.uraian)].join('\n') : 'Tidak ada biaya yang menunggu persetujuan.');
+    }
+    const keputusan = /^(setuju|tolak) #?(\d+)(?: (.+))?$/i.exec(asli);
+    if (keputusan) {
+      const [, aksi, id, alasan] = keputusan;
+      const setuju = aksi.toLowerCase() === 'setuju';
+      if (setuju && alasan) return balas(`Kalau maksudnya menyetujui, kirim: setuju ${id}`);
+      const b = biaya.putuskan(Number(id), setuju, jid, alasan);
+      return balas(b ? `${setuju ? '✅ Disetujui' : '❌ Ditolak'}: ${biaya.uraian(b)}` : `Biaya ${id} tidak ada atau sudah diputuskan.`);
+    }
 
     if (t === 'komplain') {
       const daftar = db.prepare('SELECT * FROM komplain WHERE selesai_at IS NULL ORDER BY id LIMIT 20').all();
