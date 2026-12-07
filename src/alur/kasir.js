@@ -2,6 +2,7 @@
 const { rp, kode, LABEL_STATUS, STATUS_AKTIF } = require('../toko');
 const { rapikan } = require('../parse');
 const { labelTanggal } = require('../waktu');
+const { buatStok } = require('../stok');
 
 const BANTUAN = [
   '*Perintah manager*',
@@ -18,6 +19,7 @@ const BANTUAN = [
   'habis <kode/nama> / ada <kode/nama>',
   'habis ayam / ada ayam : semua menu berayam',
   'stok : daftar yang habis',
+  'menipis : bahan yang hampir habis',
   'menu : daftar kode menu',
   'balas 12 <pesan ke customer>',
   'pindah 12 <kode outlet> : salah outlet, belum dimasak',
@@ -29,6 +31,7 @@ const BATAS_RATING_MS = 2 * 3600 * 1000;
 
 function buatAlurKasir(toko, { mintaRating }) {
   const { db, petaMenu, petaOutlet, config } = toko;
+  const stokBahan = buatStok(toko);
 
   function selesaikan(jid, p, dari) {
     if (!toko.ubahStatus(p.id, dari, 'DIAMBIL', { diambil_at: toko.iso() })) return false;
@@ -50,7 +53,7 @@ function buatAlurKasir(toko, { mintaRating }) {
     const asli = String(teks || '').trim().replace(/\s+/g, ' ');
     if (asli.endsWith('?') && !/^balas /i.test(asli)) return false;
     const t = rapikan(asli);
-    if (/^(bantuan|help|perintah|halo|hai|buka|tutup|pesanan|terjadwal|menu|stok)$/.test(t)) return true;
+    if (/^(bantuan|help|perintah|halo|hai|buka|tutup|pesanan|terjadwal|menu|stok|menipis)$/.test(t)) return true;
     let m = /^(habis|ada) (.+)$/.exec(t);
     if (m) return toko.daftarBahan.includes(m[2]) || cariMenu(m[2]).length > 0;
     if (/^(terima|tolak) [a-z0-9]{2,8} #?\d{1,4}$/.test(t)) return true;
@@ -70,7 +73,7 @@ function buatAlurKasir(toko, { mintaRating }) {
     const t = rapikan(asli);
     if (!t) return balas('Tulis perintahnya ya. Balas "bantuan" untuk daftar perintah.');
     if (/^(bantuan|help|perintah|halo|hai)$/.test(t)) return balas(BANTUAN);
-    if (asli.endsWith('?') && !/^(balas |lihat |pesanan|terjadwal|menu|stok)/i.test(asli)) {
+    if (asli.endsWith('?') && !/^(balas |lihat |pesanan|terjadwal|menu|stok|menipis)/i.test(asli)) {
       return balas('Itu terbaca sebagai pertanyaan, jadi tidak ada yang diubah. Cek "pesanan" atau "stok". Kalau perintah, kirim tanpa tanda tanya.');
     }
 
@@ -113,6 +116,13 @@ function buatAlurKasir(toko, { mintaRating }) {
       return balas(tanda.length
         ? `Ditandai habis:\n${tanda.map((x) => (x.startsWith('*') ? `bahan ${x.slice(1)}` : `${x} ${petaMenu.get(x)?.nama || ''}`)).join('\n')}`
         : 'Semua menu tersedia.');
+    }
+    if (t === 'menipis') {
+      stokBahan.catatPemakaian();
+      const daftar = stokBahan.menipis(outlet);
+      return balas(daftar.length
+        ? ['Bahan menipis:', ...stokBahan.barisMenipis(daftar, { denganJumlah: false })].join('\n')
+        : 'Tidak ada bahan yang menipis menurut catatan.');
     }
 
     let m = /^(habis|ada) (.+)$/.exec(t);

@@ -3,6 +3,7 @@
 const { buatAnalitik } = require('./analitik');
 const { buatKeuangan, tanpaNomor } = require('./keuangan');
 const { buatStok } = require('./stok');
+const { buatKiriman } = require('./kiriman');
 const { menitHari, dariMenit, tambahHari } = require('./waktu');
 
 const MAKS_PERTANYAAN = 500;
@@ -23,7 +24,8 @@ YANG TETAP HARUS BENAR
 - Angka hanya dari DATA, jangan mengarang. Yang tidak ada di situ (penjualan yang tidak dicatat, biaya yang tidak dilaporkan, iklan, pesaing), bilang saja kamu tidak pegang datanya.
 - Soal biaya, modal bahan, stok, dan laba pakai bagian keuangan. Penjualan di situ tanpa pajak dan dihitung di hari pesanan diambil, jadi wajar beda dengan omzet; jangan dicampur. Belanja bahan tidak mengurangi laba karena modalnya dihitung saat bahan terpakai.
 - Kalau resepMasihContoh, bilang bahwa modal bahan dan laba masih pakai resep contoh. Kalau gaji atau sewa belum ada di biaya, adaHitungStok false, atau ada pesananTanpaCatatanBahan, bilang angkanya belum lengkap.
-- Di selisihStok angka minus berarti bahan kurang dari catatan; selisihStokKurang yang positif juga berarti kurang.
+- Di selisihStok angka minus berarti bahan kurang dari catatan; selisihStokKurang dan selisihKirimanKurang yang positif juga berarti kurang.
+- Soal apa yang perlu dibeli atau dikirim pakai stokBahan.menipis; bahan yang belum pernah dihitung tidak muncul di situ.
 - Titik impas = total biaya operasional dibagi (laba kotor dibagi penjualan). Sebut sebagai perkiraan.
 - Kalau menebak, katakan itu tebakan ("kayaknya", "dugaanku").
 - Angka penjualan dari pre-order WhatsApp dan yang dicatat di kasir. Yang tidak dicatat tidak ikut; sebut kalau memang memengaruhi kesimpulan.
@@ -39,6 +41,7 @@ function buatKonsul({ toko, pusat, llm }) {
   const analitik = buatAnalitik(toko);
   const keuangan = buatKeuangan(toko);
   const stok = buatStok(toko);
+  const kiriman = buatKiriman(toko);
   const nama = (k) => petaOutlet.get(k)?.nama || k || 'tidak diketahui';
 
   // Bulan berjalan dan bulan sebelumnya
@@ -52,6 +55,17 @@ function buatKonsul({ toko, pusat, llm }) {
       bulanLalu: periode(lalu),
       biayaMenungguPersetujuan: db.prepare("SELECT id, outlet, tanggal, nominal, keterangan FROM biaya WHERE status = 'MENUNGGU' ORDER BY id LIMIT 20").all()
         .map((b) => ({ no: b.id, cabang: nama(b.outlet), tanggal: b.tanggal, nominal: b.nominal, keterangan: tanpaNomor(b.keterangan) })),
+    };
+  }
+
+  function stokBahan() {
+    stok.catatPemakaian();
+    return {
+      menipis: toko.outletAktif().flatMap((o) => stok.menipis(o.kode)
+        .map((b) => ({ cabang: o.nama, bahan: b.nama, sisa: b.stok, satuan: b.satuan, cukupHari: b.hariLagi, sedangDikirim: b.dikirim }))),
+      kirimanBelumDiterima: kiriman.menunggu().map((k) => ({
+        cabang: nama(k.outlet), tanggalKirim: k.tanggal, isi: k.item.map((i) => ({ bahan: i.nama, jumlah: i.dikirim, satuan: i.satuan })),
+      })),
     };
   }
 
@@ -108,6 +122,7 @@ function buatKonsul({ toko, pusat, llm }) {
         corongChat: analitik.corong(bulan),
       },
       keuangan: uang(),
+      stokBahan: stokBahan(),
       komplainTerbaru: komplain.map((k) => ({ cabang: nama(k.outlet), tanggal: k.tanggal, status: k.selesai_at ? 'selesai' : 'terbuka', isi: tanpaNomor(k.teks) })),
       ulasanTidakRecommended: ulasan(0, 30),
       ulasanRecommended: ulasan(1, 10),

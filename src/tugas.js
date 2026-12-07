@@ -2,9 +2,9 @@
 // Pengingat hanya bertanya. Status pesanan tidak pernah diubah sendiri, kecuali kedaluwarsa karena belum dibayar.
 const { rp, kode, LABEL_STATUS } = require('./toko');
 const { menitHari, keMenit, dariMenit } = require('./waktu');
-const { AWALAN_CONTOH } = require('./config');
 const { buatStok } = require('./stok');
 const { buatLaporan } = require('./laporan');
+const { AWALAN_CONTOH, jidDariNomor } = require('./config');
 
 const MENIT = 60 * 1000;
 const JEDA_INGATKAN_MENIT = 5;
@@ -135,7 +135,20 @@ function jalankanTugas(toko) {
     }
 
     // Potong stok untuk pesanan yang baru lunas atau hari ambilnya baru tiba
-    buatStok(toko).catatPemakaian();
+    const stok = buatStok(toko);
+    stok.catatPemakaian();
+
+    // Sekali tiap pagi saat buka: bahan yang menipis, ke manager outletnya dan ke pusat
+    if (menitHari(sekarang) >= config.jam.buka && giliran(`menipis:${hariIni}`, 1)) {
+      const bagian = [];
+      for (const o of toko.outletAktif()) {
+        const daftar = stok.menipis(o.kode);
+        if (!daftar.length) continue;
+        toko.kirimKasir(o.kode, ['📉 Bahan menipis hari ini:', ...stok.barisMenipis(daftar, { denganJumlah: false })].join('\n'));
+        bagian.push([`*${o.nama}*`, ...stok.barisMenipis(daftar)].join('\n'));
+      }
+      if (bagian.length) for (const n of config.pusat) toko.kirim(jidDariNomor(n), `📉 Bahan menipis\n${bagian.join('\n\n')}`);
+    }
 
     for (const [jenis, jam, cocok] of JADWAL_LAPORAN) {
       if (!config.pusat.size || !config.laporanOtomatis.has(jenis) || menitHari(sekarang) < jam || !cocok(hariIni)) continue;

@@ -3,6 +3,7 @@ const { rp, kode } = require('../toko');
 const { rapikan } = require('../parse');
 const { buatBiaya } = require('../biaya');
 const { buatLaporan } = require('../laporan');
+const { buatStok } = require('../stok');
 
 const BANTUAN = [
   '*Perintah pusat*',
@@ -13,6 +14,7 @@ const BANTUAN = [
   'selesai <no komplain>',
   'biaya : pengeluaran outlet yang menunggu persetujuan',
   'setuju <no biaya> / tolak <no biaya> <alasan>',
+  'menipis : bahan yang hampir habis per outlet',
   'laporan [harian|mingguan|bulan ini|bulanan|triwulan] : file untuk NotebookLM',
 ].join('\n');
 
@@ -20,6 +22,7 @@ function buatAlurPusat(toko) {
   const { db, config, petaOutlet } = toko;
   const biaya = buatBiaya(toko);
   const laporan = buatLaporan(toko);
+  const stok = buatStok(toko);
 
   // Angka dari pre-order WA dan penjualan yang dicatat di layar kasir
   function ringkas(outlet) {
@@ -103,6 +106,13 @@ function buatAlurPusat(toko) {
 
     let m = /^rekap ([a-z0-9]{2,8})$/.exec(t);
     if (m) return balas(rekapOutlet(m[1].toUpperCase()));
+
+    if (t === 'menipis') {
+      stok.catatPemakaian();
+      const bagian = toko.outletAktif().map((o) => [o, stok.menipis(o.kode)]).filter(([, d]) => d.length)
+        .map(([o, d]) => [`*${o.nama}*`, ...stok.barisMenipis(d)].join('\n'));
+      return balas(bagian.length ? `Bahan menipis\n${bagian.join('\n\n')}` : 'Tidak ada bahan yang menipis menurut catatan.');
+    }
 
     m = /^laporan(?: (harian|mingguan|bulan ini|bulanan|triwulan))?$/.exec(t);
     if (m) {
