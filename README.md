@@ -66,8 +66,18 @@ catatan tercatat sebagai selisih, dan yang kurang dikabarkan ke pusat. Kru tidak
 Owner melihat angkanya di menu *Stok bahan* dan mengatur bahan, harga, serta takaran per menu di halaman resepnya.
 `data/resep.json` hanya isi pertama dan angkanya **contoh**; sesudah itu database yang berlaku.
 
+**Bahan menipis:** sisa tidak lebih dari batas minimum yang diisi owner di halaman resep; tanpa batas minimum, sisa
+tidak lebih dari kira-kira 2 hari pemakaian (rata-rata hari jualan dalam 7 hari terakhir). Hanya bahan yang pernah
+dihitung. Tampil di menu *Stok bahan*, dikirim tiap pagi saat jam buka ke manager dan pusat, dan bisa diminta dengan
+mengetik `menipis`. Pesan ke outlet tidak memuat angka sisa.
+
+**Kiriman dapur pusat:** owner mencatat kiriman di menu *Kiriman*, manager dikabari, lalu kru menghitung dan
+mengonfirmasi di layar *Bahan* tanpa melihat jumlah yang dikirim. Stok cabang baru bertambah saat diterima. Yang tidak
+sama dikabarkan ke pusat, dan nilainya masuk laba rugi cabang tujuan. Konfirmasi tidak bisa diubah; salah ketik
+membetulkan stoknya di hitungan sisa berikutnya. Produksi dan stok di dapur pusat sendiri tidak dicatat.
+
 **Laba rugi (web):** per bulan, gabungan dan per cabang. Laba bersih = penjualan tanpa pajak − modal bahan terpakai −
-bahan terbuang − selisih stok − biaya operasional yang disetujui. Belanja bahan tidak dikurangkan lagi, jadi bahan
+bahan terbuang − selisih stok − selisih kiriman − biaya operasional yang disetujui. Belanja bahan tidak dikurangkan lagi, jadi bahan
 yang dibeli tapi tidak ada di daftar bahan tidak masuk hitungan. Pre-order yang hari ambilnya belum tiba belum
 dihitung. Halamannya memberi tahu kalau angkanya belum lengkap (resep contoh, pesanan tanpa resep, belum hitung sisa,
 gaji atau sewa belum dicatat, biaya belum disetujui). Ini alat pantau, bukan pembukuan akuntansi.
@@ -81,15 +91,15 @@ lewat HTTPS (docs/DEPLOY.md), dan `WEB_PASSWORD` harus terisi supaya webnya akti
 **Owner / pusat (web):** dashboard (omzet, chat jadi pesanan, sorotan, peringkat cabang), halaman per cabang dengan
 nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
 (jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
-rekomendasi customer, stok bahan dan resep, biaya cabang, laba rugi, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
-(`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, `laporan`, dan perintah biaya di atas.
+rekomendasi customer, stok bahan dan resep, kiriman dapur pusat, biaya cabang, laba rugi, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
+(`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, `menipis`, `laporan`, dan perintah biaya di atas.
 
 **Tanya AI (web dan WhatsApp pusat):** di web lewat tombol pojok kanan bawah; di WhatsApp, nomor `PUSAT` cukup
 menulis pertanyaan biasa (yang bukan perintah). Soal penjualan, cabang, menu, komplain, biaya, stok, dan laba. Isi
 `AI_KONSUL_API_KEY` di `.env` (DeepSeek); kalau kosong dipakai `AI_*`, kalau dua-duanya kosong fitur ini mati.
 Yang dikirim ke penyedia AI di setiap pertanyaan: ringkasan angka per cabang, daftar menu terjual, **angka keuangan
-bulan ini dan bulan lalu** (laba rugi, biaya beserta keterangannya, bahan terbuang dan alasannya, selisih stok), serta
-isi komplain dan ulasan 30 hari terakhir. Nama dan nomor customer tidak dikirim (deretan nomor di dalam teks
+bulan ini dan bulan lalu** (laba rugi, biaya beserta keterangannya, bahan terbuang dan alasannya, selisih stok dan
+kiriman), bahan yang menipis dan kiriman yang belum diterima, serta isi komplain dan ulasan 30 hari terakhir. Nama dan nomor customer tidak dikirim (deretan nomor di dalam teks
 disamarkan), tetapi nama yang ditulis orang di komplain, ulasan, atau keterangan biaya tetap ikut. AI hanya menjawab,
 tidak bisa mengubah data; menyetujui biaya tetap lewat perintah. Riwayat web hilang saat keluar; di WhatsApp dilupakan
 sesudah sejam diam. Keduanya hilang saat bot direstart.
