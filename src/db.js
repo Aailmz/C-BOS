@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS bahan (
   nama TEXT NOT NULL UNIQUE COLLATE NOCASE,
   satuan TEXT NOT NULL,
   harga REAL NOT NULL DEFAULT 0,
-  aktif INTEGER NOT NULL DEFAULT 1
+  aktif INTEGER NOT NULL DEFAULT 1,
+  minimum REAL NOT NULL DEFAULT 0
 );
 -- Takaran per porsi. kunci = id menu, atau "id menu:nama opsi" untuk tambahan dari pilihan.
 CREATE TABLE IF NOT EXISTS resep (
@@ -103,6 +104,28 @@ CREATE INDEX IF NOT EXISTS idx_mutasi_pesanan ON mutasi_bahan (pesanan_id);
 CREATE TABLE IF NOT EXISTS pengaturan (
   kunci TEXT PRIMARY KEY,
   nilai TEXT NOT NULL
+);
+-- Kiriman bahan olahan dari dapur pusat. Stok outlet baru bertambah saat diterima, sebanyak yang dihitung di sana.
+-- kunci: token formulir, supaya tombol yang terpencet dua kali tidak jadi dua kiriman.
+CREATE TABLE IF NOT EXISTS kiriman (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  outlet TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('DIKIRIM','DITERIMA','DIBATALKAN')),
+  catatan TEXT,
+  kunci TEXT UNIQUE,
+  tanggal TEXT NOT NULL,
+  dikirim_at TEXT NOT NULL,
+  diterima_tanggal TEXT,
+  diterima_at TEXT,
+  diterima_oleh TEXT
+);
+CREATE TABLE IF NOT EXISTS kiriman_item (
+  kiriman_id INTEGER NOT NULL REFERENCES kiriman(id),
+  bahan_id INTEGER NOT NULL REFERENCES bahan(id),
+  dikirim REAL NOT NULL CHECK (dikirim > 0),
+  diterima REAL,
+  harga REAL NOT NULL,
+  PRIMARY KEY (kiriman_id, bahan_id)
 );
 -- Biaya cabang. tanggal = tanggal biayanya (WIB), bukan kapan diisi.
 CREATE TABLE IF NOT EXISTS biaya (
@@ -248,6 +271,7 @@ function bukaDb(file) {
   if (!punya('pesanan', 'kanal')) db.exec("ALTER TABLE pesanan ADD COLUMN kanal TEXT NOT NULL DEFAULT 'WA'");
   // Pesanan dari sebelum ada resep tidak ikut memotong stok
   if (!punya('pesanan', 'bahan_dicatat')) db.exec('ALTER TABLE pesanan ADD COLUMN bahan_dicatat INTEGER NOT NULL DEFAULT 0; UPDATE pesanan SET bahan_dicatat = 2 WHERE lunas_at IS NOT NULL');
+  if (!punya('bahan', 'minimum')) db.exec('ALTER TABLE bahan ADD COLUMN minimum REAL NOT NULL DEFAULT 0');
   // Penilaian bintang 1-5 versi lama: 4 dan 5 jadi recommended, 1-3 jadi tidak
   if (punya('rating', 'nilai')) {
     db.transaction(() => {
