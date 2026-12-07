@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const tampilan = require('./tampilan');
 const { buatStaf } = require('./staf');
 const { buatAnalitik } = require('../analitik');
+const { buatBiaya } = require('../biaya');
 const { LABEL_STATUS } = require('../toko');
 const { buatLLM } = require('../agen/llm');
 const { buatKonsul, MAKS_PERTANYAAN } = require('../konsul');
@@ -53,6 +54,7 @@ function buatWeb({
 }) {
   const { db, petaOutlet } = toko;
   const analitik = buatAnalitik(toko);
+  const biaya = buatBiaya(toko);
   const konsul = llmKonsul && buatKonsul({ toko, pusat, llm: llmKonsul });
   const sesi = new Map(); // token -> { csrf, sampai }
   const gagal = new Map(); // ip -> { n, sampai }
@@ -171,10 +173,36 @@ function buatWeb({
       .map((b) => ({ waktu: b.waktu, detail: b.detail.slice(b.detail.indexOf(': ') + 2) })),
   }));
 
-  // Dipakai bingkai halaman: lencana komplain, penanda data contoh, dan panel konsultasi AI
+  // Hanya file di folder bukti yang boleh dibaca
+  function kirimFoto(res, jalur) {
+    const file = jalur && path.resolve(jalur);
+    if (!file || !file.startsWith(path.resolve(config.dirBukti) + path.sep) || !fs.existsSync(file)) return kirim(res, 404, 'Foto tidak ada.');
+    return kirim(res, 200, fs.readFileSync(file), { 'Content-Type': 'image/jpeg' });
+  }
+
+  function halamanBiaya(res, csrf, { bulan, outletDipilih = null, isian, galat, pesan, status = 200 }) {
+    const bulanSah = /^\d{4}-(0[1-9]|1[0-2])$/.test(bulan || '') ? bulan : toko.hariIni().slice(0, 7);
+    // Tanggal dibandingkan sebagai teks, jadi "-31" aman untuk bulan yang lebih pendek
+    const saring = { dari: `${bulanSah}-01`, sampai: `${bulanSah}-31`, outlet: outletDipilih };
+    return kirim(res, status, tampilan.biaya({
+      menunggu: biaya.menunggu(),
+      daftar: biaya.daftar(saring),
+      total: biaya.total(saring),
+      q: { bulan: bulanSah, outlet: outletDipilih },
+      isian, galat, pesan,
+      outletSemua: config.outlet,
+      namaOutlet,
+      hariIni: toko.hariIni(),
+      csrf,
+      info: info(),
+    }));
+  }
+
+  // Dipakai bingkai halaman: lencana komplain dan biaya, penanda data contoh, dan panel konsultasi AI
   const info = () => ({
     konsul: konsul ? config.aiKonsul?.model || 'AI' : null,
     komplainTerbuka: db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE selesai_at IS NULL').get().n,
+    biayaMenunggu: biaya.jumlahMenunggu(),
     dataContoh: analitik.adaDataContoh(),
   });
   const hariDari = (url, bawaan = 30) => ([1, 7, 30].includes(Number(url.searchParams.get('hari'))) ? Number(url.searchParams.get('hari')) : bawaan);
@@ -386,13 +414,15 @@ function buatWeb({
       pesan: { terkirim: 'Balasan masuk antrean kirim.', ditutup: 'Komplain ditutup.' }[url.searchParams.get('ok')],
     })),
 
-    '/komplain/foto': (res, url) => {
-      const k = db.prepare('SELECT gambar FROM komplain WHERE id = ?').get(Number(url.searchParams.get('id')));
-      // Hanya file di folder bukti yang boleh dibaca
-      const file = k?.gambar && path.resolve(k.gambar);
-      if (!file || !file.startsWith(path.resolve(config.dirBukti) + path.sep) || !fs.existsSync(file)) return kirim(res, 404, 'Foto tidak ada.');
-      return kirim(res, 200, fs.readFileSync(file), { 'Content-Type': 'image/jpeg' });
-    },
+    '/komplain/foto': (res, url) => kirimFoto(res, db.prepare('SELECT gambar FROM komplain WHERE id = ?').get(Number(url.searchParams.get('id')))?.gambar),
+
+    '/biaya': (res, url, csrf) => halamanBiaya(res, csrf, {
+      bulan: url.searchParams.get('bulan'),
+      outletDipilih: adaOutlet(url.searchParams.get('outlet')),
+      pesan: { setuju: 'Disetujui.', tolak: 'Ditolak, pelapor dikabari.', tambah: 'Tercatat.', batal: 'Dibatalkan, tidak ikut dihitung lagi.', basi: 'Sudah diputuskan sebelumnya.' }[url.searchParams.get('ok')],
+    }),
+
+    '/biaya/foto': (res, url) => kirimFoto(res, biaya.satu(Number(url.searchParams.get('id')) || 0)?.foto),
 
     '/rating': (res, url, csrf) => {
       const r = analitik.rentang(hariDari(url));
@@ -458,6 +488,22 @@ function buatWeb({
     '/komplain/selesai': (res, form) => {
       pusat.tutupKomplain(Number(form.get('id')), 'web');
       alihkan(res, '/komplain?ok=ditutup');
+    },
+    '/biaya/putuskan': (res, form) => {
+      const setuju = form.get('setuju') === '1';
+      const alasan = setuju ? '' : String(form.get('alasan') || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      const hasil = biaya.putuskan(Number(form.get('id')) || 0, setuju, 'web', alasan);
+      alihkan(res, `/biaya?ok=${hasil ? (setuju ? 'setuju' : 'tolak') : 'basi'}`);
+    },
+    '/biaya/tambah': (res, form, s) => {
+      const isian = Object.fromEntries(['outlet', 'kategori', 'nominal', 'tanggal', 'keterangan'].map((k) => [k, form.get(k) || '']));
+      const galat = biaya.catatPusat(isian);
+      if (galat) return halamanBiaya(res, s.csrf, { isian, galat, status: 400 });
+      return alihkan(res, `/biaya?ok=tambah&bulan=${isian.tanggal.slice(0, 7)}`);
+    },
+    '/biaya/batalkan': (res, form) => {
+      const berhasil = biaya.batalkan(Number(form.get('id')) || 0, 'web');
+      alihkan(res, berhasil ? '/biaya?ok=batal' : '/biaya');
     },
     '/peringatan/baca': (res, form) => {
       db.prepare('UPDATE peringatan SET dibaca_at = ? WHERE id = ? AND dibaca_at IS NULL').run(toko.iso(), Number(form.get('id')));

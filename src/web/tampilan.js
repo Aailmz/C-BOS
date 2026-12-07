@@ -1,6 +1,7 @@
 // HTML dashboard owner, dirender di server. JavaScript hanya untuk panel konsultasi AI (klien/konsul.js).
 // Semua isi dari database WAJIB lewat esc().
 const { rp, kode, LABEL_STATUS } = require('../toko');
+const { KATEGORI } = require('../biaya');
 const { esc, batang, peringkat, bagi, ringkasRp } = require('./grafik');
 const CSS = require('./gaya');
 
@@ -26,7 +27,8 @@ const cip = (p) => `<span class="cip ${NADA[p.status]}">${esc(p.status === 'KEDA
 const metode = (m) => (m === 'TUNAI' ? 'Cash' : 'QR');
 
 const MENU = [['/', 'Dashboard'], ['/cabang', 'Cabang'], ['/transaksi', 'Transaksi'], ['/chat', 'Chat customer'], ['/analitik', 'Analitik'],
-  ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/kelola', 'Data outlet']];
+  ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/biaya', 'Biaya'], ['/kelola', 'Data outlet']];
+const LENCANA = { '/komplain': 'komplainTerbuka', '/biaya': 'biayaMenunggu' };
 
 const SARAN_KONSUL = ['Cabang mana yang paling perlu diperhatikan?', 'Apa keluhan yang paling sering muncul?', 'Bagaimana cara menaikkan omzet minggu depan?'];
 const panelKonsul = (model, csrf) => `<div class="konsul" data-csrf="${csrf}">
@@ -39,9 +41,9 @@ const panelKonsul = (model, csrf) => `<div class="konsul" data-csrf="${csrf}">
 </div>
 <script src="/konsul.js" defer></script>`;
 
-// info: { komplainTerbuka, dataContoh, konsul }
+// info: { komplainTerbuka, biayaMenunggu, dataContoh, konsul }
 function halaman({ judul, aktif, csrf, isi, info = {}, segarkan = false }) {
-  const menu = MENU.map(([href, label]) => `<a href="${href}"${aktif === href ? ' aria-current="page"' : ''}>${label}${href === '/komplain' && info.komplainTerbuka ? `<span class="lencana">${info.komplainTerbuka}</span>` : ''}</a>`).join('');
+  const menu = MENU.map(([href, label]) => `<a href="${href}"${aktif === href ? ' aria-current="page"' : ''}>${label}${info[LENCANA[href]] ? `<span class="lencana">${info[LENCANA[href]]}</span>` : ''}</a>`).join('');
   const badan = csrf
     ? `<div class="bingkai"><nav class="sisi"><div class="merek">Ros<b>cik</b><small>WhatsApp dan kasir</small></div>${menu}
 <form method="post" action="/keluar"><input type="hidden" name="csrf" value="${csrf}"><button>Keluar</button></form></nav>
@@ -387,4 +389,70 @@ ${baru ? '' : kotak('Layar dapur dan kasir', `
   });
 }
 
-module.exports = { esc, login, dashboard, cabangSemua, outlet, transaksi, transaksiDetail, chatSemua, chatDetail, analitik, komplain, rating, kelola, isianOutlet };
+const cipBiaya = { DISETUJUI: ['baik', 'disetujui'], DITOLAK: ['awas', 'ditolak'], DIBATALKAN: ['netral', 'dibatalkan'] };
+const pelapor = (x) => (x === 'web' ? 'Pusat' : telp(x));
+
+function biaya({ menunggu, daftar, total, q, isian = {}, galat = [], pesan, outletSemua, namaOutlet, hariIni, csrf, info }) {
+  const idTersembunyi = (b) => `<input type="hidden" name="id" value="${b.id}">`;
+  const kartuMenunggu = (b) => `<section class="kartu">
+<b>#${b.id} · ${esc(namaOutlet(b.outlet))} · ${KATEGORI[b.kategori]} ${rp(b.nominal)}</b>
+<div class="redup">${waktu(b.dibuat_at)} · dilaporkan ${esc(pelapor(b.pelapor))}</div>
+<pre>${esc(b.keterangan)}</pre>
+${b.foto ? `<a href="/biaya/foto?id=${b.id}"><img class="bukti" src="/biaya/foto?id=${b.id}" alt="Foto nota biaya ${b.id}"></a>` : ''}
+${tombol('/biaya/putuskan', csrf, 'Setujui', `${idTersembunyi(b)}<input type="hidden" name="setuju" value="1">`)}
+<form class="baris" method="post" action="/biaya/putuskan"><input type="hidden" name="csrf" value="${csrf}">${idTersembunyi(b)}<input type="hidden" name="setuju" value="0">
+<input name="alasan" maxlength="200" placeholder="Alasan ditolak"><button class="polos">Tolak</button></form>
+</section>`;
+
+  const pilihWajib = (nama, label, opsi) => `<label>${label}<select name="${nama}" required><option value="">Pilih</option>${opsi.map(([v, t]) => `<option value="${esc(v)}"${v === isian[nama] ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const formTambah = `<p class="redup">Untuk gaji, sewa, atau biaya yang kamu bayar sendiri. Langsung berlaku tanpa persetujuan.</p>
+${galat.map((g) => `<p class="awas">${esc(g)}</p>`).join('')}
+<form class="saring" method="post" action="/biaya/tambah"><input type="hidden" name="csrf" value="${csrf}">
+${pilihWajib('outlet', 'Cabang', outletSemua.map((o) => [o.kode, o.nama]))}
+${pilihWajib('kategori', 'Kategori', Object.entries(KATEGORI))}
+<label>Nominal (Rp)<input name="nominal" required value="${esc(isian.nominal || '')}" placeholder="1500000 atau 1,5 juta"></label>
+<label>Tanggal<input type="date" name="tanggal" required value="${esc(isian.tanggal || hariIni)}"></label>
+<label>Keterangan<input name="keterangan" maxlength="200" value="${esc(isian.keterangan || '')}"></label>
+<button>Catat</button></form>`;
+
+  // Belanja bahan dipisah dari biaya operasional: itu pembelian stok, bukan beban
+  const perCabang = new Map();
+  const perKategori = new Map();
+  for (const x of total) {
+    const c = perCabang.get(x.outlet) || { operasional: 0, bahan: 0 };
+    c[x.kategori === 'BAHAN' ? 'bahan' : 'operasional'] += x.nominal;
+    perCabang.set(x.outlet, c);
+    perKategori.set(x.kategori, (perKategori.get(x.kategori) || 0) + x.nominal);
+  }
+
+  const baris = daftar.map((b) => {
+    const [nada, label] = cipBiaya[b.status];
+    return [
+      tgl(b.tanggal),
+      esc(namaOutlet(b.outlet)),
+      KATEGORI[b.kategori],
+      `${esc(b.keterangan)}<br><span class="redup">#${b.id} · ${esc(pelapor(b.pelapor))}${b.foto ? ` · <a href="/biaya/foto?id=${b.id}">nota</a>` : ''}</span>`,
+      rp(b.nominal),
+      `<span class="cip ${nada}">${label}</span>${b.alasan ? `<br><span class="redup">${esc(b.alasan)}</span>` : ''}`,
+      b.status === 'DISETUJUI' ? `<details><summary>Salah catat?</summary>${tombol('/biaya/batalkan', csrf, 'Batalkan', idTersembunyi(b))}</details>` : '',
+    ];
+  });
+
+  return halaman({
+    judul: 'Biaya', aktif: '/biaya', csrf, info,
+    isi: `${judulHalaman('Biaya cabang', 'Manager melapor lewat WhatsApp dengan mengetik "biaya". Yang dihitung hanya yang disetujui.')}${pesan ? `<p class="buka">${esc(pesan)}</p>` : ''}
+<h2>Menunggu persetujuan (${menunggu.length})</h2>${menunggu.length ? menunggu.map(kartuMenunggu).join('') : '<p class="redup">Tidak ada.</p>'}
+${kotak('Catat biaya', formTambah)}
+<form class="saring" method="get" action="/biaya">
+<label>Bulan<input type="month" name="bulan" value="${esc(q.bulan)}"></label>
+${pilih('outlet', 'Cabang', outletSemua.map((o) => [o.kode, o.nama]), q.outlet || '')}
+<button>Tampilkan</button></form>
+<div class="kisi-kartu">
+${kotak('Total per cabang', tabel(['Cabang', '>Operasional', '>Belanja bahan'], [...perCabang].map(([k, c]) => [esc(namaOutlet(k)), rp(c.operasional), rp(c.bahan)]), 'Belum ada biaya disetujui di bulan ini.'), 'k6')}
+${kotak('Total per kategori', tabel(['Kategori', '>Nominal'], [...perKategori].sort((a, b) => b[1] - a[1]).map(([k, n]) => [KATEGORI[k], rp(n)]), 'Belum ada biaya disetujui di bulan ini.'), 'k6')}
+</div>
+${kotak('Riwayat', tabel(['Tanggal', 'Cabang', 'Kategori', 'Keterangan', '>Nominal', 'Status', ''], baris, 'Belum ada biaya di bulan ini.'))}`,
+  });
+}
+
+module.exports = { esc, login, dashboard, cabangSemua, outlet, transaksi, transaksiDetail, chatSemua, chatDetail, analitik, komplain, rating, kelola, isianOutlet, biaya };
