@@ -59,16 +59,23 @@ mengisi. Owner menyetujui atau menolak di web (menu Biaya) atau WhatsApp pusat: 
 salah catat dibatalkan, bukan dihapus. "Belanja bahan" dipisah dari biaya operasional karena itu pembelian stok.
 Foto nota tidak dibaca otomatis (tidak ada OCR).
 
+**Stok bahan:** pesanan lunas memotong bahan sesuai resep, pada hari ambilnya; batal mengembalikan. Kru di layar
+*Bahan* mengisi hitungan sisa (boleh sebagian), barang datang (total harga boleh kosong; kalau diisi, harga bahan jadi
+rata-rata), dan bahan terbuang (wajib foto). Hitungan pertama tiap bahan menjadi stok awal; sesudahnya beda dengan
+catatan tercatat sebagai selisih, dan yang kurang dikabarkan ke pusat. Kru tidak diperlihatkan stok menurut catatan.
+Owner melihat angkanya di menu *Stok bahan* dan mengatur bahan, harga, serta takaran per menu di halaman resepnya.
+`data/resep.json` hanya isi pertama dan angkanya **contoh**; sesudah itu database yang berlaku.
+
 **Kru outlet (web, `/s/<kode>`):** masuk dengan PIN 6 angka yang dibuat owner di menu Data outlet. Layar *Dapur*
 (antrean, tandai siap), *Jual* (penjualan langsung, tunai atau QRIS bernominal), *Pesanan* (konfirmasi bayar, diambil,
-buka/tutup, batalkan penjualan kasir), dan *Stok* (habis/ada). Tombolnya menjalankan perintah manager yang sama, jadi
+buka/tutup, batalkan penjualan kasir), *Stok* (habis/ada), dan *Bahan* (lihat Stok bahan). Tombolnya menjalankan perintah manager yang sama, jadi
 pesan ke customer dan catatannya tidak beda. Butuh internet; tidak ada mode offline. Dari HP lain web harus dibuka
 lewat HTTPS (docs/DEPLOY.md), dan `WEB_PASSWORD` harus terisi supaya webnya aktif.
 
 **Owner / pusat (web):** dashboard (omzet, chat jadi pesanan, sorotan, peringkat cabang), halaman per cabang dengan
 nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
 (jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
-rekomendasi customer, biaya cabang, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
+rekomendasi customer, stok bahan dan resep, biaya cabang, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
 (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, dan perintah biaya di atas.
 
 **Tanya AI (web):** tombol di pojok kanan bawah untuk berkonsultasi soal angka, cabang, menu, dan komplain. Isi
@@ -161,6 +168,7 @@ AI tetap bisa salah menafsirkan ketikan kasir. Pengamannya adalah kasir membaca 
   isi 0 kalau harga sudah termasuk pajak. `grup` mengelompokkan daftar panjang, `pilihan` ditanyakan ke customer
   (rasa, minuman paket Plus; opsi bisa mengikuti stok menu lain), `bahan` dipakai perintah `habis <bahan>`,
   `min_hari` untuk pesan beberapa hari sebelumnya, `keterangan_grup` tampil di atas daftar.
+- `data/resep.json`: daftar bahan, harga, dan takaran contoh. Hanya dibaca selagi database belum punya bahan.
 - `data/stiker/`: stiker WhatsApp (`.webp` 512x512, di bawah 100 KB). Dikirim tepat sebelum pesan teksnya:
   `sapa` (balasan pertama sesudah 6 jam tidak ada obrolan, kalau ada outlet yang menerima pesanan), `pesanan`
   (pesanan tercatat), `bukti` (bukti atau pengakuan bayar diterima, tunggu dicek), `lunas` lalu `proses` (manager
