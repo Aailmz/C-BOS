@@ -97,6 +97,8 @@ baru ditandai lebih dari 2 jam sesudah siap.
 - Menu dengan `min_hari` (hampers: 3) membuat seluruh pesanan diambil di tanggal tersebut. Nomornya 901 ke atas dan
   tidak diulang tiap hari; kasir melihatnya dengan `terjadwal` dan diingatkan saat `buka` pada harinya.
 - Outlet hanya menerima pesanan setelah kasir `buka` pada hari itu dan masih dalam jam terima pesanan.
+- QR yang diunggah dan terbaca sebagai QRIS diisi nominal pesanan sebelum dikirim (`src/qris.js`). Ini bukan jalur resmi
+  dari penyedia QRIS dan tidak memberi tahu apakah uangnya masuk. Gambar yang tidak terbaca dikirim apa adanya.
 - Perubahan data dan pesan keluar disimpan dalam satu transaksi (outbox), pesan masuk dobel diabaikan.
 
 ## AI
@@ -142,8 +144,8 @@ AI tetap bisa salah menafsirkan ketikan kasir. Pengamannya adalah kasir membaca 
 
 ## Data
 
-- `data/menu.json`: menu dan harga (seragam untuk semua outlet). `pajak_persen` 0 berarti harga sudah termasuk pajak;
-  kalau ternyata belum, isi persennya. `grup` mengelompokkan daftar panjang, `pilihan` ditanyakan ke customer
+- `data/menu.json`: menu dan harga (seragam untuk semua outlet). `pajak_persen` ditambahkan di atas harga menu (sekarang 10);
+  isi 0 kalau harga sudah termasuk pajak. `grup` mengelompokkan daftar panjang, `pilihan` ditanyakan ke customer
   (rasa, minuman paket Plus; opsi bisa mengikuti stok menu lain), `bahan` dipakai perintah `habis <bahan>`,
   `min_hari` untuk pesan beberapa hari sebelumnya, `keterangan_grup` tampil di atas daftar.
 - `data/stiker/`: stiker WhatsApp (`.webp` 512x512, di bawah 100 KB). Dikirim tepat sebelum pesan teksnya:
@@ -175,7 +177,7 @@ src/tugas.js        tugas berkala (kedaluwarsa, pengingat)
 ## Asumsi sementara (perlu dikonfirmasi)
 
 Bayar QR di muka atau cash di kasir (disiapkan setelah dibayar), pre-order hari yang sama (kecuali hampers, H-3), menu dan harga seragam, disiapkan setelah lunas,
-refund manual, jam 10.00-22.00 dengan pesanan terakhir 21.30, harga sudah termasuk pajak.
+refund manual, jam 10.00-22.00 dengan pesanan terakhir 21.30, harga menu belum termasuk pajak 10%.
 
 Tentang menu, yang juga perlu dicek:
 
@@ -188,7 +190,7 @@ Tentang menu, yang juga perlu dicek:
 
 ## Belum ada
 
-Integrasi POS, akun web per orang (sekarang satu password), kelola menu dari web, QRIS dinamis, WhatsApp API resmi, DM Instagram, Roscik Poin, big order.
+Integrasi POS, akun web per orang (sekarang satu password), kelola menu dari web, QRIS dinamis resmi (lunas otomatis), WhatsApp API resmi, DM Instagram, Roscik Poin, big order.
 Rekap pusat hanya menghitung pesanan lewat WhatsApp, bukan seluruh penjualan outlet.
 
 Baileys bukan API resmi WhatsApp, jadi nomor bisa diblokir. Untuk rollout banyak outlet gunakan API resmi.
