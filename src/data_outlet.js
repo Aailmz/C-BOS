@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { normalisasiNomor, jidDariNomor } = require('./config');
+const { bacaDariGambar } = require('./qris');
 
 const MAKS_KASIR = 5;
 const MAKS_QR_BYTE = 3 * 1024 * 1024;
@@ -129,7 +130,7 @@ function buatDataOutlet(toko) {
   function qr(kode) {
     for (const [asal, folder] of [['unggahan', config.dirQrUnggah], ['bawaan', config.dirQr]]) {
       const file = EKSTENSI_QR.map((x) => path.join(folder, `${kode}.${x}`)).find((f) => fs.existsSync(f));
-      if (file) return { file, asal };
+      if (file) return { file, asal, nominal: !!bacaDariGambar(file) };
     }
     return null;
   }
@@ -150,7 +151,10 @@ function buatDataOutlet(toko) {
 
     db.transaction(() => {
       toko.catat('web', 'GANTI_QR', null, o.kode);
-      toko.kirimPusat(`🔳 QR pembayaran ${o.nama} diganti lewat web.`);
+      const keterangan = bacaDariGambar(tujuan)
+        ? 'Nominal pesanan akan terisi otomatis saat discan.'
+        : 'Gambar ini tidak terbaca sebagai QRIS, jadi dikirim apa adanya dan customer mengetik nominalnya sendiri.';
+      toko.kirimPusat(`🔳 QR pembayaran ${o.nama} diganti lewat web. ${keterangan}`);
       // Kasir menerima gambarnya supaya bisa memastikan rekening tujuannya benar
       toko.kirimKasir(o.kode, `QR pembayaran ${o.nama} diganti lewat web pusat. Ini QR yang sekarang dikirim ke customer. Cek nama merchantnya; kalau bukan milik outlet, segera hubungi pusat.`, tujuan);
     })();

@@ -375,7 +375,7 @@ ${kolom('manager', 'Nama manager', 'maxlength="60"')}
 <label class="centang"><input type="checkbox" name="aktif" value="1"${isian.aktif === false ? '' : ' checked'}>Aktif (ditawarkan ke customer)</label>
 <div class="baris"><button>Simpan</button></div></form>`)}
 ${baru ? '<p class="redup">QR pembayaran bisa diunggah sesudah outlet disimpan.</p>' : kotak('QR pembayaran', `
-${qr ? `<p>${LABEL_QR[qr.asal]}</p><img class="qr" src="/kelola/qr?kode=${esc(isian.kode)}" alt="QR ${esc(isian.nama)}">` : '<p class="awas">Belum ada QR. Customer yang memilih QR tidak menerima gambar apa pun.</p>'}
+${qr ? `<p>${LABEL_QR[qr.asal]}</p><img class="qr" src="/kelola/qr?kode=${esc(isian.kode)}" alt="QR ${esc(isian.nama)}"><p class="${qr.nominal ? 'redup' : 'awas'}">${qr.nominal ? 'Terbaca sebagai QRIS: nominal pesanan terisi otomatis saat discan.' : 'Tidak terbaca sebagai QRIS: gambar dikirim apa adanya, customer mengetik nominal sendiri.'}</p>` : '<p class="awas">Belum ada QR. Customer yang memilih QR tidak menerima gambar apa pun.</p>'}
 <form method="post" action="/kelola/qr" enctype="multipart/form-data" class="baris"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
 <input type="file" name="qr" accept="image/png,image/jpeg" required><button>Ganti QR</button></form>
 <p class="redup">Cek nama merchant di gambar sebelum mengunggah. Manager outlet akan menerima salinannya di WhatsApp.</p>`)}`,

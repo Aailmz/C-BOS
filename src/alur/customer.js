@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { satuPertanyaan } = require('../dialog');
+const { buatQrNominal } = require('../qris');
 const parse = require('../parse');
 const outletPicker = require('../pilih_outlet');
 const { rp, kode, LABEL_STATUS } = require('../toko');
@@ -226,15 +227,16 @@ function buatAlurCustomer(toko) {
 
     if (metode === 'TUNAI') return pesananTunai(c, p, o);
 
-    const qr = qrOutlet(o.kode);
+    const asli = qrOutlet(o.kode);
+    const { qr, nominal, merchant } = qrBayar(asli, p.total);
     balas(c, [
       `Pesanan *${kode(p.nomor)}* di *${o.nama}* sudah dicatat 📝`,
       ...(p.tanggal_ambil > p.tanggal ? [`Diambil *${toko.labelAmbil(p.tanggal_ambil)}* jam *${p.jam_ambil}*.`] : []),
       `Ambil di ${o.alamat}, ${o.area}`,
       ...(o.maps ? [`📍 ${o.maps}`] : []),
-      `Total bayar: *${rp(p.total)}* (bayar persis ya)`,
+      `Total bayar: *${rp(p.total)}*${nominal ? '' : ' (bayar persis ya)'}`,
       '',
-      qr ? 'Scan QR ini, lalu kirim foto bukti bayarnya ke sini.' : 'QR outlet ini belum tersedia di chat, jadi manager outlet yang akan bantu cara bayarnya.',
+      qr ? `${petunjukScan(nominal, merchant)} Lalu kirim foto bukti bayarnya ke sini.` : 'QR outlet ini belum tersedia di chat, jadi manager outlet yang akan bantu cara bayarnya.',
       `Bayar dalam ${config.batasBayarMenit} menit. Pesanan baru disiapkan setelah manager mengonfirmasi pembayaran.`,
     ].join('\n'), qr || null);
     toko.kirimKasir(o.kode, [
@@ -252,6 +254,15 @@ function buatAlurCustomer(toko) {
     .flatMap((folder) => ['png', 'jpg', 'jpeg'].map((x) => path.join(folder, `${kodeOutlet}.${x}`)))
     .find((f) => fs.existsSync(f));
 
+  // QRIS diisi nominal pesanan kalau bisa; kalau tidak, gambar asli outlet
+  function qrBayar(asli, total) {
+    const isi = asli && buatQrNominal(asli, total, config.dirQrNominal);
+    return isi ? { qr: isi.file, nominal: true, merchant: isi.merchant } : { qr: asli, nominal: false, merchant: '' };
+  }
+  const petunjukScan = (nominal, merchant) => (nominal
+    ? `Scan QR ini, nominalnya sudah terisi.${merchant ? ` Pastikan penerimanya *${merchant}*.` : ''}`
+    : 'Scan QR ini.');
+
   // Mengirim ulang cara bayar pesanan yang belum dibayar. false kalau tidak ada yang bisa dikirim.
   function kirimCaraBayar(c) {
     const p = toko.pesananAktifPelanggan(c.jid).find((x) => x.status === 'MENUNGGU_BAYAR');
@@ -260,9 +271,9 @@ function buatAlurCustomer(toko) {
       balas(c, `Pesanan *${kode(p.nomor)}* dibayar cash di kasir ${petaOutlet.get(p.outlet)?.nama || p.outlet}, total *${rp(p.total)}*. Sebutkan nomor pesanannya ya.`);
       return true;
     }
-    const qr = qrOutlet(p.outlet);
+    const { qr, nominal } = qrBayar(qrOutlet(p.outlet), p.total);
     if (!qr) return false;
-    balas(c, `Ini QR untuk pesanan *${kode(p.nomor)}*, total *${rp(p.total)}*. Sesudah bayar, kirim foto buktinya ke sini ya.`, qr);
+    balas(c, `Ini QR untuk pesanan *${kode(p.nomor)}*, total *${rp(p.total)}*${nominal ? ' (nominal sudah terisi)' : ''}. Sesudah bayar, kirim foto buktinya ke sini ya.`, qr);
     return true;
   }
 

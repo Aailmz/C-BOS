@@ -148,6 +148,8 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     dirQr: path.join(dirData, 'qr'),
     // QR yang diunggah dari web. Di luar folder repo supaya git pull tidak bentrok.
     dirQrUnggah: path.join(AKAR, 'runtime', 'qr'),
+    // QR bernominal buatan bot, satu file per kombinasi QRIS dan nominal
+    dirQrNominal: path.join(AKAR, 'runtime', 'qr-nominal'),
     dirGambar: path.join(dirData, 'gambar'),
     dirStiker: path.join(dirData, 'stiker'),
     dirBukti: path.join(AKAR, 'runtime', 'bukti'),
