@@ -60,9 +60,10 @@ function buatAlurKasir(toko, { mintaRating }) {
     return ['batal', 'balas'].includes(aksi) || !m[2];
   }
 
-  function tangani({ jid, outlet, teks, media }) {
+  // jawab: dipakai layar web supaya balasannya tampil di sana, bukan dikirim lewat WhatsApp
+  function tangani({ jid, outlet, teks, media, jawab }) {
     if (media === 'stiker') return undefined;
-    const balas = (isi) => toko.kirim(jid, isi);
+    const balas = jawab || ((isi) => toko.kirim(jid, isi));
     const o = petaOutlet.get(outlet);
     const asli = String(teks || '').trim().replace(/\s+/g, ' ');
     const t = rapikan(asli);

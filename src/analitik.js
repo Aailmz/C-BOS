@@ -1,4 +1,4 @@
-// Angka untuk dashboard owner. Semua dihitung dari pre-order lewat WhatsApp, bukan seluruh penjualan outlet.
+// Angka untuk dashboard owner, dari pre-order WhatsApp dan penjualan yang dicatat di layar kasir.
 // Omzet = pesanan yang sudah dilunasi dan tidak dibatalkan, dihitung pada tanggal dipesan.
 const { tambahHari } = require('./waktu');
 const { AWALAN_CONTOH } = require('./config');
@@ -41,9 +41,9 @@ function buatAnalitik(toko) {
         COALESCE(SUM(CASE WHEN ${GAGAL} THEN total END), 0) AS hilang,
         COALESCE(SUM(perlu_refund = 1 AND refund_at IS NULL), 0) AS refundBelum,
         COALESCE(SUM(CASE WHEN perlu_refund = 1 AND refund_at IS NULL THEN total END), 0) AS refundBelumRp,
-        COUNT(DISTINCT CASE WHEN ${LUNAS} THEN jid END) AS pelanggan
+        COUNT(DISTINCT CASE WHEN ${LUNAS} AND kanal = 'WA' THEN jid END) AS pelanggan
       FROM pesanan WHERE ${w}`, p);
-    const langganan = satu(`SELECT COUNT(*) AS n FROM (SELECT jid FROM pesanan WHERE ${w} AND ${LUNAS} GROUP BY jid HAVING COUNT(*) > 1)`, p).n;
+    const langganan = satu(`SELECT COUNT(*) AS n FROM (SELECT jid FROM pesanan WHERE ${w} AND ${LUNAS} AND kanal = 'WA' GROUP BY jid HAVING COUNT(*) > 1)`, p).n;
     const r = satu(`SELECT COUNT(*) AS n, 100.0 * AVG(rekomendasi) AS persen FROM rating WHERE ${w}`, p);
     const k = satu(`SELECT COUNT(*) AS n, COALESCE(SUM(selesai_at IS NULL), 0) AS terbuka FROM komplain WHERE ${w}`, p);
     return {

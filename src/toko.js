@@ -19,6 +19,10 @@ const LABEL_STATUS = {
 // dengan nomor harian
 const NOMOR_TERJADWAL = 901;
 
+// Pembeli yang datang langsung tidak punya nomor WhatsApp
+const JID_KASIR = 'kasir';
+const bisaDikirimi = (jid) => String(jid).includes('@');
+
 const rp = (n) => `Rp${Number(n).toLocaleString('id-ID')}`;
 const kode = (nomor) => `#${String(nomor).padStart(3, '0')}`;
 
@@ -39,6 +43,7 @@ function buatToko({ db, config, sekarang }) {
   const ingat = (jid, peran, isi) => db.prepare('INSERT INTO riwayat (jid, peran, isi, waktu) VALUES (?, ?, ?, ?)').run(jid, peran, String(isi).slice(0, 2000), iso());
 
   function kirim(tujuan, teks, gambar = null) {
+    if (!bisaDikirimi(tujuan)) return;
     db.prepare('INSERT INTO outbox (tujuan, teks, gambar, dibuat_at) VALUES (?, ?, ?, ?)').run(tujuan, teks, gambar, iso());
     // Semua yang dilihat customer ikut jadi konteks agent, termasuk kabar dari kasir
     if (!jidStaf.has(tujuan)) ingat(tujuan, 'assistant', teks);
@@ -46,6 +51,7 @@ function buatToko({ db, config, sekarang }) {
 
   // Stiker hanya pemanis: tidak masuk riwayat agent, dan dilewati kalau filenya tidak ada
   function kirimStiker(tujuan, nama) {
+    if (!bisaDikirimi(tujuan)) return;
     const file = path.join(config.dirStiker, `${nama}.webp`);
     if (fs.existsSync(file)) db.prepare("INSERT INTO outbox (tujuan, teks, gambar, dibuat_at) VALUES (?, '', ?, ?)").run(tujuan, file, iso());
   }
@@ -251,4 +257,4 @@ function buatToko({ db, config, sekarang }) {
   };
 }
 
-module.exports = { buatToko, rp, kode, STATUS_AKTIF, LABEL_STATUS };
+module.exports = { buatToko, rp, kode, STATUS_AKTIF, LABEL_STATUS, JID_KASIR, bisaDikirimi };

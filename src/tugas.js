@@ -66,7 +66,7 @@ function jalankanTugas(toko) {
     }
 
     // Lewat jam ambil tapi belum ditandai siap: ingatkan, lalu naikkan ke pusat
-    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'DIPROSES' AND pindah_ke IS NULL AND tanggal_ambil = ?").all(hariIni)) {
+    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'DIPROSES' AND pindah_ke IS NULL AND kanal = 'WA' AND tanggal_ambil = ?").all(hariIni)) {
       // Yang baru dilunasi sesudah jam ambil diberi waktu dulu
       if (menitHari(sekarang) <= keMenit(p.jam_ambil) || (p.lunas_at && !lewat(p.lunas_at, TELAT.jedaMenit))) continue;
       const ke = giliran(`telat:${p.id}`, TELAT.maks + 1, TELAT.jedaMenit);
@@ -77,7 +77,7 @@ function jalankanTugas(toko) {
 
     // Sudah siap tapi belum ditandai diambil. Yang jatuh tempo bersamaan digabung jadi satu pesan per outlet.
     const menunggu = new Map();
-    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'SIAP' AND tanggal_ambil = ?").all(hariIni)) {
+    for (const p of db.prepare("SELECT * FROM pesanan WHERE status = 'SIAP' AND kanal = 'WA' AND tanggal_ambil = ?").all(hariIni)) {
       if (!lewat(p.siap_at, DIAMBIL.jedaMenit) || menitHari(sekarang) < keMenit(p.jam_ambil) + DIAMBIL.jedaMenit) continue;
       if (!giliran(`diambil:${p.id}`, DIAMBIL.maks, DIAMBIL.jedaMenit)) continue;
       menunggu.set(p.outlet, [...(menunggu.get(p.outlet) || []), p]);
@@ -106,7 +106,7 @@ function jalankanTugas(toko) {
     // Menjelang tutup: satu daftar yang masih menggantung, sekali per outlet per hari
     if (menitHari(sekarang) >= config.jam.tutup - SEBELUM_TUTUP_MENIT) {
       const sisa = new Map();
-      for (const p of db.prepare("SELECT * FROM pesanan WHERE status IN ('MENUNGGU_BAYAR','DIPROSES','SIAP') AND tanggal_ambil = ? ORDER BY nomor").all(hariIni)) {
+      for (const p of db.prepare("SELECT * FROM pesanan WHERE status IN ('MENUNGGU_BAYAR','DIPROSES','SIAP') AND kanal = 'WA' AND tanggal_ambil = ? ORDER BY nomor").all(hariIni)) {
         sisa.set(p.outlet, [...(sisa.get(p.outlet) || []), p]);
       }
       for (const [outlet, daftar] of sisa) {
@@ -120,7 +120,7 @@ function jalankanTugas(toko) {
     }
 
     // Sisa hari sebelumnya yang belum dituntaskan: lapor pusat sekali
-    for (const p of db.prepare("SELECT * FROM pesanan WHERE tanggal_ambil < ? AND telat_diingatkan < 2 AND (status IN ('DIPROSES','SIAP') OR (status = 'MENUNGGU_BAYAR' AND bukti_at IS NOT NULL))").all(hariIni)) {
+    for (const p of db.prepare("SELECT * FROM pesanan WHERE tanggal_ambil < ? AND kanal = 'WA' AND telat_diingatkan < 2 AND (status IN ('DIPROSES','SIAP') OR (status = 'MENUNGGU_BAYAR' AND bukti_at IS NOT NULL))").all(hariIni)) {
       db.prepare('UPDATE pesanan SET telat_diingatkan = 2 WHERE id = ?').run(p.id);
       toko.kirimPusat(`🧾 Belum tuntas dari ${p.tanggal_ambil} | ${namaOutlet(p.outlet)} | ${kode(p.nomor)} | ${p.nama} (${p.jid.split('@')[0]}) | ${rp(p.total)} | ${p.status}`);
     }

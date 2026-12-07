@@ -1024,6 +1024,7 @@ function buatAlurCustomer(toko) {
 
   // Dipanggil setelah pesanan diambil. Tidak menyela customer yang sedang menyusun pesanan baru.
   function mintaRating(p) {
+    if (p.kanal === 'KASIR') return;
     const s = toko.sesi(p.jid);
     // Sekadar habis ngobrol dengan agent (keranjang kosong) bukan sedang menyusun pesanan
     if (s.langkah !== 'AWAL' && !(s.langkah === 'AGEN' && !s.keranjang?.length)) return;
