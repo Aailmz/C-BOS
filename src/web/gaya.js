@@ -15,7 +15,7 @@ a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}
 .sisi .lencana{background:var(--merah);color:#fff;border-radius:99px;font-size:11px;padding:0 7px;line-height:18px;font-weight:700}
 .sisi form{margin-top:auto}.sisi button{width:100%;background:transparent;border:1px solid #4a443b;color:#e9e4d8;font-weight:500}
 .isi{padding:22px 26px 84px;max-width:1280px;width:100%}
-.contoh{background:#fff4c2;border:1px solid #e8cf55;border-radius:10px;padding:9px 14px;margin:0 0 16px;font-size:13.5px}
+.contoh{background:#fff4c2;border:1px solid #e8cf55;border-radius:10px;padding:9px 14px;margin:0 0 16px;font-size:13.5px}.contoh ul{margin:4px 0 0;padding-left:18px}
 .judul{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 h1{font-size:24px;margin:0;letter-spacing:-.02em}h2{font-size:15.5px;margin:0 0 12px}
 .judul p{margin:2px 0 0}

@@ -5,6 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const tampilan = require('./tampilan');
+const tampilanLaba = require('./tampilan_laba');
+const { buatLaba, gabung } = require('../laba');
+const { buatStok } = require('../stok');
 const { buatStaf } = require('./staf');
 const { buatRuteStok } = require('./rute_stok');
 const { buatAnalitik } = require('../analitik');
@@ -56,6 +59,7 @@ function buatWeb({
   const { db, petaOutlet } = toko;
   const analitik = buatAnalitik(toko);
   const biaya = buatBiaya(toko);
+  const laba = buatLaba(toko);
   const konsul = llmKonsul && buatKonsul({ toko, pusat, llm: llmKonsul });
   const sesi = new Map(); // token -> { csrf, sampai }
   const gagal = new Map(); // ip -> { n, sampai }
@@ -432,6 +436,21 @@ function buatWeb({
     }),
 
     '/biaya/foto': (res, url) => kirimFoto(res, biaya.satu(Number(url.searchParams.get('id')) || 0)?.foto),
+
+    '/laba': (res, url, csrf) => {
+      const bulan = bulanDari(url.searchParams.get('bulan'));
+      const outletDipilih = adaOutlet(url.searchParams.get('outlet'));
+      const cabang = laba.perOutlet(bulan);
+      return kirim(res, 200, tampilanLaba.laba({
+        bulan, outletDipilih, cabang,
+        total: gabung(outletDipilih ? cabang.filter((c) => c.outlet === outletDipilih) : cabang),
+        outletSemua: config.outlet,
+        namaOutlet,
+        contoh: buatStok(toko).resepContoh(),
+        csrf,
+        info: info(),
+      }));
+    },
 
     '/rating': (res, url, csrf) => {
       const r = analitik.rentang(hariDari(url));
