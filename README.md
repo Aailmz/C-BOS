@@ -52,6 +52,13 @@ Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`,
 `refund 12`, `habis <kode>`, `ada <kode>`, `habis ayam`, `ada ayam`, `stok`, `terjadwal`, `menu`, `balas 12 <pesan>`, `pindah 12 <outlet>`,
 `terima <outlet> 12`, `tolak <outlet> 12`.
 
+**Biaya cabang:** manager mengetik `biaya` di WhatsApp, mengirim foto nota, memilih kategori, lalu mengetik nominal
+dan keterangan; `batal` untuk keluar, dan laporan yang ditinggal 15 menit hangus. Perintah pesanan tetap jalan selagi
+mengisi. Owner menyetujui atau menolak di web (menu Biaya) atau WhatsApp pusat: `biaya`, `setuju <no>`,
+`tolak <no> <alasan>`. Gaji dan sewa diisi owner di web dan langsung berlaku. Hanya yang disetujui yang dihitung;
+salah catat dibatalkan, bukan dihapus. "Belanja bahan" dipisah dari biaya operasional karena itu pembelian stok.
+Foto nota tidak dibaca otomatis (tidak ada OCR).
+
 **Kru outlet (web, `/s/<kode>`):** masuk dengan PIN 6 angka yang dibuat owner di menu Data outlet. Layar *Dapur*
 (antrean, tandai siap), *Jual* (penjualan langsung, tunai atau QRIS bernominal), *Pesanan* (konfirmasi bayar, diambil,
 buka/tutup, batalkan penjualan kasir), dan *Stok* (habis/ada). Tombolnya menjalankan perintah manager yang sama, jadi
@@ -61,8 +68,8 @@ lewat HTTPS (docs/DEPLOY.md), dan `WEB_PASSWORD` harus terisi supaya webnya akti
 **Owner / pusat (web):** dashboard (omzet, chat jadi pesanan, sorotan, peringkat cabang), halaman per cabang dengan
 nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
 (jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
-rekomendasi customer, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
-(`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`.
+rekomendasi customer, biaya cabang, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
+(`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, dan perintah biaya di atas.
 
 **Tanya AI (web):** tombol di pojok kanan bawah untuk berkonsultasi soal angka, cabang, menu, dan komplain. Isi
 `AI_KONSUL_API_KEY` di `.env` (DeepSeek); kalau kosong dipakai `AI_*`, kalau dua-duanya kosong tombolnya tidak muncul.
