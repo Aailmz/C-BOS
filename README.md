@@ -82,14 +82,23 @@ lewat HTTPS (docs/DEPLOY.md), dan `WEB_PASSWORD` harus terisi supaya webnya akti
 nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
 (jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
 rekomendasi customer, stok bahan dan resep, biaya cabang, laba rugi, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
-(`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, dan perintah biaya di atas.
+(`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, `laporan`, dan perintah biaya di atas.
 
-**Tanya AI (web):** tombol di pojok kanan bawah untuk berkonsultasi soal angka, cabang, menu, dan komplain. Isi
-`AI_KONSUL_API_KEY` di `.env` (DeepSeek); kalau kosong dipakai `AI_*`, kalau dua-duanya kosong tombolnya tidak muncul.
-Yang dikirim ke penyedia AI di setiap pertanyaan: ringkasan angka per cabang, daftar menu terjual, serta isi komplain
-dan ulasan 30 hari terakhir. Nama dan nomor customer tidak dikirim (deretan nomor di dalam teks disamarkan), tetapi
-nama yang ditulis customer di dalam komplain atau ulasan tetap ikut. AI hanya menjawab, tidak bisa mengubah data.
-Riwayatnya hilang saat keluar atau bot direstart.
+**Tanya AI (web dan WhatsApp pusat):** di web lewat tombol pojok kanan bawah; di WhatsApp, nomor `PUSAT` cukup
+menulis pertanyaan biasa (yang bukan perintah). Soal penjualan, cabang, menu, komplain, biaya, stok, dan laba. Isi
+`AI_KONSUL_API_KEY` di `.env` (DeepSeek); kalau kosong dipakai `AI_*`, kalau dua-duanya kosong fitur ini mati.
+Yang dikirim ke penyedia AI di setiap pertanyaan: ringkasan angka per cabang, daftar menu terjual, **angka keuangan
+bulan ini dan bulan lalu** (laba rugi, biaya beserta keterangannya, bahan terbuang dan alasannya, selisih stok), serta
+isi komplain dan ulasan 30 hari terakhir. Nama dan nomor customer tidak dikirim (deretan nomor di dalam teks
+disamarkan), tetapi nama yang ditulis orang di komplain, ulasan, atau keterangan biaya tetap ikut. AI hanya menjawab,
+tidak bisa mengubah data; menyetujui biaya tetap lewat perintah. Riwayat web hilang saat keluar; di WhatsApp dilupakan
+sesudah sejam diam. Keduanya hilang saat bot direstart.
+
+**Laporan untuk NotebookLM:** file Markdown berisi ringkasan keuangan, cabang, menu, biaya, bahan, dan komplain.
+Unduh di web (menu Laporan, ada contoh perintah NotebookLM) atau ketik `laporan [harian|mingguan|bulan ini|bulanan|
+triwulan]` dari nomor pusat. Dikirim sendiri ke pusat: harian 22.30, mingguan Senin 06.00, bulanan tanggal 1,
+triwulan awal triwulan; atur dengan `LAPORAN_OTOMATIS` (kosong = mati). Periode tanpa data tidak dikirim. Mengunggah
+ke NotebookLM dan membuat videonya tetap dikerjakan manual.
 
 Orang di outlet yang sekarang disebut **manager** (sementara); nama internal di kode masih `kasir`.
 Data contoh untuk presentasi: `docs/DEMO.md`.
