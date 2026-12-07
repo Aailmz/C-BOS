@@ -8,6 +8,8 @@ const tampilan = require('./tampilan');
 const tampilanLaba = require('./tampilan_laba');
 const { buatLaba, gabung } = require('../laba');
 const { buatStok } = require('../stok');
+const { buatLaporan, periode, JENIS } = require('../laporan');
+const { labelTanggal } = require('../waktu');
 const { buatStaf } = require('./staf');
 const { buatRuteStok } = require('./rute_stok');
 const { buatAnalitik } = require('../analitik');
@@ -60,6 +62,7 @@ function buatWeb({
   const analitik = buatAnalitik(toko);
   const biaya = buatBiaya(toko);
   const laba = buatLaba(toko);
+  const laporan = buatLaporan(toko);
   const konsul = llmKonsul && buatKonsul({ toko, pusat, llm: llmKonsul });
   const sesi = new Map(); // token -> { csrf, sampai }
   const gagal = new Map(); // ip -> { n, sampai }
@@ -436,6 +439,22 @@ function buatWeb({
     }),
 
     '/biaya/foto': (res, url) => kirimFoto(res, biaya.satu(Number(url.searchParams.get('id')) || 0)?.foto),
+
+    '/laporan': (res, url, csrf) => kirim(res, 200, tampilanLaba.laporan({
+      daftar: Object.entries(JENIS).map(([jenis, label]) => {
+        const p = periode(jenis, toko.hariIni());
+        return [jenis, label, p.dari === p.sampai ? labelTanggal(p.dari) : `${labelTanggal(p.dari)} sampai ${labelTanggal(p.sampai)}`];
+      }),
+      otomatis: config.pusat.size ? [...config.laporanOtomatis] : [],
+      csrf,
+      info: info(),
+    })),
+
+    '/laporan/unduh': (res, url) => {
+      const l = laporan.buat(url.searchParams.get('jenis'));
+      if (!l) return kirim(res, 404, 'Laporan tidak ada.');
+      return kirim(res, 200, l.teks, { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': `attachment; filename="${l.nama}"` });
+    },
 
     '/laba': (res, url, csrf) => {
       const bulan = bulanDari(url.searchParams.get('bulan'));

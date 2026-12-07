@@ -6,7 +6,8 @@ module.exports = `
 body{margin:0;font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--latar);color:var(--tinta);color-scheme:light}
 a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}
 .bingkai{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
-.sisi{background:var(--sisi);color:#fff;padding:18px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.sisi{background:var(--sisi);color:#fff;padding:18px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.sisi>*{flex:none}
 .merek{font-size:19px;font-weight:800;margin:0 8px 16px;letter-spacing:-.01em}
 .merek b{color:var(--kuning)}.merek small{display:block;font-size:11.5px;font-weight:500;color:#b9b2a4;letter-spacing:.06em;text-transform:uppercase}
 .sisi a{color:#e9e4d8;padding:9px 12px;border-radius:9px;display:flex;justify-content:space-between;gap:8px}

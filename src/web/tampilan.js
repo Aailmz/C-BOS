@@ -27,7 +27,7 @@ const cip = (p) => `<span class="cip ${NADA[p.status]}">${esc(p.status === 'KEDA
 const metode = (m) => (m === 'TUNAI' ? 'Cash' : 'QR');
 
 const MENU = [['/', 'Dashboard'], ['/cabang', 'Cabang'], ['/transaksi', 'Transaksi'], ['/chat', 'Chat customer'], ['/analitik', 'Analitik'],
-  ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/stok', 'Stok bahan'], ['/biaya', 'Biaya'], ['/laba', 'Laba rugi'], ['/kelola', 'Data outlet']];
+  ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/stok', 'Stok bahan'], ['/biaya', 'Biaya'], ['/laba', 'Laba rugi'], ['/laporan', 'Laporan'], ['/kelola', 'Data outlet']];
 const LENCANA = { '/komplain': 'komplainTerbuka', '/biaya': 'biayaMenunggu' };
 
 const SARAN_KONSUL = ['Cabang mana yang paling perlu diperhatikan?', 'Apa keluhan yang paling sering muncul?', 'Bagaimana cara menaikkan omzet minggu depan?'];
