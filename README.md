@@ -52,10 +52,16 @@ Perintah singkat selalu jalan, dengan atau tanpa AI: `buka`, `tutup`, `pesanan`,
 `refund 12`, `habis <kode>`, `ada <kode>`, `habis ayam`, `ada ayam`, `stok`, `terjadwal`, `menu`, `balas 12 <pesan>`, `pindah 12 <outlet>`,
 `terima <outlet> 12`, `tolak <outlet> 12`.
 
+**Kru outlet (web, `/s/<kode>`):** masuk dengan PIN 6 angka yang dibuat owner di menu Data outlet. Layar *Dapur*
+(antrean, tandai siap), *Jual* (penjualan langsung, tunai atau QRIS bernominal), *Pesanan* (konfirmasi bayar, diambil,
+buka/tutup, batalkan penjualan kasir), dan *Stok* (habis/ada). Tombolnya menjalankan perintah manager yang sama, jadi
+pesan ke customer dan catatannya tidak beda. Butuh internet; tidak ada mode offline. Dari HP lain web harus dibuka
+lewat HTTPS (docs/DEPLOY.md), dan `WEB_PASSWORD` harus terisi supaya webnya aktif.
+
 **Owner / pusat (web):** dashboard (omzet, chat jadi pesanan, sorotan, peringkat cabang), halaman per cabang dengan
 nama dan nomor manager, daftar transaksi dengan saringan dan perjalanan tiap pesanan, chat customer, analitik
 (jam ramai, menu terlaris, QR/cash, penyebab batal, kecepatan outlet), komplain (balas ke WhatsApp customer, tutup),
-rekomendasi customer, "Perlu perhatian", dan data outlet. Angkanya hanya dari pre-order WhatsApp. Opsional lewat WhatsApp
+rekomendasi customer, "Perlu perhatian", dan data outlet. Angkanya dari pre-order WhatsApp dan penjualan di layar kasir. Opsional lewat WhatsApp
 (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`.
 
 **Tanya AI (web):** tombol di pojok kanan bawah untuk berkonsultasi soal angka, cabang, menu, dan komplain. Isi
@@ -190,7 +196,7 @@ Tentang menu, yang juga perlu dicek:
 
 ## Belum ada
 
-Integrasi POS, akun web per orang (sekarang satu password), kelola menu dari web, QRIS dinamis resmi (lunas otomatis), WhatsApp API resmi, DM Instagram, Roscik Poin, big order.
-Rekap pusat hanya menghitung pesanan lewat WhatsApp, bukan seluruh penjualan outlet.
+Kasir offline dan printer struk, akun web per orang (sekarang satu password), kelola menu dari web, QRIS dinamis resmi (lunas otomatis), WhatsApp API resmi, DM Instagram, Roscik Poin, big order.
+Rekap hanya menghitung yang tercatat; penjualan yang tidak dimasukkan kasir tidak ikut.
 
 Baileys bukan API resmi WhatsApp, jadi nomor bisa diblokir. Untuk rollout banyak outlet gunakan API resmi.
