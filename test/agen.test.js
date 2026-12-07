@@ -15,6 +15,7 @@ const tambah = (menu_id, jumlah = 1, pilihan) => panggil('ubah_pesanan', { opera
 // naskah: daftar balasan model, dipakai berurutan
 async function siapkan(naskah = [], { jedaMs = 0, mengetik } = {}) {
   const config = muatConfig({ KASIR: 'CTH1:08222000001', PUSAT: '08333000001' }, path.join(__dirname, 'data'));
+  config.dirQrNominal = path.join(require('os').tmpdir(), 'roscik-uji-qr-nominal');
   const db = bukaDb(':memory:');
   const diterima = [];
   let waktu = new Date('2026-12-06T05:00:00.000Z');
@@ -370,7 +371,7 @@ test('mode agent: stiker sapaan dan pesanan dikirim tepat sebelum pesannya', asy
   const baris = t.db.prepare('SELECT teks, gambar FROM outbox WHERE tujuan = ? ORDER BY id').all(CUST);
   const stiker = (i) => baris[i]?.gambar?.endsWith('.webp') && path.basename(baris[i].gambar, '.webp');
   assert.equal(stiker(0), 'sapa');
-  assert.equal(stiker(baris.findIndex((r) => r.gambar?.endsWith('CTH1.png')) - 1), 'pesanan');
+  assert.equal(stiker(baris.findIndex((r) => r.gambar?.endsWith('.png')) - 1), 'pesanan');
   // Stiker tidak ikut jadi konteks obrolan AI
   assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM riwayat WHERE isi = ''").get().n, 0);
 });
