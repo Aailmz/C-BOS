@@ -10,6 +10,7 @@ const { buatAlurCustomer } = require('../alur/customer');
 const { buatPenjualan } = require('../penjualan');
 const { buatQrNominal } = require('../qris');
 const { buatStok, fmtJumlah } = require('../stok');
+const { buatKiriman } = require('../kiriman');
 
 const MAKS_FOTO_BYTE = 12 * 1024 * 1024;
 // Dikenali dari isi filenya, bukan dari nama yang dikirim browser
@@ -28,6 +29,7 @@ const MAKS_GAGAL_OUTLET = 30;
 function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUnggahan, ip }) {
   const { db, petaOutlet } = toko;
   const stok = buatStok(toko);
+  const kiriman = buatKiriman(toko);
   const kasir = buatAlurKasir(toko, { mintaRating: buatAlurCustomer(toko).mintaRating });
   const penjualan = buatPenjualan(toko);
   const sesi = new Map(); // token -> { outlet, csrf, sampai, kabar }
@@ -200,6 +202,13 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUngg
         s.kabar = hasil.galat || `Tercatat masuk: ${hasil.bahan.nama} ${fmtJumlah(hasil.qty)} ${hasil.bahan.satuan}.`;
         return ke('bahan');
       }
+      if (halaman === 'terima') {
+        const id = Number(form.get('id')) || 0;
+        const jumlah = Object.fromEntries(kiriman.item(id).map((i) => [i.bahan_id, form.get(`t_${i.bahan_id}`)]));
+        const hasil = kiriman.terima({ id, outlet: o.kode, jumlah, oleh: `web:${o.kode}` });
+        s.kabar = hasil.galat || `Kiriman tercatat diterima.${hasil.selisih ? ' Ada yang tidak sama dengan yang dikirim, pusat sudah diberi tahu.' : ''}`;
+        return ke('bahan');
+      }
       if (halaman === 'jual') {
         let isi;
         try {
@@ -222,7 +231,7 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUngg
 
     const kabar = s.kabar;
     s.kabar = '';
-    const dasar = { o, csrf: s.csrf, kabar };
+    const dasar = { o: { ...o, kirimanMenunggu: kiriman.jumlahMenunggu(o.kode) }, csrf: s.csrf, kabar };
     if (!halaman) return ke('dapur');
     if (halaman === 'dapur') return kirim(res, 200, layar.dapur({ ...dasar, proses: hariIni(o.kode, 'DIPROSES'), siap: hariIni(o.kode, 'SIAP') }));
     if (halaman === 'pesanan') {
@@ -234,7 +243,7 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUngg
     if (halaman === 'stok') {
       return kirim(res, 200, layar.stok({ ...dasar, bahan: toko.daftarBahan, tanda: new Set(toko.tandaHabis(o.kode)), habis: toko.idHabis(o.kode), menu: config.menu.item }));
     }
-    if (halaman === 'bahan') return kirim(res, 200, layar.bahan({ ...dasar, daftar: stok.keadaan(o.kode), hariIni: toko.hariIni() }));
+    if (halaman === 'bahan') return kirim(res, 200, layar.bahan({ ...dasar, daftar: stok.keadaan(o.kode), hariIni: toko.hariIni(), kiriman: kiriman.menunggu(o.kode) }));
     if (halaman === 'qr' || halaman === 'qr.png') {
       const p = toko.pesanan(Number(url.searchParams.get('id')) || 0);
       if (!p || p.outlet !== o.kode || p.status !== 'MENUNGGU_BAYAR') return ke('pesanan');

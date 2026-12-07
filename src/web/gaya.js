@@ -14,6 +14,7 @@ a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}
 .sisi a:hover{background:#2b2722;text-decoration:none}
 .sisi a[aria-current]{background:var(--kuning);color:#1d1b17;font-weight:700}
 .sisi .lencana{background:var(--merah);color:#fff;border-radius:99px;font-size:11px;padding:0 7px;line-height:18px;font-weight:700}
+.staf .lencana{background:var(--merah);color:#fff;border-radius:99px;font-size:11px;padding:0 7px;line-height:18px;font-weight:700;margin-left:5px}
 .sisi form{margin-top:auto}.sisi button{width:100%;background:transparent;border:1px solid #4a443b;color:#e9e4d8;font-weight:500}
 .isi{padding:22px 26px 84px;max-width:1280px;width:100%}
 .contoh{background:#fff4c2;border:1px solid #e8cf55;border-radius:10px;padding:9px 14px;margin:0 0 16px;font-size:13.5px}.contoh ul{margin:4px 0 0;padding-left:18px}

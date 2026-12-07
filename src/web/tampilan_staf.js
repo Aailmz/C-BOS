@@ -1,6 +1,7 @@
 // HTML layar dapur dan kasir. Dipakai di HP atau tablet, jadi tombolnya besar.
 // Semua isi dari database WAJIB lewat esc().
 const { rp, kode } = require('../toko');
+const { labelTanggal } = require('../waktu');
 const { esc } = require('./grafik');
 const CSS = require('./gaya');
 
@@ -11,7 +12,7 @@ const kerangka = (judul, isi, { segarkan = 0 } = {}) => `<!DOCTYPE html>
 ${segarkan ? `<meta http-equiv="refresh" content="${segarkan}">` : ''}<title>${esc(judul)} | Roscik</title><style>${CSS}</style></head><body>${isi}</body></html>`;
 
 function halaman({ o, aktif, csrf, kabar, isi, segarkan }) {
-  const tab = TAB.map(([jalur, label]) => `<a href="/s/${o.kode}/${jalur}"${aktif === jalur ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  const tab = TAB.map(([jalur, label]) => `<a href="/s/${o.kode}/${jalur}"${aktif === jalur ? ' aria-current="page"' : ''}>${label}${jalur === 'bahan' && o.kirimanMenunggu ? `<span class="lencana">${o.kirimanMenunggu}</span>` : ''}</a>`).join('');
   return kerangka(`${o.nama} ${aktif}`, `<header class="staf"><b>${esc(o.nama)}</b><nav>${tab}</nav>
 <form method="post" action="/s/${o.kode}/keluar"><input type="hidden" name="csrf" value="${csrf}"><button>Keluar</button></form></header>
 <main class="isi">${kabar ? `<p class="kabar">${esc(kabar)}</p>` : ''}${isi}</main>`, { segarkan });
@@ -99,13 +100,19 @@ ${bahan.length ? `<section class="kartu"><h2>Bahan</h2>${bahan.map((b) => saklar
 }
 
 // Stok menurut catatan sengaja tidak ditampilkan: hitungannya harus dari barang yang benar-benar ada
-function bahan({ o, csrf, kabar, daftar, hariIni }) {
+function bahan({ o, csrf, kabar, daftar, hariIni, kiriman }) {
   const kepala = `<input type="hidden" name="csrf" value="${csrf}">`;
   const pilihBahan = `<label>Bahan<select name="bahan" required><option value="">Pilih</option>${daftar.map((b) => `<option value="${b.id}">${esc(b.nama)} (${esc(b.satuan)})</option>`).join('')}</select></label>`;
   const jumlah = '<label>Jumlah<input name="jumlah" required inputmode="decimal" autocomplete="off"></label>';
+  // Jumlah yang dikirim sengaja tidak ditampilkan, sama alasannya dengan hitung sisa
+  const datang = kiriman.map((k) => `<section class="kartu"><h2>Kiriman ${kode(k.id)} dari dapur pusat</h2>
+<p class="redup">Dikirim ${labelTanggal(k.tanggal)}. Hitung barangnya, tulis yang benar-benar sampai (0 kalau tidak ada). Konfirmasi dulu sebelum menghitung sisa bahan.${k.catatan ? ` Catatan: ${esc(k.catatan)}` : ''}</p>
+<form method="post" action="/s/${o.kode}/terima">${kepala}<input type="hidden" name="id" value="${k.id}">
+${k.item.map((i) => `<label class="hitung"><span>${esc(i.nama)} <small>${esc(i.satuan)}</small></span><input name="t_${i.bahan_id}" inputmode="decimal" autocomplete="off" required></label>`).join('')}
+<div class="baris"><button class="besar">Terima kiriman</button></div></form></section>`).join('');
   return halaman({
     o, aktif: 'bahan', csrf, kabar,
-    isi: daftar.length ? `<section class="kartu"><h2>Hitung sisa bahan</h2>
+    isi: daftar.length ? `${datang}<section class="kartu"><h2>Hitung sisa bahan</h2>
 <p class="redup">Isi saat tutup, sesudah semua pesanan selesai dimasak. Tulis yang benar-benar ada. Yang tidak dihitung dikosongkan.</p>
 <form method="post" action="/s/${o.kode}/hitung">${kepala}
 ${daftar.map((b) => `<label class="hitung"><span>${esc(b.nama)} <small>${esc(b.satuan)}${b.dihitung === hariIni ? ' · ✓ sudah hari ini' : ''}</small></span><input name="s_${b.id}" inputmode="decimal" autocomplete="off"></label>`).join('')}

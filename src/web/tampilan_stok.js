@@ -8,7 +8,16 @@ const { halaman, tabel, kotak, judulHalaman, tombol, angka, waktu, tgl } = requi
 const rpTanda = (n) => (Math.round(n) < 0 ? `-${rp(-Math.round(n))}` : rp(Math.round(n)));
 const BELUM_ASLI = '<b>Resep dan harga masih contoh.</b> Angka modalnya belum bisa dipakai untuk mengambil keputusan.';
 
-function stok({ o, outletSemua, bulan, bahan, ringkas, catatan, contoh, csrf, info }) {
+const kotakMenipis = (o, menipis) => kotak('Perlu dibeli atau dikirim', `${tabel(['Bahan', '>Sisa', '>Rata-rata pakai per hari', '>Cukup untuk', ''], menipis.map((b) => [
+  esc(b.nama),
+  `<span class="awas">${fmtJumlah(b.stok)} ${esc(b.satuan)}</span>`,
+  b.rata ? fmtJumlah(b.rata) : '-',
+  b.hariLagi === null ? '-' : `±${b.hariLagi} hari`,
+  b.dikirim ? `<span class="cip info">dikirim ${fmtJumlah(b.dikirim)}</span>` : '',
+]), 'Tidak ada yang menipis menurut catatan.')}
+<p class="redup">Muncul kalau sisa tidak lebih dari batas minimum, atau tanpa batas minimum, tinggal cukup kira-kira 2 hari. Bahan yang belum pernah dihitung tidak muncul. <a href="/resep">Atur minimum</a> · <a href="/kiriman?outlet=${esc(o.kode)}">Kirim dari dapur pusat</a></p>`);
+
+function stok({ o, outletSemua, bulan, bahan, menipis, ringkas, catatan, contoh, csrf, info }) {
   const per = new Map(ringkas.map((x) => [x.bahan_id, x]));
   const jumlahkan = (k) => ringkas.reduce((s, x) => s + x[k], 0);
   const isi = (n) => (n ? fmtJumlah(n) : '-');
@@ -37,6 +46,7 @@ ${angka([
     ['Bahan terbuang', rpTanda(jumlahkan('buang_rp'))],
     ['Selisih hitung', rpTanda(jumlahkan('selisih_rp')), 'minus berarti kurang dari catatan'],
   ])}
+${kotakMenipis(o, menipis)}
 ${kotak(`${esc(o.nama)}`, `${tabel(['Bahan', '>Stok sekarang', 'Dihitung', '>Masuk', '>Terpakai', '>Terbuang', '>Selisih', '>Selisih (Rp)'], baris, 'Belum ada bahan.')}
 <p class="redup">Kru mengisi hitungan, barang datang, dan yang terbuang di layar /s/${esc(o.kode)}, tab Bahan. Hitungan pertama tiap bahan menjadi stok awal.</p>`)}
 ${kotak('Barang datang dan terbuang', tabel(['Waktu', 'Jenis', 'Bahan', '>Jumlah', 'Keterangan'], catatan.map((m) => [
@@ -54,6 +64,7 @@ function resep({ menu, bahan, contoh, galat = [], pesan, csrf, info }) {
     `<input name="${awalan}nama" value="${esc(b.nama || '')}" maxlength="40" aria-label="Nama bahan">`,
     `<input name="${awalan}satuan" value="${esc(b.satuan || '')}" maxlength="12" size="7" aria-label="Satuan">`,
     `<input name="${awalan}harga" value="${b.id ? fmtJumlah(b.harga) : ''}" inputmode="decimal" size="9" aria-label="Harga per satuan">`,
+    `<input name="${awalan}minimum" value="${b.minimum ? fmtJumlah(b.minimum) : ''}" inputmode="decimal" size="7" placeholder="otomatis" aria-label="Batas minimum">`,
     b.id ? `<input type="checkbox" name="${awalan}aktif" value="1"${b.aktif ? ' checked' : ''} aria-label="Dipakai">` : '<span class="redup">baru</span>',
   ];
   return halaman({
@@ -67,9 +78,9 @@ ${kotak('Modal per menu', tabel(['Menu', '>Harga jual', '>Perkiraan modal', '>Mo
     adaResep ? rp(modal) : '<span class="awas">belum ada resep</span>',
     adaResep && m.harga ? `${Math.round((modal / m.harga) * 100)}%` : '-',
   ])))}
-${kotak('Bahan', `<p class="redup">Harga per satuan. Barang datang yang diisi total harganya akan mengubah harga ini menjadi rata-rata. Bahan yang tidak dipakai lagi cukup dihilangkan centangnya.</p>
+${kotak('Bahan', `<p class="redup">Harga per satuan. Barang datang yang diisi total harganya akan mengubah harga ini menjadi rata-rata. Bahan yang tidak dipakai lagi cukup dihilangkan centangnya. Minimum: kalau sisa tinggal segitu, masuk daftar menipis; kosong berarti dihitung dari pemakaian.</p>
 <form method="post" action="/resep/bahan"><input type="hidden" name="csrf" value="${csrf}">
-${tabel(['Nama', 'Satuan', 'Harga per satuan (Rp)', 'Dipakai'], [...bahan.map((b) => isianBahan(`b${b.id}_`, b)), ...[0, 1, 2].map((i) => isianBahan(`n${i}_`))])}
+${tabel(['Nama', 'Satuan', 'Harga per satuan (Rp)', 'Minimum', 'Dipakai'],[...bahan.map((b) => isianBahan(`b${b.id}_`, b)), ...[0, 1, 2].map((i) => isianBahan(`n${i}_`))])}
 <div class="baris"><button>Simpan bahan</button></div></form>`)}`,
   });
 }
@@ -89,4 +100,38 @@ ${bagian.map((g, s) => kotak(esc(g.label), [...g.baris, {}, {}, {}].map((x, n) =
   });
 }
 
-module.exports = { stok, resep, resepMenu };
+const STATUS_KIRIMAN = { DIKIRIM: ['tunggu', 'di jalan'], DITERIMA: ['baik', 'diterima'], DIBATALKAN: ['netral', 'dibatalkan'] };
+
+const isiKiriman = (k) => k.item.map((i) => {
+  const beda = i.diterima !== null && Math.abs(i.diterima - i.dikirim) > 0.0001;
+  const hasil = beda ? ` <span class="awas">diterima ${fmtJumlah(i.diterima)}</span>` : '';
+  return `${esc(i.nama)} ${fmtJumlah(i.dikirim)} ${esc(i.satuan)}${hasil}`;
+}).join('<br>');
+
+// menipis: Set id bahan yang menipis di cabang yang dipilih
+function kiriman({ outletSemua, outlet, bahan, menipis, daftar, namaOutlet, isian = {}, catatan = '', kunci, galat, pesan, csrf, info }) {
+  const statusnya = (k) => {
+    const [kelas, label] = STATUS_KIRIMAN[k.status];
+    return `<span class="cip ${kelas}">${label}</span>${k.diterima_at ? `<br><span class="redup">${waktu(k.diterima_at)}</span>` : ''}`;
+  };
+  return halaman({
+    judul: 'Kiriman dapur pusat', aktif: '/kiriman', csrf, info,
+    isi: `${judulHalaman('Kiriman dapur pusat', 'Isi yang dikirim. Stok cabang bertambah sesudah kru menghitung dan mengonfirmasinya.')}
+${pesan ? `<p class="buka">${esc(pesan)}</p>` : ''}${galat ? `<p class="awas">${esc(galat)}</p>` : ''}
+${kotak('Kirim bahan', `<form method="post" action="/kiriman/kirim"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kunci" value="${esc(kunci)}">
+<div class="saring"><label>Cabang tujuan<select name="outlet" required><option value="">Pilih</option>${outletSemua.map((o) => `<option value="${esc(o.kode)}"${o.kode === outlet ? ' selected' : ''}>${esc(o.nama)}</option>`).join('')}</select></label>
+<label>Catatan (boleh kosong)<input name="catatan" maxlength="200" value="${esc(catatan)}"></label></div>
+${bahan.map((b) => `<label class="hitung"><span>${esc(b.nama)} <small>${esc(b.satuan)}${menipis.has(b.id) ? ' · <span class="awas">menipis</span>' : ''}</small></span><input name="k_${b.id}" inputmode="decimal" autocomplete="off" value="${esc(isian[b.id] || '')}"></label>`).join('')}
+<div class="baris"><button>Catat kiriman</button></div></form>`)}
+${kotak('Riwayat', tabel(['No', 'Dikirim', 'Cabang', 'Isi', 'Status', ''], daftar.map((k) => [
+    `#${String(k.id).padStart(3, '0')}`,
+    tgl(k.tanggal),
+    esc(namaOutlet(k.outlet)),
+    `${isiKiriman(k)}${k.catatan ? `<br><span class="redup">${esc(k.catatan)}</span>` : ''}`,
+    statusnya(k),
+    k.status === 'DIKIRIM' ? tombol('/kiriman/batalkan', csrf, 'Batalkan', `<input type="hidden" name="id" value="${k.id}">`) : '',
+  ]), 'Belum ada kiriman.'))}`,
+  });
+}
+
+module.exports = { stok, resep, resepMenu, kiriman };

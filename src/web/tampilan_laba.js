@@ -35,6 +35,7 @@ function laba({ bulan, outletDipilih, total, cabang, outletSemua, namaOutlet, co
     baris('Modal bahan terpakai', kurang(total.modal), persen(total.modal, total.penjualan)),
     baris('Bahan terbuang', kurang(total.terbuang), persen(total.terbuang, total.penjualan)),
     baris(total.hilang < 0 ? 'Selisih stok (lebih dari catatan)' : 'Selisih stok (kurang dari catatan)', kurang(total.hilang), persen(total.hilang, total.penjualan)),
+    ...(total.kiriman ? [baris(total.kiriman < 0 ? 'Selisih kiriman dapur pusat (lebih)' : 'Selisih kiriman dapur pusat (kurang)', kurang(total.kiriman), persen(total.kiriman, total.penjualan))] : []),
     tebal('Laba kotor', total.kotor),
     ...Object.entries(total.biaya).sort((a, b) => b[1] - a[1]).map(([k, n]) => baris(KATEGORI[k], kurang(n), persen(n, total.penjualan))),
     baris('Total biaya operasional', kurang(total.operasional), persen(total.operasional, total.penjualan)),
@@ -58,7 +59,7 @@ ${kotak(outletDipilih ? esc(namaOutlet(outletDipilih)) : 'Semua cabang', `${tabe
 <p class="redup">Pajak terkumpul ${rp(total.pajak)} untuk disetor, tidak dihitung sebagai penjualan. Belanja bahan ${rp(total.belanja)} tidak dikurangkan karena modalnya sudah dihitung saat bahan terpakai.</p>`)}
 ${outletDipilih ? '' : kotak('Per cabang', tabel(['Cabang', '>Penjualan', '>Modal bahan', '>Terbuang dan selisih', '>Biaya operasional', '>Laba bersih', '>Margin'], [...cabang].sort((a, b) => b.bersih - a.bersih).map((c) => [
     `<a href="/laba?bulan=${esc(bulan)}&outlet=${esc(c.outlet)}">${esc(namaOutlet(c.outlet))}</a>`,
-    rp(c.penjualan), rp(c.modal), rpTanda(c.terbuang + c.hilang), rp(c.operasional), warna(c.bersih), persen(c.bersih, c.penjualan),
+    rp(c.penjualan), rp(c.modal), rpTanda(c.terbuang + c.hilang + c.kiriman), rp(c.operasional), warna(c.bersih), persen(c.bersih, c.penjualan),
   ]), 'Belum ada catatan di bulan ini.'))}`,
   });
 }
