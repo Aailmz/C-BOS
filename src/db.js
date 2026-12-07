@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS pesanan (
   telat_diingatkan INTEGER NOT NULL DEFAULT 0,
   metode TEXT NOT NULL DEFAULT 'QR',
   kanal TEXT NOT NULL DEFAULT 'WA',
+  -- Bahan dari resep: 0 belum dipotong, 1 sudah, 2 tidak dipotong lagi
+  bahan_dicatat INTEGER NOT NULL DEFAULT 0,
   UNIQUE (tanggal, outlet, nomor)
 );
 CREATE INDEX IF NOT EXISTS idx_pesanan_jid ON pesanan (jid, tanggal);
@@ -65,6 +67,42 @@ CREATE TABLE IF NOT EXISTS pesanan_item (
   harga INTEGER NOT NULL,
   qty INTEGER NOT NULL CHECK (qty > 0),
   pilihan TEXT
+);
+-- Bahan yang dipantau. harga = rata-rata per satuan.
+CREATE TABLE IF NOT EXISTS bahan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nama TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  satuan TEXT NOT NULL,
+  harga REAL NOT NULL DEFAULT 0,
+  aktif INTEGER NOT NULL DEFAULT 1
+);
+-- Takaran per porsi. kunci = id menu, atau "id menu:nama opsi" untuk tambahan dari pilihan.
+CREATE TABLE IF NOT EXISTS resep (
+  kunci TEXT NOT NULL,
+  bahan_id INTEGER NOT NULL REFERENCES bahan(id),
+  qty REAL NOT NULL CHECK (qty > 0),
+  PRIMARY KEY (kunci, bahan_id)
+);
+-- Keluar-masuk bahan per outlet. Stok = jumlah qty. Baris HITUNG adalah selisih hasil hitung dengan catatan.
+CREATE TABLE IF NOT EXISTS mutasi_bahan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  outlet TEXT NOT NULL,
+  bahan_id INTEGER NOT NULL REFERENCES bahan(id),
+  jenis TEXT NOT NULL CHECK (jenis IN ('AWAL','MASUK','PAKAI','BUANG','HITUNG')),
+  qty REAL NOT NULL,
+  harga REAL NOT NULL,
+  pesanan_id INTEGER,
+  catatan TEXT,
+  foto TEXT,
+  oleh TEXT NOT NULL,
+  tanggal TEXT NOT NULL,
+  dibuat_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mutasi_stok ON mutasi_bahan (outlet, bahan_id);
+CREATE INDEX IF NOT EXISTS idx_mutasi_pesanan ON mutasi_bahan (pesanan_id);
+CREATE TABLE IF NOT EXISTS pengaturan (
+  kunci TEXT PRIMARY KEY,
+  nilai TEXT NOT NULL
 );
 -- Biaya cabang. tanggal = tanggal biayanya (WIB), bukan kapan diisi.
 CREATE TABLE IF NOT EXISTS biaya (
@@ -208,6 +246,8 @@ function bukaDb(file) {
   if (!punya('pesanan', 'tanggal_ambil')) db.exec('ALTER TABLE pesanan ADD COLUMN tanggal_ambil TEXT; UPDATE pesanan SET tanggal_ambil = tanggal');
   if (!punya('pesanan', 'metode')) db.exec("ALTER TABLE pesanan ADD COLUMN metode TEXT NOT NULL DEFAULT 'QR'");
   if (!punya('pesanan', 'kanal')) db.exec("ALTER TABLE pesanan ADD COLUMN kanal TEXT NOT NULL DEFAULT 'WA'");
+  // Pesanan dari sebelum ada resep tidak ikut memotong stok
+  if (!punya('pesanan', 'bahan_dicatat')) db.exec('ALTER TABLE pesanan ADD COLUMN bahan_dicatat INTEGER NOT NULL DEFAULT 0; UPDATE pesanan SET bahan_dicatat = 2 WHERE lunas_at IS NOT NULL');
   // Penilaian bintang 1-5 versi lama: 4 dan 5 jadi recommended, 1-3 jadi tidak
   if (punya('rating', 'nilai')) {
     db.transaction(() => {
