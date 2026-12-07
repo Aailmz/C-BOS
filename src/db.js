@@ -66,6 +66,29 @@ CREATE TABLE IF NOT EXISTS pesanan_item (
   qty INTEGER NOT NULL CHECK (qty > 0),
   pilihan TEXT
 );
+-- Biaya cabang. tanggal = tanggal biayanya (WIB), bukan kapan diisi.
+CREATE TABLE IF NOT EXISTS biaya (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  outlet TEXT NOT NULL,
+  tanggal TEXT NOT NULL,
+  kategori TEXT NOT NULL,
+  nominal INTEGER NOT NULL CHECK (nominal > 0),
+  keterangan TEXT NOT NULL,
+  foto TEXT,
+  pelapor TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('MENUNGGU','DISETUJUI','DITOLAK','DIBATALKAN')),
+  dibuat_at TEXT NOT NULL,
+  diputus_at TEXT,
+  diputus_oleh TEXT,
+  alasan TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_biaya_tanggal ON biaya (tanggal, outlet);
+-- Laporan biaya yang sedang diisi lewat WhatsApp
+CREATE TABLE IF NOT EXISTS draf_biaya (
+  jid TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  diubah_at TEXT NOT NULL
+);
 -- PIN layar dapur dan kasir per outlet. Yang disimpan hanya hasil scrypt.
 CREATE TABLE IF NOT EXISTS pin_staf (
   outlet TEXT PRIMARY KEY,
