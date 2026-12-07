@@ -14,7 +14,7 @@ const BANTUAN = [
 function buatAlurPusat(toko) {
   const { db, config, petaOutlet } = toko;
 
-  // Angka di sini hanya dari pre-order lewat WA, bukan seluruh penjualan outlet
+  // Angka dari pre-order WA dan penjualan yang dicatat di layar kasir
   function ringkas(outlet) {
     const tgl = toko.hariIni();
     const p = db.prepare(`SELECT
@@ -38,8 +38,8 @@ function buatAlurPusat(toko) {
     const belum = data.filter((d) => !d.r.buka).map((d) => d.o.kode);
     const total = data.reduce((s, d) => s + d.r.omzet, 0);
     return [
-      `📊 *Pre-order WA, ${toko.hariIni()}*`,
-      `Outlet buka: ${buka.length}/${data.length} | Omzet WA: ${rp(total)}`,
+      `📊 *Penjualan tercatat, ${toko.hariIni()}*`,
+      `Outlet buka: ${buka.length}/${data.length} | Omzet: ${rp(total)}`,
       '',
       ...aktif.map(({ o, r }) => [
         `*${o.kode}* ${o.nama} ${r.buka ? '🟢' : '🔴'}`,
@@ -53,7 +53,7 @@ function buatAlurPusat(toko) {
         ].filter(Boolean).join(' | '),
       ].filter(Boolean).join('\n')),
       belum.length ? `\nTidak buka: ${belum.slice(0, 30).join(', ')}${belum.length > 30 ? ` dan ${belum.length - 30} lainnya` : ''}` : '',
-      '\n_Hanya pesanan lewat WA, bukan seluruh penjualan outlet._',
+      '\n_Pre-order WA dan yang dicatat di kasir. Penjualan yang tidak dicatat tidak terhitung._',
     ].filter(Boolean).join('\n');
   }
 
@@ -64,7 +64,7 @@ function buatAlurPusat(toko) {
     const daftar = db.prepare('SELECT * FROM pesanan WHERE tanggal_ambil = ? AND outlet = ? ORDER BY nomor DESC LIMIT 15').all(toko.hariIni(), o.kode);
     return [
       `*${o.nama}* ${r.buka ? '🟢 buka' : '🔴 tidak buka'}`,
-      `Omzet WA: ${rp(r.omzet)} | selesai ${r.selesai} | berjalan ${r.berjalan} | batal ${r.batal}`,
+      `Omzet: ${rp(r.omzet)} | selesai ${r.selesai} | berjalan ${r.berjalan} | batal ${r.batal}`,
       r.habis.length ? `Habis: ${r.habis.map((id) => toko.petaMenu.get(id)?.nama || id).join(', ')}` : '',
       r.mendatang ? `Pre-order hari mendatang: ${r.mendatang}` : '',
       ...daftar.map((p) => `${kode(p.nomor)} ${p.status} ${rp(p.total)}`),

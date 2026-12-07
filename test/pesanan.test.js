@@ -261,7 +261,7 @@ test('rekap pusat menghitung omzet hanya dari yang sudah lunas', async () => {
   await t.pesan(CUST, 'Budi');
   await t.pesan(CUST2, 'Sari');
   await t.kirim(KASIR1, 'lunas 1');
-  assert.match(await t.kirim(PUSAT, 'rekap'), /Omzet WA: Rp30\.000/);
+  assert.match(await t.kirim(PUSAT, 'rekap'), /Omzet: Rp30\.000/);
 });
 
 test('foto bukti diproses sebelum chat yang dikirim sesudahnya, walau unduhannya lambat', async () => {
