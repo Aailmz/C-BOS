@@ -150,8 +150,13 @@ function buatWhatsApp({ dirAuth, dirBukti, onPesan }) {
       }
       return;
     }
-    if (gambar && fs.existsSync(gambar)) await sock.sendMessage(tujuan, { image: fs.readFileSync(gambar), caption: teks });
-    else await sock.sendMessage(tujuan, { text: teks });
+    if (gambar && fs.existsSync(gambar)) {
+      // Laporan dikirim sebagai dokumen, sisanya foto
+      const isi = fs.readFileSync(gambar);
+      await sock.sendMessage(tujuan, gambar.endsWith('.md')
+        ? { document: isi, mimetype: 'text/markdown', fileName: path.basename(gambar), caption: teks }
+        : { image: isi, caption: teks });
+    } else await sock.sendMessage(tujuan, { text: teks });
   }
 
   async function mengetik(jid, aktif) {

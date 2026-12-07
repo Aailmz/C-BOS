@@ -4,6 +4,7 @@ const { rp, kode, LABEL_STATUS } = require('./toko');
 const { menitHari, keMenit, dariMenit } = require('./waktu');
 const { AWALAN_CONTOH } = require('./config');
 const { buatStok } = require('./stok');
+const { buatLaporan } = require('./laporan');
 
 const MENIT = 60 * 1000;
 const JEDA_INGATKAN_MENIT = 5;
@@ -13,6 +14,13 @@ const TELAT = { maks: 3, jedaMenit: 10 };
 const PINDAH = { maks: 2, jedaMenit: 5 };
 const SEBELUM_HANGUS_MENIT = 10;
 const SEBELUM_TUTUP_MENIT = 30;
+// Kapan laporan dikirim ke pusat: jenis, jam paling cepat (menit), dan harinya
+const JADWAL_LAPORAN = [
+  ['harian', 22 * 60 + 30, () => true],
+  ['mingguan', 6 * 60, (tgl) => new Date(`${tgl}T12:00:00Z`).getUTCDay() === 1],
+  ['bulanan', 6 * 60, (tgl) => tgl.endsWith('-01')],
+  ['triwulan', 6 * 60, (tgl) => /-(01|04|07|10)-01$/.test(tgl)],
+];
 
 function jalankanTugas(toko) {
   const { db, config, petaOutlet } = toko;
@@ -128,6 +136,11 @@ function jalankanTugas(toko) {
 
     // Potong stok untuk pesanan yang baru lunas atau hari ambilnya baru tiba
     buatStok(toko).catatPemakaian();
+
+    for (const [jenis, jam, cocok] of JADWAL_LAPORAN) {
+      if (!config.pusat.size || !config.laporanOtomatis.has(jenis) || menitHari(sekarang) < jam || !cocok(hariIni)) continue;
+      if (giliran(`laporan:${jenis}:${hariIni}`, 1)) buatLaporan(toko).kirimPusat(jenis);
+    }
 
     db.prepare('DELETE FROM pengingat WHERE terakhir < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
     db.prepare(`DELETE FROM riwayat WHERE waktu < ? AND jid NOT LIKE '${AWALAN_CONTOH}%'`).run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());

@@ -155,6 +155,9 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
     dirGambar: path.join(dirData, 'gambar'),
     dirStiker: path.join(dirData, 'stiker'),
     dirBukti: path.join(AKAR, 'runtime', 'bukti'),
+    dirLaporan: path.join(AKAR, 'runtime', 'laporan'),
+    // Laporan yang dikirim sendiri ke nomor pusat. LAPORAN_OTOMATIS= (kosong) mematikannya.
+    laporanOtomatis: new Set(String(env.LAPORAN_OTOMATIS ?? 'harian,mingguan,bulanan,triwulan').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
     dbPath: path.resolve(AKAR, env.DB_PATH || 'runtime/roscik.db'),
     ai,
     aiKonsul,

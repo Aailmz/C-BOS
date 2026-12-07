@@ -35,7 +35,8 @@ let nomorPesan = 0;
 
 function cetakOutbox() {
   for (const b of db.prepare('SELECT * FROM outbox ORDER BY id').all()) {
-    console.log(`\n--> ke ${namaJid.get(b.tujuan) || b.tujuan}${b.gambar ? ' [dengan gambar]' : ''}\n${b.teks}`);
+    const lampiran = b.gambar?.endsWith('.md') ? ` [file ${b.gambar}]` : b.gambar ? ' [dengan gambar]' : '';
+    console.log(`\n--> ke ${namaJid.get(b.tujuan) || b.tujuan}${lampiran}\n${b.teks}`);
   }
   db.prepare('DELETE FROM outbox').run();
 }
