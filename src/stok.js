@@ -2,8 +2,12 @@
 // Pemakaian dipotong dari resep untuk pesanan lunas yang hari ambilnya sudah tiba.
 const { rp } = require('./toko');
 const { bacaNominal } = require('./biaya');
+const { tambahHari } = require('./waktu');
 
 const MAKS_JUMLAH = 10000000;
+// Bahan tanpa batas minimum dianggap menipis kalau tinggal cukup sekian hari, dari rata-rata sekian hari jualan terakhir
+const HARI_CUKUP = 2;
+const HARI_RATA = 7;
 const bulat = (n) => Math.round(n * 1000) / 1000;
 const fmtJumlah = (n) => Number(bulat(n)).toLocaleString('id-ID', { maximumFractionDigits: 3 });
 
@@ -85,7 +89,7 @@ function buatStok(toko) {
     }));
   }
 
-  // rows: [{ id (kosong = baru), nama, satuan, harga, aktif }]
+  // rows: [{ id (kosong = baru), nama, satuan, harga, minimum, aktif }]
   function simpanBahan(rows) {
     const bersih = (x, maks) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, maks);
     const galat = [];
@@ -94,12 +98,15 @@ function buatStok(toko) {
         for (const r of rows) {
           const nama = bersih(r.nama, 40);
           const satuan = bersih(r.satuan, 12);
-          const harga = String(r.harga || '').trim() === '' ? 0 : bacaJumlah(r.harga);
+          const angkaAtauNol = (x) => (String(x || '').trim() === '' ? 0 : bacaJumlah(x));
+          const harga = angkaAtauNol(r.harga);
+          const minimum = angkaAtauNol(r.minimum);
           if (!r.id && !nama && !satuan) continue;
           if (!nama || !satuan) galat.push(`Nama dan satuan ${nama || 'bahan'} harus diisi.`);
           else if (harga === null) galat.push(`Harga ${nama} harus angka.`);
-          else if (r.id) db.prepare('UPDATE bahan SET nama = ?, satuan = ?, harga = ?, aktif = ? WHERE id = ?').run(nama, satuan, harga, r.aktif ? 1 : 0, r.id);
-          else db.prepare('INSERT INTO bahan (nama, satuan, harga) VALUES (?, ?, ?)').run(nama, satuan, harga);
+          else if (minimum === null) galat.push(`Minimum ${nama} harus angka, atau dikosongkan.`);
+          else if (r.id) db.prepare('UPDATE bahan SET nama = ?, satuan = ?, harga = ?, minimum = ?, aktif = ? WHERE id = ?').run(nama, satuan, harga, minimum, r.aktif ? 1 : 0, r.id);
+          else db.prepare('INSERT INTO bahan (nama, satuan, harga, minimum) VALUES (?, ?, ?, ?)').run(nama, satuan, harga, minimum);
         }
         if (galat.length) throw new Error('batal');
       })();
@@ -223,6 +230,31 @@ function buatStok(toko) {
       SUM(CASE WHEN jenis = 'HITUNG' THEN qty * harga ELSE 0 END) AS selisih_rp
     FROM mutasi_bahan WHERE tanggal BETWEEN @dari AND @sampai${outlet ? ' AND outlet = @outlet' : ''} GROUP BY bahan_id`).all({ outlet, dari, sampai });
 
+  // Yang perlu dibeli atau dikirim. Hanya bahan yang pernah dihitung, karena sebelum itu stoknya belum diketahui.
+  function menipis(outlet) {
+    const dari = tambahHari(toko.hariIni(), -HARI_RATA);
+    const sampai = tambahHari(toko.hariIni(), -1);
+    // Dibagi jumlah hari yang ada pemakaian, supaya hari libur tidak mengecilkan rata-rata
+    const hari = db.prepare("SELECT COUNT(DISTINCT tanggal) AS n FROM mutasi_bahan WHERE outlet = ? AND jenis = 'PAKAI' AND tanggal BETWEEN ? AND ?").get(outlet, dari, sampai).n;
+    const pakai = new Map(ringkas({ outlet, dari, sampai }).map((x) => [x.bahan_id, x.pakai]));
+    const jalan = new Map(db.prepare(`SELECT i.bahan_id, SUM(i.dikirim) AS n FROM kiriman_item i JOIN kiriman k ON k.id = i.kiriman_id
+      WHERE k.outlet = ? AND k.status = 'DIKIRIM' GROUP BY i.bahan_id`).all(outlet).map((x) => [x.bahan_id, x.n]));
+    return keadaan(outlet).filter((b) => b.dihitung).flatMap((b) => {
+      const rata = hari ? (pakai.get(b.id) || 0) / hari : 0;
+      const batas = b.minimum || rata * HARI_CUKUP;
+      if (batas <= 0 || b.stok > batas) return [];
+      return [{ ...b, rata: bulat(rata), hariLagi: rata > 0 ? Math.floor(Math.max(0, b.stok) / rata) : null, dikirim: jalan.get(b.id) || 0 }];
+    });
+  }
+
+  // Satu baris per bahan. denganJumlah dimatikan untuk HP outlet, supaya hitungan kru tidak mencontek catatan.
+  const barisMenipis = (daftar, { denganJumlah = true } = {}) => daftar.map((b) => {
+    let keterangan = denganJumlah ? `sisa ${fmtJumlah(b.stok)} ${b.satuan}` : 'menipis';
+    if (b.stok <= 0) keterangan = 'habis menurut catatan';
+    else if (b.hariLagi !== null) keterangan += b.hariLagi < 1 ? ', tidak cukup sehari' : `, cukup ±${b.hariLagi} hari`;
+    return `- ${b.nama}: ${keterangan}${b.dikirim ? ' (kiriman sedang di jalan)' : ''}`;
+  });
+
   // Barang masuk dan terbuang, untuk diperiksa owner
   const catatan = ({ outlet, dari, sampai }) => db.prepare(`SELECT m.*, b.nama, b.satuan FROM mutasi_bahan m JOIN bahan b ON b.id = m.bahan_id
     WHERE m.outlet = ? AND m.tanggal BETWEEN ? AND ? AND m.jenis IN ('MASUK','BUANG') ORDER BY m.id DESC LIMIT 100`).all(outlet, dari, sampai);
@@ -230,7 +262,7 @@ function buatStok(toko) {
 
   return {
     siapkanAwal, resepContoh, tandaiResepAsli, bahan, daftarBahan, simpanBahan, kunciResep, isiResep, simpanResep, modalMenu,
-    catatPemakaian, hitung, masuk, buang, keadaan, ringkas, catatan, mutasi,
+    catatPemakaian, hitung, masuk, buang, keadaan, ringkas, menipis, barisMenipis, catatan, mutasi,
   };
 }
 
