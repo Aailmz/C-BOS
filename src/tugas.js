@@ -3,6 +3,7 @@
 const { rp, kode, LABEL_STATUS } = require('./toko');
 const { menitHari, keMenit, dariMenit } = require('./waktu');
 const { AWALAN_CONTOH } = require('./config');
+const { buatStok } = require('./stok');
 
 const MENIT = 60 * 1000;
 const JEDA_INGATKAN_MENIT = 5;
@@ -124,6 +125,9 @@ function jalankanTugas(toko) {
       db.prepare('UPDATE pesanan SET telat_diingatkan = 2 WHERE id = ?').run(p.id);
       toko.kirimPusat(`🧾 Belum tuntas dari ${p.tanggal_ambil} | ${namaOutlet(p.outlet)} | ${kode(p.nomor)} | ${p.nama} (${p.jid.split('@')[0]}) | ${rp(p.total)} | ${p.status}`);
     }
+
+    // Potong stok untuk pesanan yang baru lunas atau hari ambilnya baru tiba
+    buatStok(toko).catatPemakaian();
 
     db.prepare('DELETE FROM pengingat WHERE terakhir < ?').run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());
     db.prepare(`DELETE FROM riwayat WHERE waktu < ? AND jid NOT LIKE '${AWALAN_CONTOH}%'`).run(new Date(sekarang - 3 * 24 * 60 * MENIT).toISOString());

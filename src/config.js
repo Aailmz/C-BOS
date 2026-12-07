@@ -137,6 +137,8 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
   return {
     web,
     menu,
+    // Isi pertama bahan dan resep; sesudah itu database yang berlaku (diubah dari web)
+    resepAwal: fs.existsSync(path.join(dirData, 'resep.json')) ? bacaJson(path.join(dirData, 'resep.json')) : null,
     jedaBalasMs: Math.round(jedaBalas * 1000),
     outlet,
     kasir,

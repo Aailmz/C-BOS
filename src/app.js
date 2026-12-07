@@ -11,6 +11,7 @@ const { buatLLM } = require('./agen/llm');
 const { buatAgen } = require('./agen/agen');
 const { jalankanTugas } = require('./tugas');
 const { buatDataOutlet } = require('./data_outlet');
+const { buatStok } = require('./stok');
 const { normalisasiNomor } = require('./config');
 
 const JEDA_SAPAAN_MS = 6 * 3600 * 1000;
@@ -21,6 +22,7 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
   const toko = buatToko({ db, config, sekarang });
   const dataOutlet = buatDataOutlet(toko);
   dataOutlet.muat();
+  buatStok(toko).siapkanAwal();
   const customer = buatAlurCustomer(toko);
   const kasir = buatAlurKasir(toko, { mintaRating: customer.mintaRating });
   const kasirBebas = buatKasirBebas(toko, kasir);
