@@ -12,13 +12,19 @@ const { buatAgen } = require('./agen/agen');
 const { jalankanTugas } = require('./tugas');
 const { buatDataOutlet } = require('./data_outlet');
 const { buatStok } = require('./stok');
+const { buatKonsul, MAKS_PERTANYAAN } = require('./konsul');
 const { normalisasiNomor } = require('./config');
 
 const JEDA_SAPAAN_MS = 6 * 3600 * 1000;
+// Obrolan owner dengan AI di WhatsApp dilupakan sesudah selama ini tidak ada pertanyaan
+const UMUR_OBROLAN_MS = 3600 * 1000;
 
 // ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
-// jedaMs: chat customer yang beruntun ditunggu sebentar lalu dijawab sekaligus. 0 = langsung.
-function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0, mengetik = () => {} }) {
+// llmKonsul: model untuk pertanyaan owner. jedaMs: chat customer beruntun ditunggu sebentar. 0 = langsung.
+function buatApp({
+  db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0, mengetik = () => {},
+  llmKonsul = buatLLM({ ai: config.aiKonsul }, { batasMs: 45000 }),
+}) {
   const toko = buatToko({ db, config, sekarang });
   const dataOutlet = buatDataOutlet(toko);
   dataOutlet.muat();
@@ -29,6 +35,21 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
   const pusat = buatAlurPusat(toko);
   const biaya = buatAlurBiaya(toko, kasir);
   const agen = llm ? buatAgen({ toko, customer, llm }) : null;
+  const konsul = llmKonsul ? buatKonsul({ toko, pusat, llm: llmKonsul }) : null;
+  const obrolanPusat = new Map(); // jid -> { riwayat, sampai }
+
+  async function tanyaPusat(jid, pertanyaan) {
+    let o = obrolanPusat.get(jid);
+    if (!o || o.sampai < sekarang().getTime()) o = { riwayat: [] };
+    obrolanPusat.set(jid, o);
+    o.sampai = sekarang().getTime() + UMUR_OBROLAN_MS;
+    try {
+      toko.kirim(jid, await konsul.tanya(o.riwayat, pertanyaan.slice(0, MAKS_PERTANYAAN)));
+    } catch (err) {
+      console.error('⚠️  Tanya AI lewat WhatsApp gagal:', err.message);
+      toko.kirim(jid, 'AI-nya sedang tidak bisa dihubungi, coba lagi sebentar ya. Ketik "bantuan" untuk daftar perintah.');
+    }
+  }
 
   function peran(pesan) {
     const kandidat = [pesan.jid, ...(pesan.nomorLain || [])].map(normalisasiNomor).filter(Boolean);
@@ -44,7 +65,7 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
       if (biaya.tangani({ ...pesan, outlet: p.outlet })) return undefined;
       return kasirBebas.tangani({ ...pesan, outlet: p.outlet }, opsi);
     }
-    if (p.jenis === 'pusat') return pusat.tangani(pesan);
+    if (p.jenis === 'pusat') return pusat.tangani(pesan, { bolehTanya: !!konsul });
     return customer.tangani(pesan, opsi);
   }
 
@@ -83,6 +104,10 @@ function buatApp({ db, config, sekarang = () => new Date(), ai = buatAI(config),
       const hasil = tahapPertama(pesan);
       if (hasil?.tafsir) tahapKedua({ ...pesan, tafsiran: await ai(hasil.tafsir) });
       if (hasil?.agen && !(await agen.jalankan(pesan))) tahapKedua(pesan);
+      if (hasil?.tanya) {
+        mulaiMengetik(pesan.jid);
+        await tanyaPusat(pesan.jid, hasil.tanya);
+      }
     } catch (err) {
       console.error('❌ Gagal memproses pesan:', err.stack || err.message);
       toko.kirim(pesanMasuk.jid, 'Maaf, ada kendala di sistem kami. Boleh dikirim ulang sebentar lagi ya 🙏');

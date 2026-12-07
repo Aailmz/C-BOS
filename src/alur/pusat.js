@@ -2,6 +2,7 @@
 const { rp, kode } = require('../toko');
 const { rapikan } = require('../parse');
 const { buatBiaya } = require('../biaya');
+const { buatLaporan } = require('../laporan');
 
 const BANTUAN = [
   '*Perintah pusat*',
@@ -12,11 +13,13 @@ const BANTUAN = [
   'selesai <no komplain>',
   'biaya : pengeluaran outlet yang menunggu persetujuan',
   'setuju <no biaya> / tolak <no biaya> <alasan>',
+  'laporan [harian|mingguan|bulan ini|bulanan|triwulan] : file untuk NotebookLM',
 ].join('\n');
 
 function buatAlurPusat(toko) {
   const { db, config, petaOutlet } = toko;
   const biaya = buatBiaya(toko);
+  const laporan = buatLaporan(toko);
 
   // Angka dari pre-order WA dan penjualan yang dicatat di layar kasir
   function ringkas(outlet) {
@@ -91,7 +94,8 @@ function buatAlurPusat(toko) {
     return true;
   }
 
-  function tangani({ jid, teks }) {
+  // bolehTanya: teks yang bukan perintah dikembalikan sebagai { tanya } untuk dijawab AI
+  function tangani({ jid, teks, media }, { bolehTanya = false } = {}) {
     const balas = (isi) => toko.kirim(jid, isi);
     const asli = String(teks || '').trim().replace(/\s+/g, ' ');
     const t = rapikan(asli);
@@ -99,6 +103,12 @@ function buatAlurPusat(toko) {
 
     let m = /^rekap ([a-z0-9]{2,8})$/.exec(t);
     if (m) return balas(rekapOutlet(m[1].toUpperCase()));
+
+    m = /^laporan(?: (harian|mingguan|bulan ini|bulanan|triwulan))?$/.exec(t);
+    if (m) {
+      const jenis = (m[1] || 'mingguan').replace(' ', '-');
+      return laporan.kirim(jid, jenis) ? undefined : balas('Belum ada data untuk periode itu.');
+    }
 
     if (t === 'biaya') {
       const daftar = biaya.menunggu();
@@ -134,7 +144,9 @@ function buatAlurPusat(toko) {
       return balas(`✅ Komplain ${k.id} ditutup.`);
     }
 
-    return balas(BANTUAN);
+    // Perintah yang salah ketik dijawab daftar perintah, supaya tidak dikira sudah dijalankan oleh AI
+    if (bolehTanya && t && !media && !/^(setuju|tolak|balas|selesai|laporan|bantuan|help|menu)\b/.test(t)) return { tanya: asli };
+    return balas(bolehTanya ? `${BANTUAN}\n\nPertanyaan lain boleh langsung ditulis, dijawab AI.` : BANTUAN);
   }
 
   return { tangani, ringkas, balasKomplain, tutupKomplain };
