@@ -32,7 +32,7 @@ test('paket dipilih lewat kelompok, rasa ditanyakan, dan tercatat di tiket kasir
   assert.match(await t.kirim(CUST, '3'), /pakai angka/);
   await t.kirim(CUST, '2');
   await t.banyak(CUST, '1', '0', '1', 'Budi', '1');
-  assert.equal(t.pesananTerakhir().total, 2 * 27500 + 6000);
+  assert.equal(t.pesananTerakhir().total, (2 * 27500 + 6000) * 1.1);  // ditambah pajak 10%
   assert.match(t.balasan(KASIR1), /2x Paket Mantap 1 \(Western\)\n- 1x Sambal Korek 35 ml/);
 });
 
