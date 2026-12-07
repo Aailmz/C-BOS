@@ -110,6 +110,34 @@ details summary{cursor:pointer;color:var(--redup);font-size:13px;margin-top:8px}
 .konsul-panel form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--garis);align-items:flex-end}
 .konsul-panel textarea{min-height:0;resize:none;flex:1}
 .konsul-panel button:disabled{opacity:.5;cursor:default}
+.staf{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--sisi);color:#fff;padding:10px 14px}
+.staf nav{display:flex;gap:4px;margin-right:auto}.staf nav a{color:#e9e4d8;padding:9px 14px;border-radius:9px;font-weight:700}
+.staf nav a[aria-current]{background:var(--kuning);color:#1d1b17}.staf button{background:transparent;border:1px solid #4a443b;color:#e9e4d8}
+.kabar{background:#e8f1fc;border:1px solid #bcd3f0;border-radius:10px;padding:9px 14px;white-space:pre-wrap}
+.tiket-baris{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-bottom:18px}
+.tiket{background:var(--kartu);border:1px solid var(--garis);border-radius:14px;padding:12px 14px}
+.tiket header{display:flex;justify-content:space-between;font-size:22px;font-weight:800}
+.tiket p{margin:4px 0}.tiket ul{margin:6px 0 10px;padding-left:0;list-style:none;font-size:17px}
+button.besar{width:100%;padding:13px;font-size:16px}
+.total{font-size:20px;font-weight:800;margin:6px 0}
+.yakin{margin:6px 0}.yakin summary{font-size:14px;padding:8px 0}
+.yakin.utama summary{background:var(--kuning);color:#1d1b17;font-weight:700;border-radius:9px;text-align:center;padding:11px;list-style:none;font-size:16px}
+.yakin form{margin-top:6px}
+.jual{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-bottom:16px}
+.menu-item{background:#fff;border-color:var(--garis);text-align:left;display:flex;flex-direction:column;gap:3px;min-height:72px}
+.menu-item small{color:var(--redup);font-weight:500}.menu-item:disabled{opacity:.45}
+.kartu.nota{position:sticky;top:76px;margin:0;grid-column:auto;max-height:calc(100vh - 92px);overflow-y:auto}.nota ul{list-style:none;margin:0;padding:0}
+.nota li{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--garis)}
+.atur{display:flex;gap:8px;align-items:center;flex:none}.atur button{width:38px;height:38px;padding:0;font-size:18px}
+.nota input[name=nama]{width:100%}.nota button:disabled{opacity:.45;cursor:default}
+.pilih{position:fixed;inset:0;background:#0007;display:grid;place-items:center;padding:16px;z-index:20}.pilih[hidden]{display:none}
+.pilih .kartu{width:min(420px,100%);margin:0}.pilih .baris button{padding:14px 20px;font-size:16px}
+.tengah{max-width:420px;margin:0 auto;text-align:center}.qr-besar{width:100%;max-width:340px}
+.saklar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--garis)}
+.saklar button{min-width:92px}.saklar button.ada{background:#e9f6ed;border-color:var(--baik);color:var(--baik)}
+.saklar button.habis{background:var(--awas);border-color:var(--awas);color:#fff}
+@media (max-width:820px){.jual{grid-template-columns:1fr}.kartu.nota{top:auto;bottom:0;max-height:55vh;box-shadow:0 -6px 18px #0002}}
 @media (max-width:980px){.k8,.k6,.k4{grid-column:span 12}}
 @media (max-width:760px){
 .bingkai{display:block}

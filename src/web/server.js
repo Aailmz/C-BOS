@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const tampilan = require('./tampilan');
+const { buatStaf } = require('./staf');
 const { buatAnalitik } = require('../analitik');
 const { LABEL_STATUS } = require('../toko');
 const { buatLLM } = require('../agen/llm');
@@ -117,12 +118,14 @@ function buatWeb({
     req.on('error', reject);
   });
 
+  const staf = buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, ip });
+
   // ---------- kelola outlet ----------
   const isianDari = (o) => ({ ...o, kasir: dataOutlet.nomorKasir(o.kode).join('\n') });
 
   function halamanIsian(res, csrf, { isian, baru, galat, pesan, status = 200 }) {
     const qr = !baru && petaOutlet.has(isian.kode) ? dataOutlet.qr(isian.kode) : null;
-    return kirim(res, status, tampilan.isianOutlet({ isian, baru, galat, pesan, qr, csrf, info: info() }));
+    return kirim(res, status, tampilan.isianOutlet({ isian, baru, galat, pesan, qr, adaPin: !baru && staf.punyaPin(isian.kode), csrf, info: info() }));
   }
 
   async function unggahQr(req, res, s) {
@@ -363,7 +366,7 @@ function buatWeb({
       if (!kodeOutlet) return halamanIsian(res, csrf, { isian: { aktif: true }, baru: true });
       const o = petaOutlet.get(kodeOutlet);
       if (!o) return kirim(res, 404, 'Outlet tidak ada.');
-      const pesan = { simpan: 'Tersimpan, langsung berlaku.', qr: 'QR diganti, langsung berlaku.' }[url.searchParams.get('ok')];
+      const pesan = { simpan: 'Tersimpan, langsung berlaku.', qr: 'QR diganti, langsung berlaku.', pin: 'PIN disimpan. Layar yang sedang terbuka harus masuk lagi.' }[url.searchParams.get('ok')];
       return halamanIsian(res, csrf, { isian: isianDari(o), baru: false, pesan });
     },
 
@@ -445,6 +448,13 @@ function buatWeb({
       if (hasil.galat) return halamanIsian(res, s.csrf, { isian, baru, galat: hasil.galat, status: 400 });
       return alihkan(res, `/kelola/edit?kode=${hasil.kode}&ok=simpan`);
     },
+    '/kelola/pin': (res, form, s) => {
+      const o = petaOutlet.get(form.get('kode'));
+      if (!o) return kirim(res, 404, 'Outlet tidak ada.');
+      const galat = staf.simpanPin(o.kode, String(form.get('pin') || '').trim());
+      if (galat) return halamanIsian(res, s.csrf, { isian: isianDari(o), baru: false, galat: [galat], status: 400 });
+      return alihkan(res, `/kelola/edit?kode=${o.kode}&ok=pin`);
+    },
     '/komplain/selesai': (res, form) => {
       pusat.tutupKomplain(Number(form.get('id')), 'web');
       alihkan(res, '/komplain?ok=ditutup');
@@ -462,6 +472,9 @@ function buatWeb({
   async function layani(req, res) {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/login') return req.method === 'POST' ? masuk(req, res) : kirim(res, 200, tampilan.login());
+
+    // Layar dapur dan kasir punya login sendiri (PIN outlet)
+    if (url.pathname.startsWith('/s/')) return staf.layani(req, res, url);
 
     const s = sesiDari(req);
     // Panel konsultasi memanggil lewat fetch: beri jawaban yang bisa dibacanya, bukan halaman login

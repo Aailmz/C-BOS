@@ -43,7 +43,7 @@ const panelKonsul = (model, csrf) => `<div class="konsul" data-csrf="${csrf}">
 function halaman({ judul, aktif, csrf, isi, info = {}, segarkan = false }) {
   const menu = MENU.map(([href, label]) => `<a href="${href}"${aktif === href ? ' aria-current="page"' : ''}>${label}${href === '/komplain' && info.komplainTerbuka ? `<span class="lencana">${info.komplainTerbuka}</span>` : ''}</a>`).join('');
   const badan = csrf
-    ? `<div class="bingkai"><nav class="sisi"><div class="merek">Ros<b>cik</b><small>Pre-order WhatsApp</small></div>${menu}
+    ? `<div class="bingkai"><nav class="sisi"><div class="merek">Ros<b>cik</b><small>WhatsApp dan kasir</small></div>${menu}
 <form method="post" action="/keluar"><input type="hidden" name="csrf" value="${csrf}"><button>Keluar</button></form></nav>
 <main class="isi">${info.dataContoh ? '<p class="contoh"><b>Data contoh.</b> Transaksi, customer, chat, dan nama manager di sini dibuat untuk presentasi, bukan penjualan sungguhan.</p>' : ''}${isi}</main></div>${info.konsul ? panelKonsul(info.konsul, csrf) : ''}`
     : `<main>${isi}</main>`;
@@ -131,7 +131,7 @@ ${kotak('Dari chat sampai diambil', grafikCorong(corong), 'k6')}
 ${kotak('Cara bayar', grafikBayar(bayar), 'k6')}
 ${kotak('Yang tidak jadi', `${angka([['Dibatalkan', kini.batal], ['Tidak dibayar', kini.kedaluwarsa], ['Nilai yang hilang', rp(kini.hilang)]])}<p><a href="/analitik?hari=${r.hari}">Lihat penyebabnya &rarr;</a></p>`, 'k6')}
 </div>
-<p class="redup">Hanya pesanan lewat WhatsApp, bukan seluruh penjualan outlet.</p>`,
+<p class="redup">Pre-order WhatsApp dan penjualan yang dicatat di kasir. Yang tidak dicatat tidak terhitung.</p>`,
   });
 }
 
@@ -355,7 +355,7 @@ ${kotak('', tabel(['Outlet', 'Alamat', 'Manager', 'QR', 'Maps', ''], daftar.map(
   });
 }
 
-function isianOutlet({ isian, baru, galat = [], pesan, qr, csrf, info }) {
+function isianOutlet({ isian, baru, galat = [], pesan, qr, adaPin, csrf, info }) {
   const kolom = (nama, label, tambahan = '') => `<label>${label}<input name="${nama}" value="${esc(isian[nama] ?? '')}" ${tambahan}></label>`;
   return halaman({
     judul: baru ? 'Tambah outlet' : isian.nama, aktif: '/kelola', csrf, info,
@@ -377,7 +377,12 @@ ${kolom('manager', 'Nama manager', 'maxlength="60"')}
 ${baru ? '<p class="redup">QR pembayaran bisa diunggah sesudah outlet disimpan.</p>' : kotak('QR pembayaran', `
 ${qr ? `<p>${LABEL_QR[qr.asal]}</p><img class="qr" src="/kelola/qr?kode=${esc(isian.kode)}" alt="QR ${esc(isian.nama)}"><p class="${qr.nominal ? 'redup' : 'awas'}">${qr.nominal ? 'Terbaca sebagai QRIS: nominal pesanan terisi otomatis saat discan.' : 'Tidak terbaca sebagai QRIS: gambar dikirim apa adanya, customer mengetik nominal sendiri.'}</p>` : '<p class="awas">Belum ada QR. Customer yang memilih QR tidak menerima gambar apa pun.</p>'}
 <form method="post" action="/kelola/qr" enctype="multipart/form-data" class="baris"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
-<input type="file" name="qr" accept="image/png,image/jpeg" required><button>Ganti QR</button></form>
+<input type="file" name="qr" accept="image/png,image/jpeg" required><button>Ganti QR</button></form>`)}
+${baru ? '' : kotak('Layar dapur dan kasir', `
+<p>Buka <a href="/s/${esc(isian.kode)}">/s/${esc(isian.kode)}</a> di HP atau tablet outlet, lalu masuk dengan PIN.</p>
+<p class="${adaPin ? 'redup' : 'awas'}">${adaPin ? 'PIN sudah dibuat. Isi di bawah untuk menggantinya.' : 'PIN belum dibuat, jadi layarnya belum bisa dipakai.'}</p>
+<form method="post" action="/kelola/pin" class="baris"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
+<input name="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="PIN 6 angka" required autocomplete="off"><button>Simpan PIN</button></form>
 <p class="redup">Cek nama merchant di gambar sebelum mengunggah. Manager outlet akan menerima salinannya di WhatsApp.</p>`)}`,
   });
 }
