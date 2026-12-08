@@ -1,0 +1,133 @@
+// Bridge HTTP lokal (127.0.0.1) supaya back office (cbos-banjoemas) memakai 1 nomor WhatsApp yang sama dengan Kang Bawor,
+// tanpa perlu membuka sesi Baileys kedua. Semua endpoint dilindungi token rahasia di header x-bridge-secret.
+const http = require('http');
+const crypto = require('crypto');
+
+const MAKS_BODY = 15 * 1024 * 1024;
+const sidik = (x) => crypto.createHash('sha256').update(String(x || '')).digest();
+const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
+
+function kirimJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
+}
+
+function bacaJson(req) {
+  return new Promise((resolve) => {
+    const potong = [];
+    let panjang = 0;
+    let terlalu = false;
+    req.on('data', (c) => {
+      panjang += c.length;
+      if (panjang > MAKS_BODY) { terlalu = true; return; }
+      potong.push(c);
+    });
+    req.on('end', () => {
+      if (terlalu) return resolve(null);
+      try { resolve(JSON.parse(Buffer.concat(potong).toString('utf8'))); } catch { resolve(undefined); }
+    });
+    req.on('error', () => resolve(undefined));
+  });
+}
+
+// Server HTTP lokal di Kang Bawor: dipakai cbos-banjoemas untuk cek status WA dan mengirim pesan/gambar keluar
+function buatServerBridge({ secret, getStatusWa, kirimPesan, kirimGambarBuffer }) {
+  return http.createServer(async (req, res) => {
+    const asal = req.socket.remoteAddress || '';
+    const lokal = /^(::1|127\.|::ffff:127\.)/.test(asal);
+    if (!lokal || !secret || !sama(req.headers['x-bridge-secret'] || '', secret)) {
+      return kirimJson(res, 403, { galat: 'Ditolak' });
+    }
+
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (req.method === 'GET' && url.pathname === '/status') {
+      return kirimJson(res, 200, { tersambung: !!getStatusWa() });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/kirim') {
+      if (!getStatusWa()) return kirimJson(res, 503, { galat: 'WhatsApp belum tersambung' });
+      const body = await bacaJson(req);
+      if (!body || !body.tujuan) return kirimJson(res, 400, { galat: 'Data kirim tidak valid' });
+      try {
+        if (body.gambarBase64) {
+          const buf = Buffer.from(body.gambarBase64, 'base64');
+          await kirimGambarBuffer(body.tujuan, buf, body.teks || '', body.gambarExt || '.jpg');
+        } else if (body.teks) {
+          await kirimPesan(body.tujuan, body.teks);
+        }
+        return kirimJson(res, 200, { ok: true });
+      } catch (err) {
+        console.error('❌ Bridge gagal kirim pesan keluar:', err.message);
+        return kirimJson(res, 502, { galat: err.message });
+      }
+    }
+
+    return kirimJson(res, 404, { galat: 'Tidak ditemukan' });
+  });
+}
+
+function mulaiBridge({ port, secret, getStatusWa, kirimPesan, kirimGambarBuffer }) {
+  const p = Number(port);
+  if (!Number.isInteger(p) || p <= 0 || !secret || secret.length < 10) return null;
+  const server = buatServerBridge({ secret, getStatusWa, kirimPesan, kirimGambarBuffer });
+  server.on('error', (err) => console.error('❌ Bridge server gagal jalan (bot tetap jalan):', err.message));
+  server.listen(p, '127.0.0.1', () => console.log(`🔗 WA Bridge lokal siap di http://127.0.0.1:${p}`));
+  return server;
+}
+
+let terakhirWarn = 0;
+
+// Meneruskan pesan masuk dari Manager/Owner ke cbos-banjoemas (localhost).
+// Return true kalau pesan diambil alih back office; false kalau harus ditangani Kang Bawor sendiri.
+async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetchImpl = fetch }) {
+  if (!url || !secret) return false;
+  const endpoint = `${String(url).replace(/\/+$/, '')}/_bridge/masuk`;
+  const headers = { 'x-bridge-secret': secret, 'content-type': 'application/json' };
+  const dasar = {
+    id: pesan.id || `wa_${Date.now()}`,
+    jid: pesan.jid,
+    nomorLain: pesan.nomorLain || [],
+    teks: pesan.teks || '',
+    media: pesan.media || null,
+    hanyaJikaPerintahBackOffice: !!pesan.hanyaJikaPerintahBackOffice,
+  };
+
+  try {
+    // Langkah 1: cek cepat (atau langsung proses jika tanpa foto)
+    const res1 = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...dasar, cekSaja: !!unduhFoto }),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res1.ok) return false;
+    const data1 = await res1.json();
+    if (!data1?.ditangani) return false;
+    if (!unduhFoto) return true;
+
+    // Langkah 2: hanya unduh foto kalau memang pesan dari Manager/Owner yang ditangani back office
+    let gambarBase64 = null;
+    try {
+      const buf = await unduhFoto();
+      if (buf) gambarBase64 = buf.toString('base64');
+    } catch (err) {
+      console.error('❌ Bridge gagal unduh foto dari WA:', err.message);
+    }
+    const res2 = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...dasar, cekSaja: false, gambarBase64 }),
+      signal: AbortSignal.timeout(10000),
+    });
+    return res2.ok;
+  } catch (err) {
+    // Back office sedang mati/restart: Kang Bawor tetap melayani customer/kasir seperti biasa
+    if (Date.now() - terakhirWarn > 60 * 1000) {
+      terakhirWarn = Date.now();
+      console.warn('⚠️  Bridge back office tidak terjangkau (bot tetap jalan):', err.message);
+    }
+    return false;
+  }
+}
+
+module.exports = { buatServerBridge, mulaiBridge, teruskanKeBackOffice };
