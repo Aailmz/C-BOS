@@ -3,6 +3,9 @@
 Customer pre-order lewat WhatsApp, bayar QR statis, lalu ambil di outlet. Satu nomor untuk semua outlet.
 Manager outlet bekerja lewat WhatsApp, owner dan kantor pusat memantau lewat web.
 
+Penjelasan sistem: [docs/CBOS.md](docs/CBOS.md). Diagram alur dan daftar tes: [docs/ALUR-TES.md](docs/ALUR-TES.md).
+Back office untuk resto lain yang sudah punya bot pemesanan: [docs/BACKOFFICE.md](docs/BACKOFFICE.md).
+
 > Status: **prototype**. Menu dan harga sudah diisi dari halaman order Roscik. Outlet di `data/outlet.json` masih **dummy**.
 
 ## Menjalankan
