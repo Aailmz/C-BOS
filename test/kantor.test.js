@@ -260,3 +260,30 @@ test('web: nama resto, menu chat disembunyikan, layar outlet hanya bahan', async
   });
   assert.equal(tolakDobel.status, 400);
 });
+
+test('bridge lokal: terima chat manager/pusat, tolak customer dan token salah', async (t) => {
+  const SECRET = 'rahasia-bridge-uji-123';
+  const w = siapkan(t, { env: { WEB_PASSWORD: PASSWORD, WA_BRIDGE_URL: 'http://127.0.0.1:3199', WA_BRIDGE_SECRET: SECRET } });
+  const server = buatWeb({ toko: w.app.toko, pusat: w.app.pusat, dataOutlet: w.app.dataOutlet, config: w.config, sumber: w.app.sumber, app: w.app, llmKonsul: null });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dasar = `http://127.0.0.1:${server.address().port}`;
+  const kirimBridge = (body, secret = SECRET) => fetch(`${dasar}/_bridge/masuk`, {
+    method: 'POST',
+    headers: { 'x-bridge-secret': secret, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  assert.equal((await kirimBridge({ jid: MANAGER, teks: 'biaya' }, 'salah')).status, 403);
+  const cust = await (await kirimBridge({ jid: CUST, teks: 'pesan sate' })).json();
+  assert.equal(cust.ditangani, false);
+
+  // Dual-role (Kasir + Manager): perintah kasir lolos ke Kang Bawor, perintah biaya masuk back office
+  const dualKasir = await (await kirimBridge({ jid: MANAGER, teks: 'lunas pesanan 3', hanyaJikaPerintahBackOffice: true })).json();
+  assert.equal(dualKasir.ditangani, false);
+  const dualBiaya = await (await kirimBridge({ jid: MANAGER, teks: 'biaya', hanyaJikaPerintahBackOffice: true })).json();
+  assert.equal(dualBiaya.ditangani, true);
+  await new Promise((r) => setTimeout(r, 50));
+  const out = w.db.prepare('SELECT teks FROM outbox WHERE tujuan = ?').all(MANAGER).map((x) => x.teks).join('\n');
+  assert.match(out, /foto notanya/i);
+});
