@@ -406,7 +406,7 @@ ${kotak('', tabel(['Outlet', 'Alamat', 'Manager', info.kantor ? '' : 'QR', info.
   });
 }
 
-function isianOutlet({ isian, baru, galat = [], pesan, qr, adaPin, csrf, info }) {
+function isianOutlet({ isian, baru, galat = [], pesan, qr, stafBot, adaPin, csrf, info }) {
   const kolom = (nama, label, tambahan = '') => `<label>${label}<input name="${nama}" value="${esc(isian[nama] ?? '')}" ${tambahan}></label>`;
   return halaman({
     judul: baru ? 'Tambah outlet' : isian.nama, aktif: '/kelola', csrf, info,
@@ -429,6 +429,13 @@ ${info.kantor ? '' : baru ? '<p class="redup">QR pembayaran bisa diunggah sesuda
 ${qr ? `<p>${LABEL_QR[qr.asal]}</p><img class="qr" src="/kelola/qr?kode=${esc(isian.kode)}" alt="QR ${esc(isian.nama)}"><p class="${qr.nominal ? 'redup' : 'awas'}">${qr.nominal ? 'Terbaca sebagai QRIS: nominal pesanan terisi otomatis saat discan.' : 'Tidak terbaca sebagai QRIS: gambar dikirim apa adanya, customer mengetik nominal sendiri.'}</p>` : '<p class="awas">Belum ada QR. Customer yang memilih QR tidak menerima gambar apa pun.</p>'}
 <form method="post" action="/kelola/qr" enctype="multipart/form-data" class="baris"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
 <input type="file" name="qr" accept="image/png,image/jpeg" required><button>Ganti QR</button></form>`)}
+${stafBot ? kotak('Kasir & Dapur (WhatsApp Bot Pemesanan)', `
+${stafBot.galatBaca ? `<p class="awas">Gagal membaca database bot pemesanan: ${esc(stafBot.galatBaca)}</p>` : ''}
+<p class="redup">Perubahan di sini langsung berlaku di bot pemesanan tanpa restart. Boleh tambah nama di belakang nomor, contoh: <code>081234567890 Budi</code>.</p>
+<form class="isian" method="post" action="/kelola/staf-bot"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
+<label>Nomor WhatsApp Kasir, satu per baris (nomor pertama jadi kasir utama; menerima bukti QRIS, tagihan, reservasi, &amp; tiket)<textarea name="kasir_bot" placeholder="081234567890 Kasir 1">${esc(stafBot.kasir ?? '')}</textarea></label>
+<label>Nomor WhatsApp Dapur, satu per baris (boleh kosong; hanya menerima tiket masak &amp; perintah ok / habis / ada menu)<textarea name="dapur_bot" placeholder="081298765432 Dapur">${esc(stafBot.dapur ?? '')}</textarea></label>
+<div class="baris"><button>Simpan Kasir &amp; Dapur</button></div></form>`) : ''}
 ${baru ? '' : kotak(info.kantor ? 'Layar bahan outlet' : 'Layar dapur dan kasir', `
 <p>Buka <a href="/s/${esc(isian.kode)}">/s/${esc(isian.kode)}</a> di HP atau tablet outlet, lalu masuk dengan PIN.</p>
 <p class="${adaPin ? 'redup' : 'awas'}">${adaPin ? 'PIN sudah dibuat. Isi di bawah untuk menggantinya.' : 'PIN belum dibuat, jadi layarnya belum bisa dipakai.'}</p>

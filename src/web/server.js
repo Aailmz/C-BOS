@@ -141,9 +141,14 @@ function buatWeb({
   // ---------- kelola outlet ----------
   const isianDari = (o) => ({ ...o, kasir: dataOutlet.nomorKasir(o.kode).join('\n') });
 
-  function halamanIsian(res, csrf, { isian, baru, galat, pesan, status = 200 }) {
+  function halamanIsian(res, csrf, { isian, baru, galat, pesan, stafBot, status = 200 }) {
     const qr = !baru && petaOutlet.has(isian.kode) ? dataOutlet.qr(isian.kode) : null;
-    return kirim(res, status, tampilan.isianOutlet({ isian, baru, galat, pesan, qr, adaPin: !baru && staf.punyaPin(isian.kode), csrf, info: info() }));
+    let dataStafBot = stafBot;
+    if (!dataStafBot && !baru && sumber && config.sumber && isian.kode === config.sumber.outlet) {
+      const b = sumber.bacaStaf();
+      dataStafBot = { kasir: b.kasir.join('\n'), dapur: b.dapur.join('\n'), galatBaca: b.galat || null };
+    }
+    return kirim(res, status, tampilan.isianOutlet({ isian, baru, galat, pesan, qr, stafBot: dataStafBot, adaPin: !baru && staf.punyaPin(isian.kode), csrf, info: info() }));
   }
 
   async function unggahQr(req, res, s) {
@@ -413,7 +418,12 @@ function buatWeb({
       if (!kodeOutlet) return halamanIsian(res, csrf, { isian: { aktif: true }, baru: true });
       const o = petaOutlet.get(kodeOutlet);
       if (!o) return kirim(res, 404, 'Outlet tidak ada.');
-      const pesan = { simpan: 'Tersimpan, langsung berlaku.', qr: 'QR diganti, langsung berlaku.', pin: 'PIN disimpan. Layar yang sedang terbuka harus masuk lagi.' }[url.searchParams.get('ok')];
+      const pesan = {
+        simpan: 'Tersimpan, langsung berlaku.',
+        qr: 'QR diganti, langsung berlaku.',
+        pin: 'PIN disimpan. Layar yang sedang terbuka harus masuk lagi.',
+        staf: 'Nomor Kasir & Dapur bot pemesanan tersimpan, langsung berlaku tanpa restart.',
+      }[url.searchParams.get('ok')];
       return halamanIsian(res, csrf, { isian: isianDari(o), baru: false, pesan });
     },
 
@@ -534,6 +544,20 @@ function buatWeb({
       const galat = staf.simpanPin(o.kode, String(form.get('pin') || '').trim());
       if (galat) return halamanIsian(res, s.csrf, { isian: isianDari(o), baru: false, galat: [galat], status: 400 });
       return alihkan(res, `/kelola/edit?kode=${o.kode}&ok=pin`);
+    },
+    '/kelola/staf-bot': (res, form, s) => {
+      const o = petaOutlet.get(form.get('kode'));
+      if (!o || !sumber || !config.sumber || o.kode !== config.sumber.outlet) return kirim(res, 404, 'Outlet tidak mendukung pengaturan ini.');
+      const kasirTeks = String(form.get('kasir_bot') || '');
+      const dapurTeks = String(form.get('dapur_bot') || '');
+      const hasil = sumber.simpanStaf({ kasirTeks, dapurTeks });
+      if (hasil.galat) {
+        return halamanIsian(res, s.csrf, {
+          isian: isianDari(o), baru: false, galat: hasil.galat, status: 400,
+          stafBot: { kasir: kasirTeks, dapur: dapurTeks },
+        });
+      }
+      return alihkan(res, `/kelola/edit?kode=${o.kode}&ok=staf`);
     },
     '/komplain/selesai': (res, form) => {
       pusat.tutupKomplain(Number(form.get('id')), 'web');
