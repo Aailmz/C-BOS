@@ -54,7 +54,7 @@ const sidik = (x) => crypto.createHash('sha256').update(String(x)).digest();
 const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
 
 function buatWeb({
-  toko, pusat, dataOutlet, config, statusWa = () => true,
+  toko, pusat, dataOutlet, config, statusWa = () => true, sumber = null,
   // Batas waktu dipendekkan supaya (dengan satu percobaan ulang) tidak diputus lebih dulu oleh proxy
   llmKonsul = buatLLM({ ai: config.aiKonsul }, { batasMs: 45000 }),
 }) {
@@ -168,11 +168,11 @@ function buatWeb({
     const form = await bacaForm(req);
     // Diperiksa sesudah body terbaca, supaya banyak permintaan serentak tidak lolos dari hitungan
     const g = gagal.get(alamat);
-    if (g && g.n >= MAKS_GAGAL && g.sampai > Date.now()) return kirim(res, 429, tampilan.login('Terlalu banyak percobaan. Coba lagi 15 menit lagi.'));
+    if (g && g.n >= MAKS_GAGAL && g.sampai > Date.now()) return kirim(res, 429, tampilan.login('Terlalu banyak percobaan. Coba lagi 15 menit lagi.', config.menu.merek));
     if (!sama(form.get('password') || '', config.web.password)) {
       const n = g && g.sampai > Date.now() ? g.n + 1 : 1;
       gagal.set(alamat, { n, sampai: Date.now() + KUNCI_MS });
-      return kirim(res, 401, tampilan.login('Password salah.'));
+      return kirim(res, 401, tampilan.login('Password salah.', config.menu.merek));
     }
     gagal.delete(alamat);
     for (const [token, s] of sesi) if (s.sampai < Date.now()) sesi.delete(token);
@@ -220,6 +220,9 @@ function buatWeb({
     komplainTerbuka: db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE selesai_at IS NULL').get().n,
     biayaMenunggu: biaya.jumlahMenunggu(),
     dataContoh: analitik.adaDataContoh(),
+    merek: config.menu.merek,
+    kantor: config.kantor,
+    sumber: sumber && { terakhir: sumber.terakhir(), galat: sumber.galat() },
   });
   const hariDari = (url, bawaan = 30) => ([1, 7, 30].includes(Number(url.searchParams.get('hari'))) ? Number(url.searchParams.get('hari')) : bawaan);
   const halamanKe = (url) => Math.max(1, Math.min(1000, Number(url.searchParams.get('hal')) || 1));
@@ -239,7 +242,7 @@ function buatWeb({
     if (q.outlet) pakai('outlet = @outlet', 'outlet');
     if (q.status === 'REFUND') syarat.push('perlu_refund = 1 AND refund_at IS NULL');
     else if (Object.hasOwn(LABEL_STATUS, q.status)) pakai('status = @status', 'status');
-    if (['QR', 'TUNAI'].includes(q.metode)) pakai('metode = @metode', 'metode');
+    if (['QR', 'TUNAI', 'WAITER'].includes(q.metode)) pakai('metode = @metode', 'metode');
     if (q.dari) pakai('tanggal >= @dari', 'dari');
     if (q.sampai) pakai('tanggal <= @sampai', 'sampai');
     if (q.cari) {
@@ -568,7 +571,7 @@ function buatWeb({
 
   async function layani(req, res) {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/login') return req.method === 'POST' ? masuk(req, res) : kirim(res, 200, tampilan.login());
+    if (url.pathname === '/login') return req.method === 'POST' ? masuk(req, res) : kirim(res, 200, tampilan.login(null, config.menu.merek));
 
     // Layar dapur dan kasir punya login sendiri (PIN outlet)
     if (url.pathname.startsWith('/s/')) return staf.layani(req, res, url);

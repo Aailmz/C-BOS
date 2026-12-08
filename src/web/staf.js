@@ -25,6 +25,8 @@ const KUNCI_MS = 15 * 60 * 1000;
 // Per alamat, dan per outlet supaya ganti-ganti alamat tidak membuka celah menebak PIN
 const MAKS_GAGAL = 5;
 const MAKS_GAGAL_OUTLET = 30;
+// Mode kantor: pesanan tidak lewat sini, jadi layarnya hanya untuk bahan
+const HALAMAN_KANTOR = new Set(['', 'masuk', 'keluar', 'bahan', 'hitung', 'masuk-bahan', 'buang', 'terima']);
 
 function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUnggahan, ip }) {
   const { db, petaOutlet } = toko;
@@ -89,7 +91,7 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUngg
     for (const [token, s] of sesi) if (s.sampai < Date.now()) sesi.delete(token);
     const token = crypto.randomBytes(32).toString('hex');
     sesi.set(token, { outlet: o.kode, csrf: crypto.randomBytes(32).toString('hex'), sampai: Date.now() + UMUR_SESI_MS, kabar: '' });
-    return alihkan(res, `/s/${o.kode}/dapur`, { 'Set-Cookie': cookie(req, token, UMUR_SESI_MS / 1000) });
+    return alihkan(res, `/s/${o.kode}/${config.kantor ? 'bahan' : 'dapur'}`, { 'Set-Cookie': cookie(req, token, UMUR_SESI_MS / 1000) });
   }
 
   // ---------- data ----------
@@ -160,8 +162,9 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUngg
   async function layani(req, res, url) {
     if (url.pathname === '/s/jual.js') return kirim(res, 200, SKRIP_JUAL, { 'Content-Type': 'text/javascript; charset=utf-8' });
     const [, , kodeOutlet, halaman = '', ...lebih] = url.pathname.split('/');
-    const o = petaOutlet.get(String(kodeOutlet || '').toUpperCase());
-    if (!o || o.aktif === false || lebih.length) return kirim(res, 404, 'Halaman tidak ada.');
+    const data = petaOutlet.get(String(kodeOutlet || '').toUpperCase());
+    if (!data || data.aktif === false || lebih.length || (config.kantor && !HALAMAN_KANTOR.has(halaman))) return kirim(res, 404, 'Halaman tidak ada.');
+    const o = { ...data, merek: config.menu.merek, kantor: config.kantor };
     if (!punyaPin(o.kode)) return kirim(res, 403, layar.masuk(o, 'PIN outlet ini belum dibuat. Minta owner membuatnya di web, menu Data outlet.'));
     if (halaman === 'masuk' && req.method === 'POST') return masuk(req, res, o);
 
@@ -232,7 +235,7 @@ function buatStaf({ toko, dataOutlet, config, kirim, alihkan, bacaForm, bacaUngg
     const kabar = s.kabar;
     s.kabar = '';
     const dasar = { o: { ...o, kirimanMenunggu: kiriman.jumlahMenunggu(o.kode) }, csrf: s.csrf, kabar };
-    if (!halaman) return ke('dapur');
+    if (!halaman) return ke(config.kantor ? 'bahan' : 'dapur');
     if (halaman === 'dapur') return kirim(res, 200, layar.dapur({ ...dasar, proses: hariIni(o.kode, 'DIPROSES'), siap: hariIni(o.kode, 'SIAP') }));
     if (halaman === 'pesanan') {
       return kirim(res, 200, layar.pesanan({ ...dasar, buka: toko.outletSudahBuka(o.kode), menunggu: hariIni(o.kode, 'MENUNGGU_BAYAR'), siap: hariIni(o.kode, 'SIAP'), proses: hariIni(o.kode, 'DIPROSES') }));

@@ -4,6 +4,9 @@ const { rp } = require('../toko');
 
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Tulisan merek di bingkai. Roscik punya pewarnaan sendiri.
+const logo = (merek = 'Roscik') => (merek === 'Roscik' ? 'Ros<b>cik</b>' : `<b>${esc(merek)}</b>`);
+
 const ringkasRp = (n) => {
   if (n >= 1e6) return `${(n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt`;
   if (n >= 1e3) return `${Math.round(n / 1e3)} rb`;
@@ -65,4 +68,4 @@ function bagi(data) {
 <ul class="legenda">${data.map((d, i) => `<li><i class="seri-${i + 1}"></i>${esc(d.label)}<b>${((d.nilai / total) * 100).toFixed(0)}%</b><span class="redup">${esc(d.teks)}</span></li>`).join('')}</ul>`;
 }
 
-module.exports = { esc, batang, peringkat, bagi, ringkasRp, rp };
+module.exports = { esc, logo, batang, peringkat, bagi, ringkasRp, rp };

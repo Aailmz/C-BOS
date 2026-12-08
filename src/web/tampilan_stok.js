@@ -8,14 +8,14 @@ const { halaman, tabel, kotak, judulHalaman, tombol, angka, waktu, tgl } = requi
 const rpTanda = (n) => (Math.round(n) < 0 ? `-${rp(-Math.round(n))}` : rp(Math.round(n)));
 const BELUM_ASLI = '<b>Resep dan harga masih contoh.</b> Angka modalnya belum bisa dipakai untuk mengambil keputusan.';
 
-const kotakMenipis = (o, menipis) => kotak('Perlu dibeli atau dikirim', `${tabel(['Bahan', '>Sisa', '>Rata-rata pakai per hari', '>Cukup untuk', ''], menipis.map((b) => [
+const kotakMenipis = (o, menipis, kantor) => kotak(kantor ? 'Perlu dibeli' : 'Perlu dibeli atau dikirim', `${tabel(['Bahan', '>Sisa', '>Rata-rata pakai per hari', '>Cukup untuk', ''], menipis.map((b) => [
   esc(b.nama),
   `<span class="awas">${fmtJumlah(b.stok)} ${esc(b.satuan)}</span>`,
   b.rata ? fmtJumlah(b.rata) : '-',
   b.hariLagi === null ? '-' : `±${b.hariLagi} hari`,
   b.dikirim ? `<span class="cip info">dikirim ${fmtJumlah(b.dikirim)}</span>` : '',
 ]), 'Tidak ada yang menipis menurut catatan.')}
-<p class="redup">Muncul kalau sisa tidak lebih dari batas minimum, atau tanpa batas minimum, tinggal cukup kira-kira 2 hari. Bahan yang belum pernah dihitung tidak muncul. <a href="/resep">Atur minimum</a> · <a href="/kiriman?outlet=${esc(o.kode)}">Kirim dari dapur pusat</a></p>`);
+<p class="redup">Muncul kalau sisa tidak lebih dari batas minimum, atau tanpa batas minimum, tinggal cukup kira-kira 2 hari. Bahan yang belum pernah dihitung tidak muncul. <a href="/resep">Atur minimum</a>${kantor ? '' : ` · <a href="/kiriman?outlet=${esc(o.kode)}">Kirim dari dapur pusat</a>`}</p>`);
 
 function stok({ o, outletSemua, bulan, bahan, menipis, ringkas, catatan, contoh, csrf, info }) {
   const per = new Map(ringkas.map((x) => [x.bahan_id, x]));
@@ -46,7 +46,7 @@ ${angka([
     ['Bahan terbuang', rpTanda(jumlahkan('buang_rp'))],
     ['Selisih hitung', rpTanda(jumlahkan('selisih_rp')), 'minus berarti kurang dari catatan'],
   ])}
-${kotakMenipis(o, menipis)}
+${kotakMenipis(o, menipis, info.kantor)}
 ${kotak(`${esc(o.nama)}`, `${tabel(['Bahan', '>Stok sekarang', 'Dihitung', '>Masuk', '>Terpakai', '>Terbuang', '>Selisih', '>Selisih (Rp)'], baris, 'Belum ada bahan.')}
 <p class="redup">Kru mengisi hitungan, barang datang, dan yang terbuang di layar /s/${esc(o.kode)}, tab Bahan. Hitungan pertama tiap bahan menjadi stok awal.</p>`)}
 ${kotak('Barang datang dan terbuang', tabel(['Waktu', 'Jenis', 'Bahan', '>Jumlah', 'Keterangan'], catatan.map((m) => [

@@ -2,24 +2,24 @@
 // Semua isi dari database WAJIB lewat esc().
 const { rp, kode } = require('../toko');
 const { labelTanggal } = require('../waktu');
-const { esc } = require('./grafik');
+const { esc, logo } = require('./grafik');
 const CSS = require('./gaya');
 
 const TAB = [['dapur', 'Dapur'], ['jual', 'Jual'], ['pesanan', 'Pesanan'], ['stok', 'Stok'], ['bahan', 'Bahan']];
 
-const kerangka = (judul, isi, { segarkan = 0 } = {}) => `<!DOCTYPE html>
+const kerangka = (judul, isi, { segarkan = 0, merek = 'Roscik' } = {}) => `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${segarkan ? `<meta http-equiv="refresh" content="${segarkan}">` : ''}<title>${esc(judul)} | Roscik</title><style>${CSS}</style></head><body>${isi}</body></html>`;
+${segarkan ? `<meta http-equiv="refresh" content="${segarkan}">` : ''}<title>${esc(judul)} | ${esc(merek)}</title><style>${CSS}</style></head><body>${isi}</body></html>`;
 
 function halaman({ o, aktif, csrf, kabar, isi, segarkan }) {
-  const tab = TAB.map(([jalur, label]) => `<a href="/s/${o.kode}/${jalur}"${aktif === jalur ? ' aria-current="page"' : ''}>${label}${jalur === 'bahan' && o.kirimanMenunggu ? `<span class="lencana">${o.kirimanMenunggu}</span>` : ''}</a>`).join('');
+  const tab = TAB.filter(([jalur]) => !o.kantor || jalur === 'bahan').map(([jalur, label]) => `<a href="/s/${o.kode}/${jalur}"${aktif === jalur ? ' aria-current="page"' : ''}>${label}${jalur === 'bahan' && o.kirimanMenunggu ? `<span class="lencana">${o.kirimanMenunggu}</span>` : ''}</a>`).join('');
   return kerangka(`${o.nama} ${aktif}`, `<header class="staf"><b>${esc(o.nama)}</b><nav>${tab}</nav>
 <form method="post" action="/s/${o.kode}/keluar"><input type="hidden" name="csrf" value="${csrf}"><button>Keluar</button></form></header>
-<main class="isi">${kabar ? `<p class="kabar">${esc(kabar)}</p>` : ''}${isi}</main>`, { segarkan });
+<main class="isi">${kabar ? `<p class="kabar">${esc(kabar)}</p>` : ''}${isi}</main>`, { segarkan, merek: o.merek });
 }
 
-const masuk = (o, galat) => kerangka(`Masuk ${o.nama}`, `<main><div class="masuk"><div class="merek">Ros<b>cik</b><small>${esc(o.nama)}</small></div>${galat ? `<p class="awas">${esc(galat)}</p>` : ''}
-<form method="post" action="/s/${o.kode}/masuk"><input type="password" name="pin" inputmode="numeric" pattern="\\d{6}" maxlength="6" placeholder="PIN 6 angka" required autofocus autocomplete="off"><button>Masuk</button></form></div></main>`);
+const masuk = (o, galat) => kerangka(`Masuk ${o.nama}`, `<main><div class="masuk"><div class="merek">${logo(o.merek)}<small>${esc(o.nama)}</small></div>${galat ? `<p class="awas">${esc(galat)}</p>` : ''}
+<form method="post" action="/s/${o.kode}/masuk"><input type="password" name="pin" inputmode="numeric" pattern="\\d{6}" maxlength="6" placeholder="PIN 6 angka" required autofocus autocomplete="off"><button>Masuk</button></form></div></main>`, { merek: o.merek });
 
 const formulir = (o, csrf, jalur, isian, label, kelas = '') => `<form method="post" action="/s/${o.kode}/${jalur}"><input type="hidden" name="csrf" value="${csrf}">${Object.entries(isian).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}<button class="${kelas}">${label}</button></form>`;
 

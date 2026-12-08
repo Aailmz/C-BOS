@@ -74,7 +74,9 @@ function laporan({ daftar, otomatis, csrf, info }) {
   return halaman({
     judul: 'Laporan', aktif: '/laporan', csrf, info,
     isi: `${judulHalaman('Laporan untuk NotebookLM', 'File ringkasan yang diunggah sendiri ke NotebookLM. Lewat WhatsApp pusat: ketik "laporan".')}
-<p class="contoh">File ini berisi angka keuangan dan teks komplain. Unggah hanya ke akun Google milik sendiri. Nama dan nomor customer tidak ikut, kecuali yang ditulis customer di dalam komplainnya.</p>
+<p class="contoh">${info.kantor
+      ? 'File ini berisi angka keuangan. Unggah hanya ke akun Google milik sendiri. Nama dan nomor customer tidak ikut.'
+      : 'File ini berisi angka keuangan dan teks komplain. Unggah hanya ke akun Google milik sendiri. Nama dan nomor customer tidak ikut, kecuali yang ditulis customer di dalam komplainnya.'}</p>
 ${kotak('Unduh', tabel(['Periode', 'Isi'], daftar.map(([jenis, label, tanggal]) => [`<a href="/laporan/unduh?jenis=${jenis}">${label}</a>`, esc(tanggal)])))}
 ${kotak('Contoh perintah di NotebookLM', PERINTAH_NOTEBOOK.map(([nama, teks]) => `<label>${nama}<textarea readonly rows="3">${esc(teks)}</textarea></label>`).join(''))}
 <p class="redup">${otomatis.length ? `Dikirim otomatis ke WhatsApp pusat: ${esc(otomatis.join(', '))}.` : 'Pengiriman otomatis dimatikan.'}</p>`,
