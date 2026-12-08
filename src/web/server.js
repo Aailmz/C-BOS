@@ -54,7 +54,7 @@ const sidik = (x) => crypto.createHash('sha256').update(String(x)).digest();
 const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
 
 function buatWeb({
-  toko, pusat, dataOutlet, config, statusWa = () => true, sumber = null,
+  toko, pusat, dataOutlet, config, statusWa = () => true, sumber = null, app = null, onBridgeOutbox = null,
   // Batas waktu dipendekkan supaya (dengan satu percobaan ulang) tidak diputus lebih dulu oleh proxy
   llmKonsul = buatLLM({ ai: config.aiKonsul }, { batasMs: 45000 }),
 }) {
@@ -593,8 +593,54 @@ function buatWeb({
   Object.assign(GET, ruteStok.GET);
   Object.assign(POST, ruteStok.POST);
 
+  async function bacaJson(req, maks = 15 * 1024 * 1024) {
+    const badan = await bacaBiner(req, maks);
+    if (!badan) return null;
+    try { return JSON.parse(badan.toString('utf8')); } catch { return undefined; }
+  }
+
+  async function terimaBridgeMasuk(req, res) {
+    const asal = req.socket.remoteAddress || '';
+    const lokal = /^(::1|127\.|::ffff:127\.)/.test(asal);
+    if (!lokal || !config.bridge || !app || !sama(req.headers['x-bridge-secret'] || '', config.bridge.secret)) {
+      return kirimJson(res, 403, { galat: 'Ditolak' });
+    }
+    const body = await bacaJson(req);
+    if (!body || typeof body !== 'object') return kirimJson(res, 400, { galat: 'JSON tidak valid' });
+    const pesan = {
+      id: body.id || `bridge_${Date.now()}`,
+      jid: String(body.jid || ''),
+      nomorLain: Array.isArray(body.nomorLain) ? body.nomorLain : [],
+      teks: String(body.teks || ''),
+      media: body.media || null,
+      lokasi: null,
+    };
+    if (!pesan.jid) return kirimJson(res, 400, { galat: 'jid kosong' });
+    const cocok = app.layakBridge(pesan, { hanyaPerintah: !!body.hanyaJikaPerintahBackOffice });
+    if (!cocok) return kirimJson(res, 200, { ditangani: false });
+    if (body.cekSaja) return kirimJson(res, 200, { ditangani: true, butuhFoto: pesan.media === 'gambar' });
+
+    if (body.gambarBase64 && typeof body.gambarBase64 === 'string') {
+      try {
+        const buf = Buffer.from(body.gambarBase64, 'base64');
+        const ext = buf.length > 4 && buf[0] === 0x89 && buf[1] === 0x50 ? '.png' : '.jpg';
+        fs.mkdirSync(config.dirBukti, { recursive: true });
+        const file = path.join(config.dirBukti, `bridge_${Date.now()}_${String(pesan.id).replace(/\W/g, '').slice(-12)}${ext}`);
+        fs.writeFileSync(file, buf);
+        pesan.gambar = file;
+      } catch (err) {
+        console.error('❌ Bridge gagal simpan foto:', err.message);
+      }
+    }
+    Promise.resolve(app.terima(pesan))
+      .then(() => onBridgeOutbox?.())
+      .catch((err) => console.error('❌ Bridge gagal proses pesan:', err.message));
+    return kirimJson(res, 200, { ditangani: true });
+  }
+
   async function layani(req, res) {
     const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/_bridge/masuk' && req.method === 'POST') return terimaBridgeMasuk(req, res);
     if (url.pathname === '/login') return req.method === 'POST' ? masuk(req, res) : kirim(res, 200, tampilan.login(null, config.menu.merek));
 
     // Layar dapur dan kasir punya login sendiri (PIN outlet)

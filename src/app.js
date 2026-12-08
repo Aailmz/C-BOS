@@ -192,7 +192,27 @@ function buatApp({
     jalankanTugas(toko);
   };
 
-  return { terima, jalankanTugas: tugasBerkala, toko, pusat, peran, dataOutlet, sumber };
+  // Dipakai bridge lokal (1 nomor WA bersama bot pemesanan): apakah pesan ini harus ditangani back office?
+  // hanyaPerintah=true dipakai jika nomor pengirim juga merangkap Kasir/Dapur di bot pemesanan.
+  function layakBridge(pesan, { hanyaPerintah = false } = {}) {
+    const p = peran(pesan);
+    if (p.jenis === 'customer') return false;
+    if (!hanyaPerintah) return true;
+    const t = rapikan(String(pesan.teks || '').replace(/^\//, ''));
+    // Perintah operasional bot pemesanan tetap lolos ke bot pemesanan walau sedang isi biaya
+    if (!pesan.media && /^(?:lunas|ok|oke|terima|meja|antrean|antrian|belum bayar|belum lunas|habis|ada|booking|kosong|paksa kosong)\b/.test(t)) {
+      return false;
+    }
+    if (p.jenis === 'kasir') {
+      return biaya.sedangIsi(pesan.jid) || /^biaya\b/.test(t) || t === 'menipis';
+    }
+    if (p.jenis === 'pusat') {
+      return /^(?:biaya|menipis|rekap|laporan|setuju|tolak|komplain)\b/.test(t);
+    }
+    return false;
+  }
+
+  return { terima, jalankanTugas: tugasBerkala, toko, pusat, peran, dataOutlet, sumber, layakBridge };
 }
 
 module.exports = { buatApp };

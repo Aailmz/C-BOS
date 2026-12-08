@@ -7,6 +7,7 @@ const { bukaDb } = require('./db');
 const { buatApp } = require('./app');
 const { buatPengirim } = require('./kirim');
 const { buatWhatsApp } = require('./wa');
+const { buatBridgeWa } = require('./bridge_wa');
 const { buatWeb } = require('./web/server');
 
 const config = muatConfig();
@@ -31,21 +32,36 @@ if (config.kantor) {
   console.log(config.ai ? `AI aktif (${config.ai.model}): percakapan customer dan ketikan kasir.` : 'AI MATI: customer dapat menu bernomor, kasir pakai perintah singkat. Isi AI_* di .env.');
 }
 
-const wa = buatWhatsApp({
-  dirAuth: path.join(AKAR, 'auth_session'),
-  dirBukti: config.dirBukti,
-  // Foto yang disimpan: dari customer (bukti bayar / komplain) dan dari outlet (nota biaya)
-  onPesan: (pesan, unduh) => app.terima({ ...pesan, unduh: app.peran(pesan).jenis === 'pusat' ? null : unduh }),
-});
+const wa = config.bridge
+  ? buatBridgeWa({ url: config.bridge.url, secret: config.bridge.secret })
+  : buatWhatsApp({
+    dirAuth: path.join(AKAR, 'auth_session'),
+    dirBukti: config.dirBukti,
+    // Foto yang disimpan: dari customer (bukti bayar / komplain) dan dari outlet (nota biaya)
+    onPesan: (pesan, unduh) => app.terima({ ...pesan, unduh: app.peran(pesan).jenis === 'pusat' ? null : unduh }),
+  });
 
-if (config.web) {
-  buatWeb({ toko: app.toko, pusat: app.pusat, dataOutlet: app.dataOutlet, config, statusWa: wa.tersambung, sumber: app.sumber })
-    .on('error', (err) => console.error('❌ Web pusat gagal jalan (bot tetap jalan):', err.message))
-    .listen(config.web.port, config.web.host, () => console.log(`🖥️  Web pusat: http://${config.web.host}:${config.web.port}`));
+if (config.bridge) {
+  console.log(`🔗 Mode WA Bridge aktif: memakai WhatsApp bot pemesanan di ${config.bridge.url} (tanpa sesi Baileys sendiri).`);
 }
 
 const kosongkanOutbox = buatPengirim({ db, kirimSatu: wa.kirimSatu });
 const aman = (nama, f) => () => Promise.resolve().then(f).catch((err) => console.error(`❌ ${nama}:`, err.stack || err.message));
+
+if (config.web) {
+  buatWeb({
+    toko: app.toko,
+    pusat: app.pusat,
+    dataOutlet: app.dataOutlet,
+    config,
+    statusWa: wa.tersambung,
+    sumber: app.sumber,
+    app,
+    onBridgeOutbox: aman('kirim outbox bridge', () => (wa.tersambung() ? kosongkanOutbox() : undefined)),
+  })
+    .on('error', (err) => console.error('❌ Web pusat gagal jalan (bot tetap jalan):', err.message))
+    .listen(config.web.port, config.web.host, () => console.log(`🖥️  Web pusat: http://${config.web.host}:${config.web.port}`));
+}
 
 setInterval(aman('kirim outbox', () => (wa.tersambung() ? kosongkanOutbox() : undefined)), 1000);
 setInterval(aman('tugas berkala', () => app.jalankanTugas()), 60 * 1000);
