@@ -3,6 +3,7 @@
 // kalau di sumber berubah (item habis, dibatalkan), salinannya mengikuti.
 const Database = require('better-sqlite3');
 const { JID_KASIR } = require('./toko');
+const { normalisasiNomor } = require('./config');
 const { buatStok } = require('./stok');
 const { tanggal, menitHari, dariMenit, tambahHari } = require('./waktu');
 
@@ -155,7 +156,86 @@ function buatSumber(toko) {
     }
   }
 
-  return { jalankan, tarik, terakhir: () => baca('sumber_terakhir'), galat: () => galat };
+  // Format nomor untuk tampilan edit: 62812...@s.whatsapp.net -> 0812... (ditambah nama kalau ada)
+  const formatStaf = (row) => {
+    const num = String(row.jid || '').split('@')[0].replace(/^62/, '0');
+    return row.nama ? `${num} ${row.nama}` : num;
+  };
+
+  // Baca daftar operator (kasir & dapur) dari database bot pemesanan
+  function bacaStaf() {
+    let asal;
+    try {
+      asal = new Database(config.sumber.db, { readonly: true, fileMustExist: true, timeout: 5000 });
+      const adaTabel = asal.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'operators'").get();
+      if (!adaTabel) return { kasir: [], dapur: [] };
+      const adaRole = asal.prepare('PRAGMA table_info(operators)').all().some((c) => c.name === 'role');
+      const rows = asal.prepare(`SELECT jid, nama, is_utama${adaRole ? ', role' : ''} FROM operators ORDER BY is_utama DESC, created_at ASC`).all();
+      const kasir = [];
+      const dapur = [];
+      for (const r of rows) {
+        if ((adaRole ? r.role : 'kasir') === 'dapur') dapur.push(formatStaf(r));
+        else kasir.push(formatStaf(r));
+      }
+      return { kasir, dapur };
+    } catch (err) {
+      return { kasir: [], dapur: [], galat: err.message };
+    } finally {
+      if (asal) asal.close();
+    }
+  }
+
+  // Parse teks satu staf per baris: "081234567890" atau "081234567890 Budi"
+  function parseDaftarStaf(teks, label) {
+    const daftar = [];
+    const galat = [];
+    const baris = String(teks || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    for (const b of baris) {
+      const m = /^(\+?[\d\-]{9,20})(?:\s+(.+))?$/.exec(b);
+      const nomor = m && normalisasiNomor(m[1]);
+      if (!nomor || nomor.length < 10 || nomor.length > 15) {
+        galat.push(`Nomor ${label} tidak valid: "${b}"`);
+        continue;
+      }
+      const nama = m[2] ? m[2].trim().slice(0, 60) : null;
+      daftar.push({ jid: `${nomor}@s.whatsapp.net`, nomor, nama });
+    }
+    return { daftar, galat };
+  }
+
+  // Simpan daftar Kasir & Dapur ke tabel operators di database bot pemesanan (langsung berlaku tanpa restart bot)
+  function simpanStaf({ kasirTeks = '', dapurTeks = '' }) {
+    const k = parseDaftarStaf(kasirTeks, 'kasir');
+    const d = parseDaftarStaf(dapurTeks, 'dapur');
+    const galat = [...k.galat, ...d.galat];
+    if (k.daftar.length === 0) galat.push('Minimal harus ada 1 nomor kasir.');
+    const terlihat = new Set();
+    for (const item of [...k.daftar, ...d.daftar]) {
+      if (terlihat.has(item.nomor)) galat.push(`Nomor dobel (tidak boleh masuk dua kali atau di kasir sekaligus dapur): 0${item.nomor.slice(2)}`);
+      terlihat.add(item.nomor);
+    }
+    if (galat.length > 0) return { galat };
+
+    let asal;
+    try {
+      asal = new Database(config.sumber.db, { fileMustExist: true, timeout: 5000 });
+      const adaRole = asal.prepare('PRAGMA table_info(operators)').all().some((c) => c.name === 'role');
+      if (!adaRole) asal.exec("ALTER TABLE operators ADD COLUMN role TEXT DEFAULT 'kasir'");
+      asal.transaction(() => {
+        asal.prepare('DELETE FROM operators').run();
+        const ins = asal.prepare('INSERT INTO operators (jid, nama, is_utama, role) VALUES (?, ?, ?, ?)');
+        k.daftar.forEach((item, idx) => ins.run(item.jid, item.nama, idx === 0 ? 1 : 0, 'kasir'));
+        d.daftar.forEach((item) => ins.run(item.jid, item.nama, 0, 'dapur'));
+      })();
+      return { ok: true, kasir: k.daftar.length, dapur: d.daftar.length };
+    } catch (err) {
+      return { galat: [`Gagal menyimpan ke database bot pemesanan: ${err.message}`] };
+    } finally {
+      if (asal) asal.close();
+    }
+  }
+
+  return { jalankan, tarik, terakhir: () => baca('sumber_terakhir'), galat: () => galat, bacaStaf, simpanStaf };
 }
 
 module.exports = { buatSumber };
