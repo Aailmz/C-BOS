@@ -9,5 +9,6 @@ node_modules/
 *.db-wal
 *.db-shm
 
-# foto QR yang dikirim kasir ke bot
+# foto QR yang dikirim kasir ke bot & cache QR bernominal
 images/qr_masuk/
+images/qr_nominal/

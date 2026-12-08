@@ -193,11 +193,15 @@ tambahKolomJikaBelum('pesanan_item', 'tipe', "TEXT DEFAULT 'DINE_IN'"); // 'DINE
 // [Pajak] harga menu BELUM termasuk PPN: subtotal = jumlah harga menu, grand_total = subtotal + PPN
 tambahKolomJikaBelum('pesanan', 'ppn', 'INTEGER');
 tambahKolomJikaBelum('pesanan', 'grand_total', 'INTEGER');
-// [Bayar] Pembayaran selalu ditagih waiter di meja (tanpa QRIS). metode_bayar: 'BAYAR_DEPAN' | 'BAYAR_BELAKANG'
-// (data lama: 'BAYAR_DULU' | 'OPEN_BILL'). Status OPEN_BILL = sudah di dapur, belum dibayar; jadi SELESAI saat kasir konfirmasi lunas.
+// [Bayar] BAYAR_DEPAN = QRIS bernominal di chat (menunggu konfirmasi lunas kasir baru masuk dapur, status MENUNGGU_BAYAR -> SELESAI).
+// BAYAR_BELAKANG = open bill langsung masuk dapur (status OPEN_BILL -> SELESAI saat lunas; minta_bill juga mengirim QRIS total gabungan).
 tambahKolomJikaBelum('pesanan', 'metode_bayar', "TEXT DEFAULT 'BAYAR_DULU'");
 tambahKolomJikaBelum('customers', 'cara_bayar', 'TEXT');           // NULL | 'BAYAR_DEPAN' | 'BAYAR_BELAKANG' (pilihan customer)
 tambahKolomJikaBelum('customers', 'layanan_ditanya', 'INTEGER DEFAULT 0'); // 1 = dine in/take away sudah dijawab di kunjungan ini
+tambahKolomJikaBelum('pesanan', 'bukti_at', 'TEXT');               // ISO saat customer kirim bukti bayar / klaim sudah bayar
+tambahKolomJikaBelum('pesanan', 'bukti_pengingat', 'INTEGER DEFAULT 0');
+tambahKolomJikaBelum('pesanan', 'bukti_pengingat_at', 'TEXT');
+tambahKolomJikaBelum('pesanan', 'menunggu_bayar_at', 'TEXT');      // ISO saat status masuk MENUNGGU_BAYAR
 
 // [QR dinamis] Permintaan QR ke kasir. Kasir membuat QRIS di POS, memfoto, lalu mengirim fotonya ke bot.
 //   jenis: PESANAN (ref_ids = [pesanan_id]) | BILL (ref_ids = banyak pesanan open bill) | TAGIHAN (ref_ids = [tagihan_id]) | DEPOSIT (ref_ids = [booking_id])
@@ -1063,8 +1067,44 @@ function hapusItemPesanan(pesananId) {
 function setStatusPesanan(id, status) {
   db.prepare(`UPDATE pesanan SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(status, id);
   // Pesanan kembali jadi draft / dibatalkan: permintaan QR yang masih menggantung tidak berlaku lagi
-  if (status === 'DRAFT_MENUNGGU_KONFIRMASI' || status === 'DIBATALKAN') return batalkanPermintaanQrPesanan(id);
+  if (status === 'DRAFT_MENUNGGU_KONFIRMASI' || status === 'DIBATALKAN') {
+    db.prepare(`UPDATE pesanan SET bukti_at = NULL, bukti_pengingat = 0, bukti_pengingat_at = NULL, menunggu_bayar_at = NULL WHERE id = ?`).run(id);
+    return batalkanPermintaanQrPesanan(id);
+  }
   return [];
+}
+
+function setMenungguBayar(id, nominalTransfer) {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE pesanan
+    SET status = 'MENUNGGU_BAYAR', metode_bayar = 'BAYAR_DEPAN',
+        kode_unik = NULL, nominal_transfer = ?, menunggu_bayar_at = ?,
+        bukti_at = NULL, bukti_pengingat = 0, bukti_pengingat_at = NULL,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).run(nominalTransfer, now, id);
+}
+
+function catatBuktiBayar(pesananIds) {
+  const ids = Array.isArray(pesananIds) ? pesananIds : [pesananIds];
+  const now = new Date().toISOString();
+  const upd = db.prepare(`UPDATE pesanan SET bukti_at = ?, bukti_pengingat = 0, bukti_pengingat_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`);
+  for (const id of ids) upd.run(now, id);
+}
+
+function getPesananMenungguVerifikasiBukti() {
+  return db.prepare(`
+    SELECT p.*, c.nama, c.sapaan, c.nomor_meja AS nomor_meja_customer FROM pesanan p
+    JOIN customers c ON c.jid = p.customer_jid
+    WHERE p.status IN ('MENUNGGU_BAYAR', 'OPEN_BILL') AND p.bukti_at IS NOT NULL AND COALESCE(p.bukti_pengingat, 0) < 3
+    ORDER BY p.bukti_at ASC
+  `).all();
+}
+
+function catatPengingatBukti(pesananId) {
+  db.prepare('UPDATE pesanan SET bukti_pengingat = COALESCE(bukti_pengingat, 0) + 1, bukti_pengingat_at = ? WHERE id = ?')
+    .run(new Date().toISOString(), pesananId);
 }
 
 // Permintaan QR sudah selesai (pembayaran masuk)
@@ -1576,7 +1616,8 @@ module.exports = {
   simpanChatHistory, getChatHistory,
   setPendingState, getPendingState, clearPendingState,
   tahanSampaiBuka, getPesananMenungguBuka, setBukaDitanya, sudahInfoBelumBuka, tandaiInfoBelumBuka,
-  setPesananLunas, setMetodeBayarPesanan,
+  setPesananLunas, setMetodeBayarPesanan, setMenungguBayar,
+  catatBuktiBayar, getPesananMenungguVerifikasiBukti, catatPengingatBukti,
   buatPermintaanQr, getPermintaanQr, getPermintaanQrMenunggu, getPermintaanQrByPesanan, getPermintaanQrByRef,
   setPermintaanQrTerkirim, setPermintaanQrBatal, setPermintaanQrLunas, catatPengingatQr, batalkanPermintaanQrPesanan,
   simpanTiketKasir, getPermintaanDariTiket,

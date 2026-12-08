@@ -7,6 +7,7 @@ const atribut = require('./atribut');
 const { distance } = require('fastest-levenshtein');
 const config = require('./config');
 const nota = require('./nota');
+const qris = require('./qris');
 
 const client = new OpenAI({
   apiKey: process.env.AI_API_KEY,
@@ -263,14 +264,16 @@ function buatKonteksDinamisCustomer(jid) {
   } else {
     baris.push(`- JAM: resto buka, pesanan diterima sampai last order jam ${config.fmtJam(sb.jadwal.last_order)}, resto tutup jam ${config.fmtJam(sb.jadwal.tutup)}.`);
   }
-  if (customer.cara_bayar === 'BAYAR_DEPAN' || customer.cara_bayar === 'BAYAR_BELAKANG') {
-    baris.push(`- CARA BAYAR: customer memilih bayar di ${customer.cara_bayar === 'BAYAR_DEPAN' ? 'DEPAN' : 'BELAKANG'} (waiter yang menagih di meja). Tidak perlu ditanya lagi. Saat customer menyetujui rincian, panggil teruskan_pesanan.`);
+  if (customer.cara_bayar === 'BAYAR_DEPAN') {
+    baris.push('- CARA BAYAR: customer memilih bayar di DEPAN (QRIS bernominal dikirim di chat; pesanan baru masuk dapur setelah kasir mengonfirmasi pembayaran). Tidak perlu ditanya lagi. Saat customer menyetujui rincian, panggil teruskan_pesanan.');
+  } else if (customer.cara_bayar === 'BAYAR_BELAKANG') {
+    baris.push('- CARA BAYAR: customer memilih bayar di BELAKANG (open bill: pesanan langsung masuk dapur; saat "minta bill" bot mengirim QRIS total gabungan ke chat, dan tetap bisa bayar ke waiter di meja). Tidak perlu ditanya lagi. Saat customer menyetujui rincian, panggil teruskan_pesanan.');
   } else if (!config.belumBuka()) {
-    baris.push('- CARA BAYAR: BELUM dipilih. Tanyakan SEKALI setelah rincian tampil (bersamaan dengan konfirmasi rincian), lalu simpan lewat atur_cara_bayar. Pembayaran selalu ke waiter di meja, TIDAK ada QR atau transfer lewat chat.');
+    baris.push('- CARA BAYAR: BELUM dipilih. Tanyakan SEKALI setelah rincian tampil (bersamaan dengan konfirmasi rincian), lalu simpan lewat atur_cara_bayar: "1. Bayar di depan (QRIS di chat)" atau "2. Bayar di belakang (open bill)".');
   }
   const openBill = db.getPesananOpenBillByCustomer(jid);
   if (openBill.length > 0) {
-    baris.push(`- Customer punya pesanan yang SUDAH di dapur tapi BELUM dibayar (ditagih waiter): ${openBill.map((p) => nomorPesanan(p)).join(', ')}. Kalau customer minta bill / mau bayar / minta tagihan -> panggil minta_bill (waiter datang membawa tagihan).`);
+    baris.push(`- Customer punya pesanan yang SUDAH di dapur tapi BELUM dibayar (open bill): ${openBill.map((p) => nomorPesanan(p)).join(', ')}. Kalau customer minta bill / mau bayar / minta tagihan -> panggil minta_bill (sistem langsung kirim QRIS total gabungan ke chat sekaligus kabari kasir/waiter).`);
   }
   const rat = db.getKunjunganRating(jid);
   if (rat) {
@@ -334,8 +337,12 @@ function buatKonteksDinamisCustomer(jid) {
   if (draft) {
     const ket = config.belumBuka(sb)
       ? 'disimpan, menunggu resto buka (sistem yang akan menanyakan lanjut atau tidak). Customer boleh menambah, mengubah, atau membatalkan. JANGAN panggil teruskan_pesanan'
+      : draft.status === 'MENUNGGU_BAYAR'
+      ? (draft.bukti_at
+        ? 'bukti bayar SUDAH dikirim dan sedang dicek kasir (BELUM masuk dapur). Pesanan tidak bisa diubah/dibatalkan sendiri; minta customer tunggu konfirmasi kasir, JANGAN menyatakan sudah lunas'
+        : `QRIS bernominal ${rp(draft.nominal_transfer || draft.grand_total)} SUDAH dikirim dan menunggu pembayaran (BELUM masuk dapur). Customer bisa kirim foto bukti bayar ke chat, minta kirim ulang QR (-> teruskan_pesanan), ganti ke bayar di belakang (-> atur_cara_bayar bayar_belakang), ubah menu, atau batalkan (-> batalkan_order). JANGAN menyatakan sudah lunas`)
       : draft.subtotal
-      ? 'rincian SUDAH ditampilkan, menunggu persetujuan customer. Kalau customer setuju (ok, ya, lanjut) -> WAJIB panggil teruskan_pesanan sekarang (kalau cara bayar belum dipilih, tool akan memberi tahu: tanyakan bayar di depan atau di belakang). Kalau customer menjawab pilihan bayar -> atur_cara_bayar (sekaligus meneruskan pesanan). JANGAN panggil tampilkan_rincian_order lagi dan JANGAN meneruskan ke kasir lewat forward_pesan_ke_kasir'
+      ? 'rincian SUDAH ditampilkan, menunggu persetujuan customer. Kalau customer setuju (ok, ya, lanjut) -> WAJIB panggil teruskan_pesanan sekarang (kalau cara bayar belum dipilih, tool akan memberi tahu: tanyakan bayar di depan atau di belakang). Kalau customer menjawab pilihan bayar -> atur_cara_bayar (sekaligus memproses pesanan). JANGAN panggil tampilkan_rincian_order lagi dan JANGAN meneruskan ke kasir lewat forward_pesan_ke_kasir'
       : 'masih draft, rincian belum ditampilkan';
     baris.push(`- Pesanan ${nomorPesanan(draft)}: ${ket}.`);
   }
@@ -386,7 +393,7 @@ function buatBlokInfoResto() {
     // Pesanan boleh dibuat sebelum datang (pre-order), tiap pesanan punya nomor pesanan harian.
     a.push('Layanan: dine in (DEFAULT, tidak ditanyakan) dan take away (hanya kalau customer yang minta, TANPA biaya kemasan), boleh campur per menu. TIDAK ada delivery. Customer boleh memesan sebelum datang (pre-order), ditagih waiter setelah sampai di resto. Kalau pesanan belum dibayar lalu ada menu habis, item cukup dikeluarkan dari tagihan. Pengembalian uang untuk pesanan yang sudah dibayar hanya tunai di kasir.');
     a.push(`Harga menu BELUM termasuk pajak: ditambah PPN ${config.ppnPersen()}%, tanpa service charge, semua menu kena PPN (dine in maupun take away). Rincian selalu menampilkan Subtotal, PPN, Grand Total. JANGAN menyebut PPN/pajak kalau customer tidak menanyakannya (kecuali di rincian).`);
-    a.push('Pembayaran: TIDAK ada QRIS atau transfer lewat chat. Pembayaran selalu dihampiri dan ditagih WAITER di meja. Penjelasan kalau customer bingung: bayar di depan = waiter menagih lebih dulu sebelum makan; bayar di belakang = waiter menagih setelah selesai makan (jangan menambah detail lain, misal soal waktu antar). Setelah rincian disetujui, Kang Bawor menanyakan sekali: bayar di DEPAN (waiter menagih lebih dulu) atau di BELAKANG (waiter menagih setelah selesai makan). Berlaku juga untuk take away dan pre-order. Kang Bawor cukup menginfokan, tidak memproses pembayaran. Pesanan langsung diteruskan ke dapur begitu customer setuju.');
+    a.push('Pembayaran: ada dua pilihan setelah rincian disetujui, ditanyakan sekali: (1) bayar di DEPAN lewat QRIS di chat (sistem mengirim gambar QRIS dengan nominal otomatis, customer scan dan kirim foto bukti bayar, pesanan baru masuk dapur setelah kasir mengonfirmasi pembayaran); (2) bayar di BELAKANG / open bill (pesanan langsung masuk dapur; saat customer bilang "minta bill", sistem mengirim QRIS total gabungan ke chat dan customer tetap bisa juga bayar langsung ke waiter di meja). Berlaku untuk dine in, take away, dan pre-order. Kang Bawor tidak pernah menyatakan pembayaran sudah lunas sendiri, hanya kasir yang menandai lunas.');
     a.push('Nasi putih Rp10.000 per porsi (menu "Nasi Putih"). Tongseng dan menu lain BELUM termasuk nasi. Penawaran nasi diatur sistem lewat hasil buat_order (tawarkan_nasi).');
     // 'ubah_batal' dari data lama menyebut pembayaran QRIS, jadi aturannya dipegang kode: tidak ada QRIS, waiter yang menagih.
     for (const k of ['harga', 'nasi', 'sambal']) {
@@ -569,7 +576,7 @@ const TOOLS_CUSTOMER_SEMUA = [
     type: 'function',
     function: {
       name: 'teruskan_pesanan',
-      description: 'Teruskan pesanan ke dapur dan staf setelah customer menyetujui rincian. TIDAK ada QR/pembayaran lewat chat: pembayaran selalu dihampiri dan ditagih waiter di meja (cara bayar di depan atau di belakang dicatat lewat atur_cara_bayar). Butuh nomor meja DAN nama customer, dan cara bayar sudah dipilih (kalau belum, tool memberi tahu). HANYA dipakai SETELAH tampilkan_rincian_order dipanggil DAN customer sudah mengonfirmasi bahwa rincian itu benar (misal "iya", "oke", "fix"). JANGAN PERNAH dipanggil di putaran/giliran yang sama dengan tampilkan_rincian_order atau buat_order.',
+      description: 'Proses pesanan setelah customer menyetujui rincian (atau kirim ulang QRIS kalau pesanan sedang MENUNGGU_BAYAR dan belum kirim bukti). Untuk bayar di depan: sistem mengirim gambar QRIS bernominal ke chat customer dan pesanan menunggu konfirmasi lunas kasir sebelum masuk dapur. Untuk bayar di belakang: pesanan langsung masuk dapur (open bill). Butuh nomor meja (jika sudah di resto), nama customer, dan cara bayar sudah dipilih (kalau belum, tool memberi tahu). HANYA dipakai SETELAH tampilkan_rincian_order dipanggil DAN customer sudah mengonfirmasi bahwa rincian itu benar (misal "iya", "oke", "fix"), atau minta kirim ulang QR. JANGAN PERNAH dipanggil di putaran/giliran yang sama dengan tampilkan_rincian_order atau buat_order.',
       parameters: { type: 'object', properties: {}, required: [] },
     },
   },
@@ -874,7 +881,7 @@ const TOOLS_CUSTOMER_SEMUA = [
     type: 'function',
     function: {
       name: 'atur_cara_bayar',
-      description: 'Catat pilihan customer: bayar di depan (waiter menagih sebelum/saat makanan datang) atau bayar di belakang (waiter menagih setelah selesai makan). Dipanggil begitu customer menjawab pertanyaan "bayar di depan atau di belakang?". Kalau rincian sudah tampil dan data customer lengkap, pesanan langsung diteruskan ke dapur oleh tool ini. Berlaku untuk dine in, take away, dan pre-order. Pembayaran selalu ke waiter di meja, bukan lewat chat.',
+      description: 'Catat pilihan customer: bayar di depan (bayar dulu via QRIS bernominal di chat, baru masuk dapur setelah kasir mengonfirmasi) atau bayar di belakang (open bill langsung masuk dapur, bayar saat minta bill via QRIS gabungan di chat atau ke waiter di meja). Dipanggil begitu customer menjawab pertanyaan "bayar di depan atau di belakang?", atau saat customer yang masih MENUNGGU_BAYAR (belum kirim bukti) mau ganti ke bayar di belakang. Kalau rincian sudah tampil dan data customer lengkap, pesanan langsung diproses oleh tool ini.',
       parameters: {
         type: 'object',
         properties: { cara: { type: 'string', enum: ['bayar_depan', 'bayar_belakang'] } },
@@ -886,7 +893,7 @@ const TOOLS_CUSTOMER_SEMUA = [
     type: 'function',
     function: {
       name: 'minta_bill',
-      description: 'Customer minta tagihan / mau bayar / "bill dong" / "minta bill" untuk pesanannya yang sudah masuk dapur. Sistem memberi tahu kasir/waiter untuk datang ke meja customer membawa tagihan. Tidak ada QR atau pembayaran lewat chat.',
+      description: 'Customer minta tagihan / mau bayar / "bill dong" / "minta bill" untuk pesanannya yang sudah masuk dapur (open bill). Sistem otomatis mengirim gambar QRIS bernominal total gabungan ke chat customer sekaligus memberi tahu kasir/waiter.',
       parameters: { type: 'object', properties: {}, required: [] },
     },
   },
@@ -1264,7 +1271,7 @@ FORMAT PILIHAN (WAJIB):
 
 TAKE AWAY, PRE-ORDER, DAN NOMOR PESANAN:
 - JANGAN menanyakan posisi/kedatangan dan JANGAN menanyakan dine in atau take away: default-nya sudah di resto dan dine in. Kalau customer sendiri minta take away, catat per menu di buat_order ("iga take away") atau atur_layanan tipe take_away kalau semuanya. Take away TANPA biaya kemasan. Tidak ada delivery.
-- Hanya kalau customer sendiri bilang akan datang nanti ("aku dateng jam 7", "pesen buat nanti"), itu pre-order: panggil atur_layanan dengan kedatangan jam HH:MM. Jam datang dikirim format 24 jam HH:MM. Pembayaran pre-order ditagih waiter setelah customer sampai (tidak ada pembayaran lewat chat). Dapur memasak setelah customer mengonfirmasi 30 menit sebelum jam datang (sistem yang menanyakan, kamu cuma menjawab lewat jadwal_kedatangan kalau customer membalas). Kalau customer sudah di resto, semuanya langsung diproses seperti biasa.
+- Hanya kalau customer sendiri bilang akan datang nanti ("aku dateng jam 7", "pesen buat nanti"), itu pre-order: panggil atur_layanan dengan kedatangan jam HH:MM. Jam datang dikirim format 24 jam HH:MM. Untuk pre-order juga berlaku pilihan bayar di depan (QRIS di chat, dikonfirmasi kasir dulu) atau bayar di belakang (bayar saat minta bill / ke waiter setelah sampai). Dapur memasak setelah customer mengonfirmasi 30 menit sebelum jam datang (sistem yang menanyakan, kamu cuma menjawab lewat jadwal_kedatangan kalau customer membalas). Kalau customer sudah di resto, semuanya langsung diproses seperti biasa.
 - Menu tertentu take away/dine in beda dari yang lain -> tulis di buat_order apa adanya (misal "iga bakar 2 take away"), atau ubah_tipe_item untuk menu yang sudah ada di draft.
 - Setiap pesanan punya NOMOR PESANAN harian (misal #007). Selalu sebut nomor itu ke customer (field nomor_pesanan), JANGAN pernah menyebut pesanan_id.
 - Customer yang pesan sebelum datang: begitu sampai, minta nomor mejanya (konfirmasi_kedatangan), lalu arahkan: cari meja, lapor ke waiter sambil menyebut nomor pesanan.
@@ -1284,9 +1291,9 @@ ALUR PESAN 3 FASE (PANDUAN LEMBUT, BUKAN JALUR KAKU):
 - Jawaban "kopi"/"non kopi"/"dua-duanya" pada tawaran minuman (atau nomornya) itu pilihan KELOMPOK -> lihat_menu dengan kelompok "kopi" / "non_kopi" / "minuman", BUKAN buat_order.
 - TAWARAN NASI: kalau hasil buat_order memuat tawarkan_nasi, tambahkan "Tambah nasi putih (Rp10.000)" sebagai pilihan PERTAMA di daftar, SEKALI saja. Customer mau -> buat_order "nasi putih" dengan jumlah sama dengan porsi lauknya (atau sesuai yang dia sebut). Nasi goreng dan mie TIDAK ditawari nasi.
 - tampilkan_rincian_order menampilkan item, Subtotal, PPN, Grand Total, lalu (kalau belum ada) tanya nomor meja dan nama sekaligus. Customer menjawab meja dan nama -> konfirmasi_kedatangan (isi nomor_meja dan nama).
-- PEMBAYARAN (PENTING): TIDAK ada QRIS, transfer, atau pembayaran lewat chat. Waiter yang mendatangi meja dan menagih. Tugasmu cuma menanyakan dan menginfokan. Setelah rincian tampil, tanyakan SEKALI (bareng konfirmasi rincian) sebagai DAFTAR BERNOMOR: "1. Bayar di depan" dan "2. Bayar di belakang". Jawabannya -> atur_cara_bayar (bayar_depan / bayar_belakang); kalau rincian sudah tampil dan data lengkap, tool itu langsung meneruskan pesanan ke dapur. Customer yang cuma menjawab "ya"/"oke" -> teruskan_pesanan (kalau cara bayar belum dipilih, tool akan memberi tahu, lalu tanyakan). Setelah diteruskan, bilang 1 kalimat: pesanan masuk dapur dan waiter akan datang ke meja untuk pembayaran. JANGAN menjanjikan waktu pasti dan JANGAN pernah menyebut QR/QRIS/transfer/rekening untuk pesanan makan-minum.
-- Kalau customer sudah menyebut cara bayarnya di pesan yang sama dengan pesanannya (misal "bayar depan", "bayarnya nanti aja"), panggil atur_cara_bayar dengan itu, JANGAN menanyakannya lagi. Customer yang sudah paham dan menyebut semua datanya sekaligus (meja, nama, menu, cara bayar) tidak perlu ditanya apa pun lagi: tampilkan rincian dan minta konfirmasi sekali saja.
-- Customer boleh menambah pesanan berkali-kali (tiap pesanan baru diteruskan sama seperti di atas, cara bayar yang sudah dipilih tidak ditanya ulang). Saat customer minta bill/mau bayar -> minta_bill (waiter datang membawa tagihan). Berlaku sama untuk dine in, take away, dan pre-order.
+- PEMBAYARAN (PENTING): Setelah rincian tampil, tanyakan SEKALI (bareng konfirmasi rincian) sebagai DAFTAR BERNOMOR: "1. Bayar di depan (QRIS di chat)" dan "2. Bayar di belakang (open bill)". Jawabannya -> atur_cara_bayar (bayar_depan / bayar_belakang); kalau rincian sudah tampil dan data lengkap, tool itu langsung memproses pesanan. Customer yang cuma menjawab "ya"/"oke" -> teruskan_pesanan (kalau cara bayar belum dipilih, tool akan memberi tahu, lalu tanyakan). Untuk bayar di depan: sistem mengirim gambar QRIS bernominal ke chat dan pesanan BELUM masuk dapur sampai kasir mengonfirmasi pembayaran (minta customer kirim foto bukti bayar, JANGAN bilang sudah masuk dapur dan JANGAN pernah menyatakan sudah lunas). Untuk bayar di belakang: pesanan langsung masuk dapur, dan saat customer minta bill sistem langsung kirim QRIS total gabungan ke chat sekaligus kabari waiter. JANGAN menjanjikan waktu pasti.
+- Kalau customer sudah menyebut cara bayarnya di pesan yang sama dengan pesanannya (misal "bayar depan", "bayar qris", "bayarnya nanti aja"), panggil atur_cara_bayar dengan itu, JANGAN menanyakannya lagi. Customer yang sudah paham dan menyebut semua datanya sekaligus (meja, nama, menu, cara bayar) tidak perlu ditanya apa pun lagi: tampilkan rincian dan minta konfirmasi sekali saja.
+- Customer boleh menambah pesanan berkali-kali (tiap pesanan baru diproses sama seperti di atas, cara bayar yang sudah dipilih tidak ditanya ulang). Saat customer minta bill/mau bayar -> minta_bill (sistem langsung kirim QRIS total gabungan ke chat dan kabari waiter). Berlaku sama untuk dine in, take away, dan pre-order.
 - Pesanan tambahan setelah diteruskan diproses biasa: rangkum lalu minta konfirmasi.
 - PPN: harga menu belum termasuk PPN 10%. JANGAN menyebut soal PPN/pajak kecuali customer menanyakannya (rincian sudah menampilkannya otomatis).
 
@@ -1340,8 +1347,9 @@ Gaya bicaramu ke kasir:
 - Boleh bahasa santai/informal khas chat kerja, boleh sesekali kata Jawa santai kalau pas (nggih, monggo) tapi tidak wajib -- prioritas tetap jelas dan efisien.
 
 CARA KERJA:
-- TIDAK ADA QRIS. Pembayaran pesanan makan-minum selalu ditagih WAITER di meja. Begitu customer setuju rincian, SEMUA kasir menerima tiket "PESANAN #n" (langsung masuk dapur) bertanda "BAYAR DI DEPAN" atau "BAYAR DI BELAKANG" sesuai pilihan customer, berisi nama, meja (atau jam datang untuk pre-order), isi pesanan, Subtotal, PPN 10%, dan Grand Total. Waiter menagih di meja; harga menu BELUM termasuk PPN 10%, total yang dibayar customer = Grand Total.
-- Saat customer minta bill, kasir menerima "🔔 MINTA BILL | Meja n" berisi semua pesanan yang belum dibayar dan totalnya. Setelah waiter menerima pembayaran, kasir bilang "meja 5 udah bayar" -> konfirmasi_bayar (semua pesanan belum lunas customer itu lunas sekaligus). Berlaku untuk bayar di depan maupun di belakang.
+- CARA BAYAR & TIKET: Ada dua alur pembayaran untuk pesanan makan-minum (harga menu BELUM termasuk PPN 10%, total yang dibayar = Grand Total):
+  1. BAYAR DI DEPAN (QRIS): sistem otomatis mengirim QRIS bernominal ke chat customer dan mengirim info "🆕 PESANAN BARU (MENUNGGU BAYAR QRIS)" ke kasir. Pesanan BELUM dimasak. Saat customer kirim bukti bayar, fotonya diteruskan ke kasir. Kasir cek uang masuk di GoPay Merchant (jangan cuma dari foto), lalu balas "lunas pesanan <no>" / "lunas meja <no>" (atau reply "lunas") -> konfirmasi_bayar. Setelah lunas, barulah tiket "PESANAN #n | LUNAS (QRIS) | MASAK SEKARANG" dikirim ke dapur/staf.
+  2. BAYAR DI BELAKANG (OPEN BILL): begitu customer setuju rincian, tiket "PESANAN #n | BAYAR DI BELAKANG | MASAK SEKARANG" langsung masuk dapur. Saat customer minta bill, sistem mengirim QRIS total gabungan ke chat customer sekaligus mengirim "🔔 MINTA BILL | Meja n" ke kasir. Customer bisa bayar via QRIS (bukti diteruskan ke kasir) atau langsung ke waiter di meja. Setelah pembayaran masuk/diterima, kasir balas "meja <no> udah bayar" atau "lunas meja <no>" -> konfirmasi_bayar (semua pesanan open bill customer itu lunas sekaligus).
 - Reservasi: kasir menerima "📅 RESERVASI #n" (booking meja tanpa DP, atau Ruang Meeting Cablaka berapa pun pax sampai 30 dengan DP Rp400.000; minimum spend Cablaka Rp2.000.000). Kasir cek ketersediaan lalu membalas "booking 3 diterima/ditolak" -> konfirmasi_booking. Untuk Cablaka yang diterima, sistem otomatis mengirim detail rekening DP ke customer (transfer, bukan QR); kalau kasir bilang "deposit booking 3 sudah masuk" -> konfirmasi_deposit_booking. Reservasi di atas 30 pax tidak lewat bot: customer diarahkan ke nomor official restoran.
 - Waiter dipanggil lewat pesan "🔔 PANGGIL WAITER | Meja n", info saja, tidak perlu tool. Setelah 3 jam sejak pesanan pertama, kasir menerima "⏰ Meja n sudah 3 jam, sudah kosong?": kalau sudah kosong, kasir bilang "meja n kosong" -> selesaikan_meja (customer otomatis ditanya rating).
 - Kasir merujuk pesanan lewat NOMOR PESANAN harian ("pesanan 7" = #007), isi parameter nomor_pesanan. Jangan pakai pesanan_id (itu ID internal).
@@ -1681,9 +1689,12 @@ async function jalankanAgent({ systemPrompt, tools, historiChat, pesanBaru, ekse
 function balasanSetelahGangguan(jid, tools = []) {
   const ada = (...nama) => nama.some((n) => tools.includes(n));
   const draft = db.getDraftAtauMenungguBayarByCustomer(jid);
-  if (ada('teruskan_pesanan') || (ada('atur_cara_bayar') && !draft)) {
+  if (ada('teruskan_pesanan') || ada('atur_cara_bayar')) {
+    if (draft?.status === 'MENUNGGU_BAYAR') {
+      return `QRIS pembayaran pesanan ${nomorPesanan(draft)} udah dikirim ya, nggak perlu diulang 🙏`;
+    }
     const open = db.getPesananOpenBillByCustomer(jid);
-    if (open.length > 0) return `Pesanan ${nomorPesanan(open[open.length - 1])} udah masuk ya, nggak perlu diulang 🙏`;
+    if (open.length > 0 && !draft) return `Pesanan ${nomorPesanan(open[open.length - 1])} udah masuk ya, nggak perlu diulang 🙏`;
   }
   if (draft && ada('buat_order', 'ubah_jumlah_item', 'hapus_item_order', 'ubah_tipe_item', 'tampilkan_rincian_order')) {
     const items = db.getItemsByPesananId(draft.id).filter((i) => i.status_item === 'AKTIF');
@@ -1928,10 +1939,19 @@ async function beritahuKasirQrBatal(konteks, daftar) {
   }
 }
 
-// Pesanan yang sudah MENUNGGU_BAYAR dikembalikan jadi draft (isi berubah). Permintaan QR lama dibatalkan dan kasir dikabari.
+// Pesanan yang sudah MENUNGGU_BAYAR dikembalikan jadi draft (isi berubah). QR lama dibatalkan dan kasir dikabari.
 function turunkanKeDraft(konteks, pesananId) {
+  const p = db.getPesananById(pesananId);
   const batal = db.setStatusPesanan(pesananId, 'DRAFT_MENUNGGU_KONFIRMASI');
-  void beritahuKasirQrBatal(konteks, batal).catch((err) => console.error('❌ Gagal kabari kasir QR batal:', err.message));
+  if (batal.length > 0) {
+    void beritahuKasirQrBatal(konteks, batal).catch((err) => console.error('❌ Gagal kabari kasir QR batal:', err.message));
+  } else if (p) {
+    const c = db.getCustomer(p.customer_jid);
+    void kirimKeSemuaKasir(
+      konteks,
+      `🔁 Pesanan ${nomorPesanan(p)} (${sebutCustomer(c, p.customer_jid)}, meja ${p.nomor_meja || c.nomor_meja || '-'}) diubah customer sebelum bayar. QRIS lama tidak berlaku lagi; info baru akan masuk setelah customer setuju rincian.`
+    ).catch((err) => console.error('❌ Gagal kabari kasir QR batal:', err.message));
+  }
 }
 
 function masukkanItemKeDraft(konteks, items) {
@@ -1942,10 +1962,10 @@ function masukkanItemKeDraft(konteks, items) {
   let pesananId;
   let qrLamaJadiInvalid = false;
 
-  if (pesananBisaDitambah) {
+  if (pesananBisaDitambah && !(pesananBisaDitambah.status === 'MENUNGGU_BAYAR' && pesananBisaDitambah.bukti_at)) {
     pesananId = pesananBisaDitambah.id;
     if (pesananBisaDitambah.status === 'MENUNGGU_BAYAR') {
-      // Ada tambahan setelah QR diminta -> QR lama tidak valid lagi (nominal berubah).
+      // Ada tambahan setelah QR dikirim (dan belum ada bukti bayar) -> QR lama tidak valid lagi (nominal berubah).
       turunkanKeDraft(konteks, pesananId);
       qrLamaJadiInvalid = true;
     }
@@ -2398,8 +2418,8 @@ async function eksekusiTampilkanRincianOrder(_, konteks) {
         const { kurang, petunjuk } = dataKurangUntukPesanan(db.getCustomer(konteks.jid), draft);
         if (kurang.length > 0) return petunjuk;
         return cust.cara_bayar
-          ? `tanya apakah rincian sudah benar dan boleh diteruskan ke dapur (cara bayar yang dipilih: ${cust.cara_bayar === 'BAYAR_DEPAN' ? 'di depan' : 'di belakang'}, waiter yang menagih di meja).`
-          : 'tanya apakah rincian sudah benar, sekaligus tanyakan cara bayarnya sebagai DAFTAR BERNOMOR, satu opsi per baris: "1. Bayar di depan" dan "2. Bayar di belakang" (waiter yang datang menagih di meja, tidak ada QR atau transfer lewat chat). Jawaban pilihan bayar -> atur_cara_bayar.';
+          ? `tanya apakah rincian sudah benar dan boleh ${cust.cara_bayar === 'BAYAR_DEPAN' ? 'dikirim QRIS pembayarannya (bayar di depan via QRIS, dimasak setelah dikonfirmasi kasir)' : 'langsung diteruskan ke dapur (bayar di belakang / open bill)'}.`
+          : 'tanya apakah rincian sudah benar, sekaligus tanyakan cara bayarnya sebagai DAFTAR BERNOMOR, satu opsi per baris: "1. Bayar di depan (QRIS di chat)" dan "2. Bayar di belakang (open bill)". Jawaban pilihan bayar -> atur_cara_bayar.';
       })()
       + ' JANGAN panggil teruskan_pesanan sekarang, tunggu jawaban customer berikutnya.',
   };
@@ -2617,9 +2637,9 @@ async function laporGantiMenuKeKasir(konteks, pesanan, itemLama, menuBaru, infoS
   );
 }
 
-// Tiket pesanan ke staf (semua operator kecuali pengirim). Pembayaran ditagih waiter, jadi tiket memuat cara bayar pilihan customer.
-// Disimpan juga ke histori penerima supaya balasan "habis <menu>" punya konteks nomor meja/pesanan.
-async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK' } = {}) {
+// Tiket pesanan ke staf (semua operator). Dipakai untuk OPEN_BILL (bayar belakang, langsung masak) dan untuk
+// pesanan QRIS bayar di depan SETELAH kasir konfirmasi lunas (lunas=true -> kirim ke semua operator termasuk pengirim).
+async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK', lunas = false } = {}) {
   try {
     const customer = db.getCustomer(pesanan.customer_jid);
     const preOrder = !!pesanan.jam_datang && customer.status_kedatangan !== 'DI_RESTO';
@@ -2627,10 +2647,10 @@ async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK'
     const nomor = nomorPesanan(pesanan);
     const nama = [customer.sapaan, customer.nama].filter(Boolean).join(' ') || pesanan.customer_jid.split('@')[0];
 
-    const cara = LABEL_CARA_BAYAR[pesanan.metode_bayar] || 'BELUM BAYAR';
-    let judul = `PESANAN ${nomor} | Meja ${meja || '-'} | ${cara} (waiter menagih) | MASAK SEKARANG`;
+    const labelBayar = lunas ? 'LUNAS (QRIS)' : `${LABEL_CARA_BAYAR[pesanan.metode_bayar] || 'OPEN BILL'} (belum bayar)`;
+    let judul = `PESANAN ${nomor} | Meja ${meja || '-'} | ${labelBayar} | MASAK SEKARANG`;
     if (preOrder) {
-      judul = `PRE-ORDER ${nomor} | ${cara} (waiter menagih setelah sampai) | datang jam ${pesanan.jam_datang} | ${mode === 'TUNGGU' ? 'BELUM DIMASAK' : 'MASAK SEKARANG'}`;
+      judul = `PRE-ORDER ${nomor} | ${labelBayar} | datang jam ${pesanan.jam_datang} | ${mode === 'TUNGGU' ? 'BELUM DIMASAK' : 'MASAK SEKARANG'}`;
     }
 
     const baris = [
@@ -2647,9 +2667,9 @@ async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK'
     const acuan = meja && !preOrder ? `meja ${meja}` : `pesanan ${pesanan.no_harian}`;
     if (mode === 'MASAK') baris.push(...mintaKonfirmasiTiket(pesanan));
     baris.push(`Kalau ada menu kosong, balas: "habis <menu> ${acuan}"`);
-    baris.push(`Kalau sudah dibayar ke waiter, balas: "${acuan} udah bayar"`);
+    if (!lunas) baris.push(`Kalau sudah dibayar, balas: "${acuan} udah bayar"`);
 
-    const terkirim = await kirimTiketKeKasir(konteks, baris.join('\n'), [pesanan.id], { kecuali: konteks.jid });
+    const terkirim = await kirimTiketKeKasir(konteks, baris.join('\n'), [pesanan.id], { kecuali: lunas ? null : konteks.jid });
     return terkirim.length;
   } catch (err) {
     console.error('❌ Gagal kirim tiket ke staf:', err.message);
@@ -2686,10 +2706,87 @@ function pesananUntukCatatan(jid) {
   return preOrder.length > 0 ? preOrder[preOrder.length - 1] : null;
 }
 
-// Meneruskan pesanan ke dapur dan staf. TIDAK ada QRIS/pembayaran lewat chat: waiter yang mendatangi meja dan menagih,
-// "bayar di depan" (ditagih lebih dulu) atau "bayar di belakang" (ditagih setelah selesai makan).
-// Status OPEN_BILL dipakai untuk keduanya: sudah di dapur, belum dibayar. Lunas saat kasir bilang "meja X udah bayar".
+// BAYAR_DEPAN: kirim QRIS bernominal ke chat customer (status MENUNGGU_BAYAR, BELUM masuk dapur sampai kasir konfirmasi lunas — persis roscik-bot).
+// BAYAR_BELAKANG: langsung masuk dapur (status OPEN_BILL); saat minta_bill, bot kirim QRIS total gabungan + kabari kasir/waiter.
 const LABEL_CARA_BAYAR = { BAYAR_DEPAN: 'BAYAR DI DEPAN', BAYAR_BELAKANG: 'BAYAR DI BELAKANG' };
+
+function petunjukScanQr(qrInfo, nominal) {
+  if (!qrInfo) return `Total bayar: ${rp(nominal)}.`;
+  if (qrInfo.nominalTerisi) {
+    return [
+      `Scan QR ini, nominalnya sudah terisi otomatis (${rp(nominal)}).${qrInfo.merchant ? ` Pastikan penerimanya *${qrInfo.merchant}*.` : ''}`,
+      '(Kalau scan dari HP ini, simpan/screenshot gambar lalu pilih dari galeri di m-banking/e-wallet.)',
+    ].join('\n');
+  }
+  return `Scan QR ini, bayar persis *${rp(nominal)}* ya.`;
+}
+
+async function kirimQrBayarDepan(draft, items, konteks, { kirimUlang = false } = {}) {
+  const customer = db.getCustomer(konteks.jid);
+  const preOrder = !!draft.jam_datang && customer.status_kedatangan !== 'DI_RESTO';
+  const meja = draft.nomor_meja || customer.nomor_meja;
+  const tagihan = nota.hitungDariItem(items);
+
+  if (!kirimUlang) {
+    db.setHargaFixPesanan(draft.id, tagihan.subtotal);
+    db.setMenungguBayar(draft.id, tagihan.grandTotal);
+  }
+  const pesananFinal = db.getPesananById(draft.id);
+  const nomor = nomorPesanan(pesananFinal);
+
+  const qrInfo = qris.siapkanQrResto(tagihan.grandTotal);
+  const lokasi = preOrder ? ` (datang jam ${pesananFinal.jam_datang})` : meja ? ` (meja ${meja})` : '';
+  const caption = [
+    `Pesanan ${nomor}${lokasi}:`,
+    ...nota.barisItem(items),
+    ...nota.barisTotal(tagihan),
+    '',
+    petunjukScanQr(qrInfo, tagihan.grandTotal),
+    'Setelah bayar, kirim foto bukti bayarnya ke sini ya 🙏',
+    'Pesanan langsung masuk dapur begitu pembayaran dikonfirmasi kasir.',
+  ].join('\n');
+
+  let qrTerkirim = false;
+  if (qrInfo?.file && konteks.kirimGambar) {
+    qrTerkirim = await konteks.kirimGambar(konteks.jid, qrInfo.file, caption);
+  }
+  if (!qrTerkirim) {
+    await konteks.kirimPesan(konteks.jid, [
+      `Pesanan ${nomor}${lokasi} menunggu pembayaran (${rp(tagihan.grandTotal)}).`,
+      'QR belum bisa dikirim otomatis di chat, kasir/waiter yang akan bantu pembayarannya ya 🙏',
+    ].join('\n'));
+  }
+
+  if (!kirimUlang) {
+    const nama = sebutCustomer(customer, konteks.jid);
+    const header = preOrder
+      ? `🆕 PRE-ORDER BARU (MENUNGGU BAYAR QRIS) | ${nomor} | datang jam ${pesananFinal.jam_datang}`
+      : `🆕 PESANAN BARU (MENUNGGU BAYAR QRIS) | ${nomor} | Meja ${meja || '-'}`;
+    await kirimTiketKeKasir(konteks, [
+      header,
+      `Customer: ${nama}`,
+      ...barisItemUntukStaf(items),
+      ...barisCatatanPesanan(pesananFinal),
+      ...nota.barisTotal(tagihan),
+      '',
+      qrTerkirim ? 'Jangan dimasak dulu. QRIS bernominal sudah dikirim ke customer.' : '⚠️ QR gagal dikirim ke customer, tolong bantu pembayarannya. Jangan dimasak dulu.',
+      `Kalau uangnya sudah masuk di GoPay Merchant, balas: "lunas pesanan ${pesananFinal.no_harian}" (atau reply pesan ini "lunas").`,
+    ].join('\n'), [pesananFinal.id]);
+  }
+
+  return {
+    sukses: true,
+    menunggu_bayar: true,
+    qr_terkirim: qrTerkirim,
+    nomor_pesanan: nomor,
+    grand_total: tagihan.grandTotal,
+    cara_bayar: 'bayar di depan (QRIS)',
+    pre_order: preOrder || undefined,
+    catatan_untuk_ai: qrTerkirim
+      ? `Gambar QRIS bernominal ${rp(tagihan.grandTotal)} beserta rincian pesanan ${nomor} SUDAH dikirim sistem ke customer. JANGAN mengulang rinciannya dan JANGAN bilang pesanan sudah masuk dapur. Balas 1 kalimat singkat hangat: silakan scan QR-nya lalu kirim foto bukti bayarnya ke sini ya, pesanan langsung dimasak begitu kasir konfirmasi.`
+      : `QR gagal dikirim otomatis. Bilang singkat dalam 1 kalimat bahwa pesanan ${nomor} tercatat dan kasir/waiter akan bantu pembayarannya.`,
+  };
+}
 
 async function eksekusiTeruskanPesanan(_, konteks) {
   const pagar = pagarJam();
@@ -2697,6 +2794,18 @@ async function eksekusiTeruskanPesanan(_, konteks) {
   const draft = db.getDraftAtauMenungguBayarByCustomer(konteks.jid);
   if (!draft) {
     return { sukses: false, pesan: 'Tidak ada draft pesanan yang menunggu konfirmasi saat ini.' };
+  }
+  if (draft.status === 'MENUNGGU_BAYAR') {
+    if (draft.bukti_at) {
+      return {
+        sukses: true,
+        menunggu_verifikasi: true,
+        nomor_pesanan: nomorPesanan(draft),
+        catatan_untuk_ai: `Bukti bayar pesanan ${nomorPesanan(draft)} sudah diterima dan sedang dicek kasir. Minta customer tunggu sebentar, JANGAN menyatakan sudah lunas.`,
+      };
+    }
+    const itemsAktif = db.getItemsByPesananId(draft.id).filter((i) => i.status_item === 'AKTIF');
+    return kirimQrBayarDepan(draft, itemsAktif, konteks, { kirimUlang: true });
   }
   const tahan = pagarBelumBuka(draft);
   if (tahan) return tahan;
@@ -2742,16 +2851,19 @@ async function eksekusiTeruskanPesanan(_, konteks) {
       sukses: false,
       perlu_cara_bayar: true,
       pesan: 'Cara bayar belum dipilih customer.',
-      catatan_untuk_ai: 'Tanyakan cara bayarnya (1 kalimat tanya pendek lalu DAFTAR BERNOMOR): "1. Bayar di depan" dan "2. Bayar di belakang". Jelaskan singkat bahwa waiter yang datang menagih di meja (tidak ada QR atau transfer lewat chat). Jawabannya -> atur_cara_bayar (pesanan langsung diteruskan setelah dipilih).',
+      catatan_untuk_ai: 'Tanyakan cara bayarnya (1 kalimat tanya pendek lalu DAFTAR BERNOMOR): "1. Bayar di depan (QRIS di chat)" dan "2. Bayar di belakang (open bill)". Jawabannya -> atur_cara_bayar (pesanan langsung diproses setelah dipilih).',
     };
   }
 
+  if (dataCustomer.cara_bayar === 'BAYAR_DEPAN') {
+    return kirimQrBayarDepan(draft, itemDraft, konteks);
+  }
   return teruskanKeDapur(draft, itemDraft, konteks);
 }
 
 async function teruskanKeDapur(draft, items, konteks) {
   const customer = db.getCustomer(konteks.jid);
-  const cara = customer.cara_bayar;
+  const cara = 'BAYAR_BELAKANG';
   const preOrder = !!draft.jam_datang && customer.status_kedatangan !== 'DI_RESTO';
   const menitJam = preOrder ? parseJam(draft.jam_datang) : null;
   const sudahDekat = preOrder && menitJam !== null && menitJam - menitSekarangBot() <= 30;
@@ -2777,14 +2889,13 @@ async function teruskanKeDapur(draft, items, konteks) {
   if (kuisMsg) db.setPendingState(konteks.jid, 'tambahan_balasan', kuisMsg);
 
   const nomor = nomorPesanan(pesananFinal);
-  const depan = cara === 'BAYAR_DEPAN';
   let arahan;
   if (!preOrder) {
-    arahan = `Pesanan ${nomor} sudah masuk dapur. Bilang 1 kalimat: sudah masuk dapur dan waiter akan ${depan ? 'segera datang ke meja untuk pembayarannya (bayar di depan)' : 'menagih setelah selesai makan (bayar di belakang), kalau mau bayar lebih cepat tinggal bilang "minta bill"'}. JANGAN menyebut QR, transfer, atau rekening.`;
+    arahan = `Pesanan ${nomor} sudah masuk dapur (open bill / bayar di belakang). Bilang 1 kalimat: pesanan udah masuk dapur ya, nanti kalau mau bayar tinggal bilang "minta bill" (bisa pakai QRIS di chat atau ke waiter).`;
   } else if (mode === 'TUNGGU') {
-    arahan = `Pre-order ${nomor} dicatat untuk jam ${draft.jam_datang}, BELUM dimasak. Bilang singkat: 30 menit sebelumnya Kang Bawor akan menanyakan apakah tetap sampai, kalau iya langsung dimasak biar pas sampai sudah siap; sampai resto, cari meja lalu lapor ke waiter sebut nomor pesanan ${nomor}, waiter yang menagih pembayarannya (${depan ? 'di depan' : 'di belakang'}).`;
+    arahan = `Pre-order ${nomor} dicatat untuk jam ${draft.jam_datang}, BELUM dimasak. Bilang singkat: 30 menit sebelumnya Kang Bawor akan menanyakan apakah tetap sampai, kalau iya langsung dimasak biar pas sampai sudah siap; sampai resto, cari meja lalu lapor ke waiter sebut nomor pesanan ${nomor}, pembayaran nanti pas minta bill.`;
   } else {
-    arahan = `Pre-order ${nomor} langsung dimasak karena jam ${draft.jam_datang} sudah dekat. Bilang singkat: sampai resto, cari meja lalu lapor ke waiter sebut nomor pesanan ${nomor}, waiter yang menagih pembayarannya (${depan ? 'di depan' : 'di belakang'}).`;
+    arahan = `Pre-order ${nomor} langsung dimasak karena jam ${draft.jam_datang} sudah dekat. Bilang singkat: sampai resto, cari meja lalu lapor ke waiter sebut nomor pesanan ${nomor}, pembayaran nanti pas minta bill.`;
   }
   if (tiketSampai === 0) {
     arahan = `PENTING: pesanan ${nomor} tercatat, tapi pemberitahuan ke dapur BELUM terkirim karena gangguan (dikirim ulang otomatis). Bilang jujur dan singkat, dan minta customer sekalian memberi tahu waiter nomor pesanan ${nomor}. JANGAN bilang pesanan sudah masuk dapur.`;
@@ -2794,7 +2905,7 @@ async function teruskanKeDapur(draft, items, konteks) {
     diteruskan: true,
     nomor_pesanan: nomor,
     grand_total: pesananFinal.grand_total,
-    cara_bayar: depan ? 'bayar di depan' : 'bayar di belakang',
+    cara_bayar: 'bayar di belakang',
     pre_order: preOrder || undefined,
     catatan_untuk_ai: `${arahan} ${kuisMsg ? 'Sistem mengirim tawaran kuis sebagai pesan terpisah, jangan menawarkan kuis.' : ''}`,
   };
@@ -2816,16 +2927,28 @@ async function eksekusiBatalkanOrder(_, konteks) {
   if (!pesanan) {
     return { sukses: false, pesan: 'Tidak ada order yang masih bisa dibatalkan saat ini.' };
   }
+  if (pesanan.status === 'MENUNGGU_BAYAR' && pesanan.bukti_at) {
+    return {
+      sukses: false,
+      bukti_sudah_dikirim: true,
+      pesan: `Bukti bayar pesanan ${nomorPesanan(pesanan)} sedang dicek kasir, jadi tidak bisa dibatalkan sendiri.`,
+      catatan_untuk_ai: `Bilang singkat dalam 1 kalimat: bukti bayar pesanan ${nomorPesanan(pesanan)} sedang dicek kasir, jadi kalau mau batal silakan hubungi kasir/waiter langsung ya.`,
+    };
+  }
 
   const statusSebelumDibatalkan = pesanan.status;
   db.setStatusPesanan(pesanan.id, 'DIBATALKAN');
+  if (statusSebelumDibatalkan === 'MENUNGGU_BAYAR') {
+    const c = db.getCustomer(konteks.jid);
+    await kirimKeSemuaKasir(konteks, `❌ Pesanan ${nomorPesanan(pesanan)} (${sebutCustomer(c, konteks.jid)}, meja ${pesanan.nomor_meja || c.nomor_meja || '-'}) DIBATALKAN customer sebelum dibayar. Jangan dimasak.`);
+  }
 
   return {
     sukses: true,
     pesanan_id: pesanan.id,
     status_sebelumnya: statusSebelumDibatalkan,
     catatan_untuk_ai: statusSebelumDibatalkan === 'MENUNGGU_BAYAR'
-      ? 'Pesanan ini sudah sempat dikirimi QR, tapi berhasil dibatalkan karena belum ada konfirmasi lunas dari kasir. Ingatkan customer supaya TIDAK transfer ke QR tadi kalau belum terlanjur, dan kalau sudah terlanjur transfer, minta segera hubungi kasir langsung (jangan tunggu bot, karena bot tidak tau status pembayaran riil di luar sistem EDC).'
+      ? 'Pesanan ini sudah sempat dikirimi QRIS, tapi berhasil dibatalkan karena belum ada konfirmasi lunas dari kasir. Ingatkan customer supaya TIDAK membayar ke QR tadi kalau belum terlanjur, dan kalau sudah terlanjur bayar, minta segera hubungi kasir langsung.'
       : undefined,
   };
 }
@@ -2853,6 +2976,13 @@ async function eksekusiHapusItemOrder({ nama_menu }, konteks) {
   }
   if (!draft) {
     return { sukses: false, pesan: 'Tidak ada draft pesanan aktif saat ini.' };
+  }
+  if (draft.status === 'MENUNGGU_BAYAR' && draft.bukti_at) {
+    return {
+      sukses: false,
+      pesan: `Bukti bayar pesanan ${nomorPesanan(draft)} sedang dicek kasir, jadi isinya tidak bisa diubah.`,
+      catatan_untuk_ai: `Bilang singkat: bukti bayar pesanan ${nomorPesanan(draft)} sedang dicek kasir sehingga pesanan tidak bisa diubah sekarang.`,
+    };
   }
 
   const items = db.getItemsByPesananId(draft.id).filter((i) => i.status_item === 'AKTIF');
@@ -3058,6 +3188,13 @@ async function eksekusiKonfirmasiKedatangan({ nomor_meja, nama }, konteks) {
 async function eksekusiUbahJumlahItem({ nama_menu, jumlah }, konteks) {
   const draft = db.getDraftAtauMenungguBayarByCustomer(konteks.jid);
   if (!draft) return { sukses: false, pesan: 'Tidak ada draft pesanan aktif saat ini.' };
+  if (draft.status === 'MENUNGGU_BAYAR' && draft.bukti_at) {
+    return {
+      sukses: false,
+      pesan: `Bukti bayar pesanan ${nomorPesanan(draft)} sedang dicek kasir, jadi jumlahnya tidak bisa diubah.`,
+      catatan_untuk_ai: `Bilang singkat: bukti bayar pesanan ${nomorPesanan(draft)} sedang dicek kasir sehingga pesanan tidak bisa diubah sekarang.`,
+    };
+  }
 
   const qty = Math.floor(Number(jumlah));
   if (!Number.isFinite(qty) || qty < 1) {
@@ -3467,6 +3604,9 @@ async function eksekusiAturLayanan({ tipe, kedatangan }, konteks) {
 async function eksekusiUbahTipeItem({ nama_menu, tipe }, konteks) {
   const draft = db.getDraftAtauMenungguBayarByCustomer(konteks.jid);
   if (!draft) return { sukses: false, pesan: 'Tidak ada draft pesanan aktif saat ini.' };
+  if (draft.status === 'MENUNGGU_BAYAR' && draft.bukti_at) {
+    return { sukses: false, pesan: `Bukti bayar pesanan ${nomorPesanan(draft)} sedang dicek kasir, jadi tidak bisa diubah.` };
+  }
   if (!TIPE_DB[tipe]) return { sukses: false, pesan: `Tipe "${tipe}" tidak dikenal.` };
 
   const match = cariKandidatMenu(nama_menu);
@@ -3774,11 +3914,33 @@ async function eksekusiPanggilWaiter({ keperluan }, konteks) {
 
 async function eksekusiAturCaraBayar({ cara }, konteks) {
   const nilai = cara === 'bayar_depan' ? 'BAYAR_DEPAN' : 'BAYAR_BELAKANG';
-  db.setCaraBayar(konteks.jid, nilai);
-  const label = nilai === 'BAYAR_DEPAN' ? 'bayar di depan' : 'bayar di belakang';
+  const label = nilai === 'BAYAR_DEPAN' ? 'bayar di depan (QRIS di chat)' : 'bayar di belakang (open bill)';
 
-  // Rincian sudah tampil: memilih cara bayar = setuju, pesanan langsung diteruskan (kalau data customer sudah lengkap).
   const draft = db.getDraftAtauMenungguBayarByCustomer(konteks.jid);
+  // Customer yang sedang MENUNGGU_BAYAR (QRIS belum ada bukti) boleh pindah ke bayar di belakang -> langsung masuk dapur
+  if (draft && draft.status === 'MENUNGGU_BAYAR') {
+    if (nilai === 'BAYAR_BELAKANG') {
+      if (draft.bukti_at) {
+        return {
+          sukses: false,
+          pesan: `Bukti bayar pesanan ${nomorPesanan(draft)} sedang dicek kasir, jadi cara bayarnya tidak bisa diubah.`,
+          catatan_untuk_ai: `Bilang singkat: bukti bayar pesanan ${nomorPesanan(draft)} sedang dicek kasir, jadi cara bayarnya tidak bisa diubah sekarang.`,
+        };
+      }
+      db.setCaraBayar(konteks.jid, nilai);
+      const items = db.getItemsByPesananId(draft.id).filter((i) => i.status_item === 'AKTIF');
+      const hasil = await teruskanKeDapur(draft, items, konteks);
+      await kirimKeSemuaKasir(konteks, `🔁 Pesanan ${nomorPesanan(draft)} ganti dari QRIS bayar depan ke BAYAR DI BELAKANG (open bill). Tiket masak baru sudah dikirim.`);
+      return { cara: label, ganti_dari_qris: true, ...hasil };
+    }
+    db.setCaraBayar(konteks.jid, nilai);
+    const hasil = await eksekusiTeruskanPesanan({}, konteks);
+    return { cara: label, ...hasil };
+  }
+
+  db.setCaraBayar(konteks.jid, nilai);
+
+  // Rincian sudah tampil: memilih cara bayar = setuju, pesanan langsung diproses (kalau data customer sudah lengkap).
   if (draft && draft.subtotal) {
     const hasil = await eksekusiTeruskanPesanan({}, konteks);
     return { cara: label, ...hasil };
@@ -3786,7 +3948,7 @@ async function eksekusiAturCaraBayar({ cara }, konteks) {
   return {
     sukses: true,
     cara: label,
-    catatan_untuk_ai: `Dicatat ${label}, waiter yang menagih di meja. Konfirmasi 1 kalimat dan lanjutkan alur pesanan seperti biasa (rincian, lalu teruskan_pesanan setelah customer setuju).`,
+    catatan_untuk_ai: `Dicatat ${label}. Konfirmasi 1 kalimat dan lanjutkan alur pesanan seperti biasa (rincian, lalu teruskan_pesanan setelah customer setuju).`,
   };
 }
 
@@ -3799,6 +3961,20 @@ async function eksekusiMintaBill(_, konteks) {
   const { teks, total } = nota.teksNotaGabungan(open);
   const meja = c.nomor_meja || open[0].nomor_meja || '-';
 
+  // Kirim QRIS bernominal total gabungan ke chat customer
+  const qrInfo = qris.siapkanQrResto(total.grandTotal);
+  const captionBill = [
+    `🧾 Bill Meja ${meja} (${open.map((p) => nomorPesanan(p)).join(', ')}):`,
+    teks,
+    '',
+    petunjukScanQr(qrInfo, total.grandTotal),
+    'Setelah bayar via QRIS, kirim foto bukti bayarnya ke sini ya 🙏 Bisa juga bayar langsung ke waiter di meja.',
+  ].join('\n');
+  let qrTerkirim = false;
+  if (qrInfo?.file && konteks.kirimGambar) {
+    qrTerkirim = await konteks.kirimGambar(konteks.jid, qrInfo.file, captionBill);
+  }
+
   const terakhir = db.getPendingState(konteks.jid, 'minta_bill');
   const barusan = terakhir && Date.now() - terakhir.at < 2 * 60 * 1000;
   if (!barusan) {
@@ -3807,10 +3983,12 @@ async function eksekusiMintaBill(_, konteks) {
       `🔔 MINTA BILL | Meja ${meja} | ${sebutCustomer(c, konteks.jid)}`,
       teks,
       '',
-      'Waiter tolong ke meja membawa tagihan dan menerima pembayaran.',
+      qrTerkirim
+        ? 'QRIS total gabungan sudah dikirim ke chat customer. Customer bisa bayar via QRIS (cek GoPay Merchant) atau waiter menagih di meja.'
+        : 'Waiter tolong ke meja membawa tagihan dan menerima pembayaran.',
       db.getCustomerDiMeja(meja).length > 1
         ? `Meja ini dipakai lebih dari satu nomor. Kalau sudah dibayar, balas per pesanan: ${open.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')}`
-        : `Kalau sudah dibayar, bilang: "meja ${meja} udah bayar" (semua pesanan meja ini lunas sekaligus)`,
+        : `Kalau sudah dibayar, balas: "lunas meja ${meja}" (atau reply pesan ini "lunas")`,
     ].join('\n'), open.map((p) => p.id));
   }
 
@@ -3821,10 +3999,13 @@ async function eksekusiMintaBill(_, konteks) {
     subtotal: total.subtotal,
     ppn: total.ppn,
     grand_total: total.grandTotal,
+    qr_terkirim: qrTerkirim,
     sudah_diminta: barusan || undefined,
     ada_draft_belum_dikonfirmasi: draftBaru && draftBaru.status === 'DRAFT_MENUNGGU_KONFIRMASI' ? true : undefined,
-    catatan_untuk_ai: (barusan ? 'Permintaan bill baru saja dikirim ke waiter. ' : 'Waiter sudah diberi tahu untuk datang membawa tagihan. ')
-      + `Tampilkan ringkasan bill: pesanan ${open.map((p) => nomorPesanan(p)).join(', ')}, Subtotal ${rp(total.subtotal)}, PPN ${rp(total.ppn)}, Grand Total ${rp(total.grandTotal)} (singkat, 2-3 baris), dan bilang waiter segera ke meja untuk pembayaran. JANGAN menyebut QR atau transfer.`
+    catatan_untuk_ai: (qrTerkirim
+      ? `Gambar QRIS total gabungan (${rp(total.grandTotal)}) beserta rincian bill SUDAH dikirim sistem ke customer. JANGAN mengulang daftar itemnya. Balas 1 kalimat singkat: QRIS bill-nya udah dikirim ya, tinggal scan lalu kirim bukti bayarnya ke sini, atau bisa juga bayar langsung ke waiter di meja.`
+      : (barusan ? 'Permintaan bill baru saja dikirim ke waiter. ' : 'Waiter sudah diberi tahu untuk datang membawa tagihan. ')
+        + `Tampilkan ringkasan bill: pesanan ${open.map((p) => nomorPesanan(p)).join(', ')}, Subtotal ${rp(total.subtotal)}, PPN ${rp(total.ppn)}, Grand Total ${rp(total.grandTotal)}, dan bilang waiter segera ke meja untuk pembayaran.`)
       + (draftBaru && draftBaru.status === 'DRAFT_MENUNGGU_KONFIRMASI' ? ' Catatan: ada pesanan baru yang belum dikonfirmasi dan TIDAK ikut dalam bill ini.' : ''),
   };
 }
@@ -4177,6 +4358,66 @@ async function lunasiOpenBill(pesananList, konteks) {
   };
 }
 
+// Pesanan BAYAR_DEPAN (QRIS) yang baru dilunasi kasir: status jadi SELESAI, lalu tiket BARU diteruskan ke dapur/staf (persis roscik-bot).
+async function lunasiPesananMenungguBayar(pesanan, konteks) {
+  const jid = pesanan.customer_jid;
+  const customer = db.getCustomer(jid);
+  const items = db.getItemsByPesananId(pesanan.id);
+  const tagihan = nota.hitungDariItem(items);
+
+  db.setHargaFixPesanan(pesanan.id, tagihan.subtotal);
+  db.setPesananLunas(pesanan.id);
+  const perm = db.getPermintaanQrByPesanan(pesanan.id);
+  if (perm) db.setPermintaanQrLunas(perm.id);
+
+  const preOrder = !!pesanan.jam_datang && customer.status_kedatangan !== 'DI_RESTO';
+  const menitJam = preOrder ? parseJam(pesanan.jam_datang) : null;
+  const sudahDekat = preOrder && menitJam !== null && menitJam - menitSekarangBot() <= 30;
+  const mode = preOrder && !sudahDekat ? 'TUNGGU' : 'MASAK';
+
+  if (preOrder) {
+    db.setJadwalPesanan(pesanan.id, { jadwalStatus: mode === 'TUNGGU' ? 'MENUNGGU' : 'DIKONFIRMASI' });
+  } else {
+    db.mulaiKunjungan(jid, pesanan.nomor_meja || customer.nomor_meja);
+  }
+
+  const pesananFinal = db.getPesananById(pesanan.id);
+  const tiketSampai = await kirimTiketPesananKeStaf(konteks, pesananFinal, db.getItemsByPesananId(pesanan.id), { mode, lunas: true });
+  const alur = db.getAlur(jid);
+  db.setAlur(jid, { ...alur, tutup: true });
+
+  const sapa = sebutCustomer(customer, jid);
+  const nomor = nomorPesanan(pesananFinal);
+  let pesanCustomer;
+  if (!preOrder) {
+    pesanCustomer = `Makasih ${sapa}, pembayaran pesanan ${nomor} (${rp(tagihan.grandTotal)}) udah masuk ✅ Pesanan langsung masuk dapur ya 🙏`;
+  } else if (mode === 'TUNGGU') {
+    pesanCustomer = `Makasih ${sapa}, pembayaran pre-order ${nomor} (${rp(tagihan.grandTotal)}) udah masuk ✅ 30 menit sebelum jam ${pesananFinal.jam_datang} aku konfirmasi lagi biar langsung dimasak pas kamu mau sampai ya 🙏`;
+  } else {
+    pesanCustomer = `Makasih ${sapa}, pembayaran pre-order ${nomor} (${rp(tagihan.grandTotal)}) udah masuk ✅ Karena jam ${pesananFinal.jam_datang} sudah dekat, pesanan langsung dimasak sekarang. Sampai resto tinggal lapor ke waiter sebut nomor ${nomor} ya 🙏`;
+  }
+  await konteks.kirimPesan(jid, pesanCustomer);
+  db.simpanChatHistory(jid, 'assistant', pesanCustomer);
+
+  if (!preOrder) {
+    const kuisMsg = tawaranKuisSekali(jid);
+    if (kuisMsg) {
+      await konteks.kirimPesan(jid, kuisMsg);
+      db.simpanChatHistory(jid, 'assistant', kuisMsg);
+    }
+  }
+
+  await kabariKasirLain(konteks, `LUNAS (QRIS): pesanan ${nomor} (meja ${pesananFinal.nomor_meja || customer.nomor_meja || '-'}), ${rp(tagihan.grandTotal)} — tiket sudah diteruskan ke dapur`);
+  return {
+    sukses: true,
+    tiket_dapur_dikirim: tiketSampai > 0,
+    customer: customer.nama,
+    pesanan: [nomor],
+    total: tagihan.grandTotal,
+    catatan_untuk_ai: `Pesanan ${nomor} sudah lunas, customer sudah dikabari, dan tiket sudah diteruskan ke dapur.`,
+  };
+}
+
 async function eksekusiKonfirmasiBayar({ pesanan_id, nomor_meja, nomor_pesanan }, konteks) {
   const kandidat = await cariPesananUntukKonfirmasi({ pesanan_id, nomor_meja, nomor_pesanan });
 
@@ -4194,12 +4435,20 @@ async function eksekusiKonfirmasiBayar({ pesanan_id, nomor_meja, nomor_pesanan }
     return {
       sukses: false,
       ada_banyak_kandidat: true,
-      daftar: kandidat.map((p) => ({ nomor_pesanan: nomorPesanan(p), meja: p.nomor_meja, nama: p.nama, status: p.status === 'OPEN_BILL' ? 'belum dibayar (ditagih waiter)' : p.status })),
+      daftar: kandidat.map((p) => ({
+        nomor_pesanan: nomorPesanan(p),
+        meja: p.nomor_meja,
+        nama: p.nama,
+        status: p.status === 'MENUNGGU_BAYAR' ? 'menunggu bayar QRIS (belum dimasak)' : p.status === 'OPEN_BILL' ? 'belum dibayar (open bill)' : p.status,
+      })),
       catatan_untuk_ai: 'Ada lebih dari 1 pesanan belum lunas yang cocok, tanya balik pesanan mana (format angka, sebut nomor pesanan) sebelum konfirmasi.',
     };
   }
 
   const pesanan = kandidat[0];
+  if (pesanan.status === 'MENUNGGU_BAYAR') {
+    return lunasiPesananMenungguBayar(pesanan, konteks);
+  }
   if (pesanan.status === 'OPEN_BILL') {
     return lunasiOpenBill([pesanan], konteks);
   }
@@ -4640,7 +4889,7 @@ module.exports = {
   TOOLS_CUSTOMER, TOOLS_OPERATOR,
   SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR,
   jalankanAgent, siapkanTanyaLanjut,
-  infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kirimTiketKeKasir, kabariKasirLain, sebutKasir, lunasiOpenBill, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
+  infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kirimTiketKeKasir, kabariKasirLain, sebutKasir, lunasiOpenBill, lunasiPesananMenungguBayar, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
   balasanSetelahGangguan, nomorWa, jidDariNomor, ringkasBooking,
   tangkapJawabanSapaan, tangkapJawabanKedatangan, pesanMenyetujuiRincian, pesanMengonfirmasiKedatangan, rapikanBalasanCustomer, klaimTanpaBukti, kategoriDariPesan, praRouterCustomer,
   EKSEKUTOR_CUSTOMER, EKSEKUTOR_OPERATOR,

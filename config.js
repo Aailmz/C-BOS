@@ -296,7 +296,7 @@ function teksInfoLengkap() {
     '',
     teksReservasi(),
     '',
-    'Pembayaran: waiter yang datang ke meja untuk menagih, bayar di depan atau di belakang sesuai pilihan kamu.',
+    'Pembayaran: bisa bayar di depan lewat QRIS di chat (nominal otomatis, dimasak setelah dikonfirmasi kasir), atau bayar di belakang (open bill, saat minta bill dikirim QRIS total gabungan atau bisa bayar ke waiter di meja).',
   ];
   return bagian.join('\n');
 }

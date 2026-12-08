@@ -49,7 +49,11 @@ async function ubahStok(nama, tersedia, konteks) {
 
 async function lunas(arg, konteks) {
   const r = await agent.EKSEKUTOR_OPERATOR.konfirmasi_bayar(arg, konteks);
-  if (r.sukses) return `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer sudah dikabari.`;
+  if (r.sukses) {
+    return r.tiket_dapur_dikirim
+      ? `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer dikabari & tiket sudah diteruskan ke dapur.`
+      : `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer sudah dikabari.`;
+  }
   if (r.ada_banyak_kandidat) {
     return `Ada beberapa tagihan yang cocok:\n${r.daftar.map((d) => `- pesanan ${d.nomor_pesanan} | meja ${d.meja || '-'} | ${d.nama || '-'}`).join('\n')}\nBalas "lunas pesanan <nomor>".`;
   }
@@ -69,7 +73,7 @@ const namaPemesan = (p) => [p.sapaan, p.nama].filter(Boolean).join(' ') || p.cus
 const mejaPesanan = (p) => p.nomor_meja || p.nomor_meja_customer || '-';
 
 function teksBelumBayar() {
-  const daftar = db.getPesananBelumLunas().filter((p) => p.status === 'OPEN_BILL');
+  const daftar = db.getPesananBelumLunas();
   if (daftar.length === 0) return 'Semua pesanan sudah lunas.';
   let semua = 0;
   const baris = daftar
@@ -77,7 +81,10 @@ function teksBelumBayar() {
       const total = nota.hitungDariItem(db.getItemsByPesananId(p.id)).grandTotal;
       semua += total;
       const praOrder = p.jadwal_status === 'MENUNGGU' || p.jadwal_status === 'DITANYA' ? ` | pre-order jam ${p.jam_datang}` : '';
-      return { meja: String(mejaPesanan(p)), teks: `meja ${mejaPesanan(p)} | ${nomorPesanan(p)} | ${p.nama || p.customer_jid.split('@')[0]} | ${rp(total)}${praOrder}` };
+      const ketStatus = p.status === 'MENUNGGU_BAYAR'
+        ? (p.bukti_at ? ' | QRIS (ada bukti, CEK)' : ' | QRIS (tunggu bayar)')
+        : (p.bukti_at ? ' | open bill (ada bukti, CEK)' : ' | open bill');
+      return { meja: String(mejaPesanan(p)), teks: `meja ${mejaPesanan(p)} | ${nomorPesanan(p)} | ${p.nama || p.customer_jid.split('@')[0]} | ${rp(total)}${ketStatus}${praOrder}` };
     })
     .sort((a, b) => a.meja.localeCompare(b.meja, 'id', { numeric: true }));
   return `Belum bayar (${daftar.length} pesanan, total ${rp(semua)}):\n${baris.map((b) => `- ${b.teks}`).join('\n')}\nBalas "lunas meja <nomor>" atau "lunas pesanan <nomor>".`;
@@ -133,13 +140,22 @@ async function tangkapBalasanTiket(teks, daftar, konteks) {
   if (POLA_TERIMA.test(t)) return terimaTiket(daftar, konteks);
   if (!POLA_LUNAS.test(t)) return null;
 
-  const open = daftar.map((p) => db.getPesananById(p.id)).filter((p) => p.status === 'OPEN_BILL');
-  if (open.length === 0) return `Pesanan ${daftar.map(nomorPesanan).join(', ')} sudah tidak menunggu pembayaran.`;
-  if (new Set(open.map((p) => p.customer_jid)).size > 1) {
-    return `Pesan itu memuat beberapa customer. Balas satu-satu: ${open.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')}.`;
+  const belumLunas = daftar.map((p) => db.getPesananById(p.id)).filter((p) => p && ['OPEN_BILL', 'MENUNGGU_BAYAR'].includes(p.status));
+  if (belumLunas.length === 0) return `Pesanan ${daftar.map(nomorPesanan).join(', ')} sudah tidak menunggu pembayaran.`;
+  if (new Set(belumLunas.map((p) => p.customer_jid)).size > 1) {
+    return `Pesan itu memuat beberapa customer. Balas satu-satu: ${belumLunas.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')}.`;
   }
-  const r = await agent.lunasiOpenBill(open, konteks);
-  return `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer sudah dikabari.`;
+  const menunggu = belumLunas.filter((p) => p.status === 'MENUNGGU_BAYAR');
+  const open = belumLunas.filter((p) => p.status === 'OPEN_BILL');
+  if (menunggu.length === 1 && open.length === 0) {
+    const r = await agent.lunasiPesananMenungguBayar(menunggu[0], konteks);
+    return `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer dikabari & tiket sudah diteruskan ke dapur.`;
+  }
+  if (open.length > 0 && menunggu.length === 0) {
+    const r = await agent.lunasiOpenBill(open, konteks);
+    return `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer sudah dikabari.`;
+  }
+  return `Ada pesanan dengan status berbeda. Balas satu-satu: ${belumLunas.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')}.`;
 }
 
 // Teks yang diteruskan ke perintah/AI saat kasir me-reply: nomor pesanan ditempelkan supaya tidak perlu diketik

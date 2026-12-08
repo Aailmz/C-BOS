@@ -471,7 +471,16 @@ async function prosesPesan(sender, message, gabungan = {}) {
     ? null
     : tandaiSedangMengetik(message.key.remoteJid, gabungan.kunci || [message.key]);
   try {
-    if (!operator && (isi.imageMessage || isi.documentMessage)) await teruskanBuktiTransfer(sender, message, isi);
+    if (!operator && (isi.imageMessage || isi.documentMessage)) {
+      const bukti = await teruskanBuktiTransfer(sender, message, isi);
+      if (bukti?.ditangani) {
+        const catatanUser = text ? `[customer mengirim ${media}: ${text}]` : `[customer mengirim ${media}]`;
+        await kirimPesan(sender, bukti.balasan);
+        db.simpanChatHistory(sender, 'user', catatanUser);
+        db.simpanChatHistory(sender, 'assistant', bukti.balasan);
+        return;
+      }
+    }
 
     if (!text) {
       console.log(`\n📎 ${media} masuk dari ${sender}`);
@@ -486,21 +495,71 @@ async function prosesPesan(sender, message, gabungan = {}) {
   }
 }
 
-// Foto/dokumen dari customer yang sedang ditunggu DP-nya diteruskan utuh ke kasir
+// Foto/dokumen dari customer yang punya pesanan menunggu bayar QRIS, open bill, atau DP booking diteruskan utuh ke kasir.
 async function teruskanBuktiTransfer(jid, message, isi) {
-  const b = db.getBookingAktifByCustomer(jid).find((x) => x.status === 'MENUNGGU_DEPOSIT');
-  if (!b) return;
+  if (db.getStatusCs(jid) === 'ESKALASI') return null;
+
+  const customer = db.getCustomer(jid);
+  const nama = agent.sebutCustomer(customer, jid);
+  const draft = db.getDraftAtauMenungguBayarByCustomer(jid);
+  const menungguBayar = draft?.status === 'MENUNGGU_BAYAR' ? draft : null;
+  const openBill = !menungguBayar ? db.getPesananOpenBillByCustomer(jid) : [];
+  const bookingDp = !menungguBayar && openBill.length === 0
+    ? db.getBookingAktifByCustomer(jid).find((x) => x.status === 'MENUNGGU_DEPOSIT')
+    : null;
+
+  if (!menungguBayar && openBill.length === 0 && !bookingDp) return null;
+
+  let caption;
+  let balasan;
+  let pesananIds = [];
+  if (menungguBayar) {
+    const total = nota.hitungDariItem(db.getItemsByPesananId(menungguBayar.id)).grandTotal;
+    const meja = menungguBayar.nomor_meja || customer.nomor_meja || '-';
+    caption = [
+      `📎 Bukti bayar Pesanan ${nomorPesanan(menungguBayar)} | Meja ${meja} | ${nama} | tagihan ${rp(total)}`,
+      'Cek uangnya di GoPay Merchant, jangan hanya dari foto.',
+      `Kalau sudah masuk, balas: "lunas pesanan ${menungguBayar.no_harian}" (atau reply pesan ini "lunas").`,
+    ].join('\n');
+    balasan = `Bukti bayar pesanan ${nomorPesanan(menungguBayar)} diteruskan ke kasir. Tunggu konfirmasinya ya 🙏`;
+    pesananIds = [menungguBayar.id];
+  } else if (openBill.length > 0) {
+    const { total } = nota.teksNotaGabungan(openBill);
+    const meja = customer.nomor_meja || openBill[0].nomor_meja || '-';
+    const daftarNo = openBill.map((p) => nomorPesanan(p)).join(', ');
+    const perintahLunas = db.getCustomerDiMeja(meja).length > 1 || meja === '-'
+      ? openBill.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')
+      : `"lunas meja ${meja}"`;
+    caption = [
+      `📎 Bukti bayar BILL Meja ${meja} (${daftarNo}) | ${nama} | total ${rp(total.grandTotal)}`,
+      'Cek uangnya di GoPay Merchant, jangan hanya dari foto.',
+      `Kalau sudah masuk, balas: ${perintahLunas} (atau reply pesan ini "lunas").`,
+    ].join('\n');
+    balasan = 'Bukti bayar bill-nya diteruskan ke kasir. Tunggu konfirmasinya ya 🙏';
+    pesananIds = openBill.map((p) => p.id);
+  } else {
+    caption = `Kemungkinan bukti transfer DP booking #${bookingDp.id} dari ${nama}. Cek mutasi, kalau masuk balas "deposit booking ${bookingDp.id} masuk".`;
+    balasan = 'Makasih, bukti transfernya aku teruskan ke tim buat dicek ya 🙏';
+  }
+
   try {
     const buffer = await downloadMediaMessage(message, 'buffer', {}, { logger: LOGGER_DIAM, reuploadRequest: sock.updateMediaMessage });
-    const caption = `Kemungkinan bukti transfer DP booking #${b.id} dari ${agent.sebutCustomer(db.getCustomer(jid), jid)}. Cek mutasi, kalau masuk balas "deposit booking ${b.id} masuk".`;
+    if (pesananIds.length > 0) db.catatBuktiBayar(pesananIds);
     const kiriman = isi.imageMessage
       ? { image: buffer, caption }
       : { document: buffer, mimetype: isi.documentMessage.mimetype || 'application/pdf', fileName: isi.documentMessage.fileName || 'bukti-transfer', caption };
     for (const op of db.getAllOperators()) {
-      await sock.sendMessage(op.jid, kiriman).catch((err) => console.error(`❌ Gagal teruskan bukti ke ${op.jid}:`, err.message));
+      const res = await sock.sendMessage(op.jid, kiriman).catch((err) => {
+        console.error(`❌ Gagal teruskan bukti ke ${op.jid}:`, err.message);
+        return null;
+      });
+      if (res?.key?.id && pesananIds.length > 0) db.catatPesanTiket(res.key.id, pesananIds);
+      db.simpanChatHistory(op.jid, 'assistant', caption);
     }
+    return { ditangani: true, balasan };
   } catch (err) {
     console.error('❌ Gagal meneruskan bukti transfer:', err.message);
+    return { ditangani: true, balasan: 'Fotonya gagal terunduh, boleh kirim ulang ya 🙏' };
   }
 }
 
@@ -643,6 +702,7 @@ function buatKonteksUntukAgent(jid) {
   return {
     jid,
     kirimPesan,
+    kirimGambar: kirimGambarJikaAda,
     kirimQrKeCustomer,
     kirimKartuMenu,
     kirimKartuKategori,
@@ -755,6 +815,46 @@ async function prosesSambutanCustomerBaru(jid, { kirimSapaan = false } = {}) {
   console.log(`✅ Customer baru terdaftar: ${jid}`);
 }
 
+// Klaim bayar tanpa foto ("sudah bayar", "udah tf"): persis roscik-bot, dicatat dan diteruskan ke kasir tanpa memanggil AI.
+const POLA_KLAIM_BAYAR = /^(?:sudah|udah|udh|sdh|dah)\s*(?:bayar|transfer|tf|dibayar|lunas|qris)(?:\s+(?:ya|yaa|kak|kang|bawor|mas|mbak|min|barusan|tadi|nih|kok))*[.!🙏✅\s]*$/iu;
+
+async function tangkapKlaimBayar(jid, text, konteks) {
+  if (!POLA_KLAIM_BAYAR.test(String(text || '').trim())) return null;
+  const customer = db.getCustomer(jid);
+  const nama = agent.sebutCustomer(customer, jid);
+  const draft = db.getDraftAtauMenungguBayarByCustomer(jid);
+  if (draft?.status === 'MENUNGGU_BAYAR') {
+    if (!draft.bukti_at) {
+      db.catatBuktiBayar(draft.id);
+      const total = nota.hitungDariItem(db.getItemsByPesananId(draft.id)).grandTotal;
+      const meja = draft.nomor_meja || customer.nomor_meja || '-';
+      await agent.kirimTiketKeKasir(konteks, [
+        `💬 ${nama} bilang sudah bayar Pesanan ${nomorPesanan(draft)} (meja ${meja}, ${rp(total)}), TANPA foto.`,
+        `Cek GoPay Merchant, kalau masuk balas: "lunas pesanan ${draft.no_harian}" (atau reply "lunas").`,
+      ].join('\n'), [draft.id]);
+    }
+    return 'Kasir akan mengecek pembayarannya ya. Kalau ada, kirim juga foto buktinya ke sini 🙏';
+  }
+  const open = db.getPesananOpenBillByCustomer(jid);
+  if (open.length > 0) {
+    if (!open.some((p) => p.bukti_at)) {
+      db.catatBuktiBayar(open.map((p) => p.id));
+      const { total } = nota.teksNotaGabungan(open);
+      const meja = customer.nomor_meja || open[0].nomor_meja || '-';
+      const daftarNo = open.map((p) => nomorPesanan(p)).join(', ');
+      const perintahLunas = db.getCustomerDiMeja(meja).length > 1 || meja === '-'
+        ? open.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')
+        : `"lunas meja ${meja}"`;
+      await agent.kirimTiketKeKasir(konteks, [
+        `💬 ${nama} bilang sudah bayar BILL Meja ${meja} (${daftarNo}, ${rp(total.grandTotal)}), TANPA foto.`,
+        `Cek GoPay Merchant / waiter, kalau masuk balas: ${perintahLunas} (atau reply "lunas").`,
+      ].join('\n'), open.map((p) => p.id));
+    }
+    return 'Kasir akan mengecek pembayarannya ya. Kalau bayar via QRIS, boleh kirim juga foto buktinya ke sini 🙏';
+  }
+  return null;
+}
+
 async function routeCustomerTerdaftar(jid, text) {
   if (db.getStatusCs(jid) === 'ESKALASI') {
     db.simpanChatHistory(jid, 'user', text);
@@ -787,7 +887,7 @@ async function routeCustomerTerdaftar(jid, text) {
   if (meja) await agent.EKSEKUTOR_CUSTOMER.konfirmasi_kedatangan({ nomor_meja: meja[1] }, konteks);
 
   // Rating pelayanan dan kuis dijawab KODE (angka "1-5" / nomor pilihan kuis), tanpa AI
-  const cepat = await agent.tangkapRatingDanKuis(jid, text, konteks);
+  const cepat = await agent.tangkapRatingDanKuis(jid, text, konteks) || await tangkapKlaimBayar(jid, text, konteks);
   if (cepat) {
     await kirimPesan(jid, cepat);
     db.simpanChatHistory(jid, 'user', text);
@@ -1163,8 +1263,44 @@ async function cekTimeoutMeja() {
   }
 }
 
+// Bukti bayar yang sudah masuk tapi belum dikonfirmasi kasir: ingatkan tiap 5 menit, maksimal 3 kali (persis roscik-bot)
+async function cekPengingatBuktiBayar() {
+  if (!sock?.user) return;
+  const daftar = db.getPesananMenungguVerifikasiBukti();
+  if (daftar.length === 0) return;
+
+  const perCustomer = new Map();
+  for (const p of daftar) {
+    const kunci = `${p.customer_jid}:${p.status}`;
+    if (!perCustomer.has(kunci)) perCustomer.set(kunci, []);
+    perCustomer.get(kunci).push(p);
+  }
+
+  for (const grup of perCustomer.values()) {
+    const acuan = grup[0].bukti_pengingat_at || grup[0].bukti_at;
+    if (!acuan || Date.now() - new Date(acuan).getTime() < 5 * 60 * 1000) continue;
+    for (const p of grup) db.catatPengingatBukti(p.id);
+    const p0 = grup[0];
+    const nama = [p0.sapaan, p0.nama].filter(Boolean).join(' ') || p0.customer_jid.split('@')[0];
+    const meja = p0.nomor_meja || p0.nomor_meja_customer || '-';
+    const total = p0.status === 'OPEN_BILL'
+      ? nota.teksNotaGabungan(grup).total.grandTotal
+      : nota.hitungDariItem(db.getItemsByPesananId(p0.id)).grandTotal;
+    const label = grup.map((p) => nomorPesanan(p)).join(', ');
+    const perintahLunas = p0.status === 'MENUNGGU_BAYAR'
+      ? `"lunas pesanan ${p0.no_harian}"`
+      : (meja !== '-' && db.getCustomerDiMeja(meja).length <= 1 ? `"lunas meja ${meja}"` : grup.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', '));
+    await agent.kirimTiketKeKasir(
+      { kirimPesan },
+      `⏳ Bukti bayar ${label} (${nama}, meja ${meja}, ${rp(total)}) belum dicek. Cek GoPay Merchant, kalau sudah masuk balas: ${perintahLunas} (atau reply "lunas").`,
+      grup.map((p) => p.id),
+      { antreUlang: false }
+    );
+  }
+}
+
 setInterval(() => {
-  for (const tugas of [cekAntreanKasir, cekTiketBelumDikonfirmasi, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak, cekPesananMenungguBuka]) {
+  for (const tugas of [cekAntreanKasir, cekTiketBelumDikonfirmasi, cekPengingatBuktiBayar, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak, cekPesananMenungguBuka]) {
     tugas().catch((err) => console.error(`❌ Error ${tugas.name}:`, err.message));
   }
   cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
