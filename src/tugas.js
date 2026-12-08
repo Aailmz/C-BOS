@@ -151,7 +151,9 @@ function jalankanTugas(toko) {
     }
 
     for (const [jenis, jam, cocok] of JADWAL_LAPORAN) {
-      if (!config.pusat.size || !config.laporanOtomatis.has(jenis) || menitHari(sekarang) < jam || !cocok(hariIni)) continue;
+      // Resto yang tutup larut: laporan harian menunggu tutup, paling lambat 23.50 supaya masih di hari yang sama
+      const mulai = jenis === 'harian' ? Math.max(jam, Math.min(config.jam.tutup, 23 * 60 + 50)) : jam;
+      if (!config.pusat.size || !config.laporanOtomatis.has(jenis) || menitHari(sekarang) < mulai || !cocok(hariIni)) continue;
       if (giliran(`laporan:${jenis}:${hariIni}`, 1)) buatLaporan(toko).kirimPusat(jenis);
     }
 

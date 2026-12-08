@@ -154,6 +154,14 @@ function buatStok(toko) {
     }
   });
 
+  // Isi pesanan berubah sesudah dipotong: kembalikan dulu, supaya dipotong ulang dari isi yang baru
+  const ulangPemakaian = db.transaction((pesananId) => {
+    const pakai = db.prepare(`SELECT outlet, bahan_id, tanggal, SUM(qty) AS qty, MAX(harga) AS harga FROM mutasi_bahan
+      WHERE pesanan_id = ? AND jenis = 'PAKAI' GROUP BY outlet, bahan_id HAVING ABS(SUM(qty)) > 0.0001`).all(pesananId);
+    for (const x of pakai) tulis({ outlet: x.outlet, bahanId: x.bahan_id, jenis: 'PAKAI', qty: -x.qty, harga: x.harga, pesananId, oleh: 'sistem', tanggal: x.tanggal });
+    db.prepare('UPDATE pesanan SET bahan_dicatat = 0 WHERE id = ?').run(pesananId);
+  });
+
   // Hasil hitung fisik. isian: [[bahanId, teks jumlah]], yang kosong dilewati.
   // Hitungan pertama tiap bahan menjadi stok awal; sesudahnya bedanya dengan catatan adalah selisih.
   function hitung({ outlet, isian, oleh }) {
@@ -262,7 +270,7 @@ function buatStok(toko) {
 
   return {
     siapkanAwal, resepContoh, tandaiResepAsli, bahan, daftarBahan, simpanBahan, kunciResep, isiResep, simpanResep, modalMenu,
-    catatPemakaian, hitung, masuk, buang, keadaan, ringkas, menipis, barisMenipis, catatan, mutasi,
+    catatPemakaian, ulangPemakaian, hitung, masuk, buang, keadaan, ringkas, menipis, barisMenipis, catatan, mutasi,
   };
 }
 
