@@ -6,6 +6,8 @@ const config = require('./config');
 
 // DB_PATH dipakai untuk uji coba supaya database asli tidak tersentuh
 const db = new Database(process.env.DB_PATH || path.join(__dirname, 'resto-bot.db'));
+db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 5000');
 
 // ========== SKEMA ==========
 
@@ -156,6 +158,8 @@ function tambahKolomJikaBelum(tabel, kolom, definisi) {
   const ada = db.prepare(`PRAGMA table_info(${tabel})`).all().some((c) => c.name === kolom);
   if (!ada) db.exec(`ALTER TABLE ${tabel} ADD COLUMN ${kolom} ${definisi}`);
 }
+tambahKolomJikaBelum('operators', 'role', "TEXT DEFAULT 'kasir'"); // 'kasir' | 'dapur'
+db.exec("UPDATE operators SET role = 'kasir' WHERE role IS NULL OR role = ''");
 tambahKolomJikaBelum('pesanan', 'total_dibayar', 'INTEGER DEFAULT 0'); // nominal riil yang diterima (tanpa kode unik)
 tambahKolomJikaBelum('pesanan', 'paid_at', 'TEXT');
 
@@ -388,10 +392,23 @@ function setupOperatorUtama() {
 }
 setupOperatorUtama();
 
-// ========== OPERATOR / KASIR ==========
+// ========== OPERATOR / KASIR & DAPUR ==========
 
 function isOperator(jid) {
   return !!db.prepare('SELECT jid FROM operators WHERE jid = ?').get(jid);
+}
+
+function getOperatorRole(jid) {
+  const row = db.prepare('SELECT role FROM operators WHERE jid = ?').get(jid);
+  return row ? (row.role === 'dapur' ? 'dapur' : 'kasir') : null;
+}
+
+function isKasir(jid) {
+  return getOperatorRole(jid) === 'kasir';
+}
+
+function isDapur(jid) {
+  return getOperatorRole(jid) === 'dapur';
 }
 
 function isOperatorUtama(jid) {
@@ -399,10 +416,11 @@ function isOperatorUtama(jid) {
   return !!row && row.is_utama === 1;
 }
 
-function tambahOperator(jid, nama = null) {
+function tambahOperator(jid, nama = null, role = 'kasir') {
+  const roleBersih = role === 'dapur' ? 'dapur' : 'kasir';
   const sudahAda = db.prepare('SELECT jid FROM operators WHERE jid = ?').get(jid);
   if (sudahAda) return false;
-  db.prepare('INSERT INTO operators (jid, nama, is_utama) VALUES (?, ?, 0)').run(jid, nama);
+  db.prepare('INSERT INTO operators (jid, nama, is_utama, role) VALUES (?, ?, 0, ?)').run(jid, nama, roleBersih);
   return true;
 }
 
@@ -413,8 +431,22 @@ function hapusOperator(jid) {
   return true;
 }
 
-function getAllOperators() {
-  return db.prepare('SELECT * FROM operators').all();
+// role: null (semua) | 'kasir' | 'dapur'
+function getAllOperators(role = null) {
+  if (role === 'kasir' || role === 'dapur') {
+    return db.prepare("SELECT * FROM operators WHERE COALESCE(role, 'kasir') = ? ORDER BY is_utama DESC, created_at ASC").all(role);
+  }
+  return db.prepare('SELECT * FROM operators ORDER BY is_utama DESC, created_at ASC').all();
+}
+
+// Target kirim pesan staf: 'kasir' (hanya kasir), 'dapur' (dapur; fallback ke kasir jika dapur kosong), 'semua' (kasir + dapur)
+function getOperatorsUntuk(peran = 'kasir') {
+  if (peran === 'semua') return getAllOperators();
+  if (peran === 'dapur') {
+    const dapur = getAllOperators('dapur');
+    return dapur.length > 0 ? dapur : getAllOperators('kasir');
+  }
+  return getAllOperators('kasir');
 }
 
 // ========== CUSTOMER ==========
@@ -1590,7 +1622,7 @@ function getChatHistory(jid, limit = MAX_HISTORI_PER_JID) {
 
 module.exports = {
   db,
-  isOperator, isOperatorUtama, tambahOperator, hapusOperator, getAllOperators,
+  isOperator, getOperatorRole, isKasir, isDapur, isOperatorUtama, tambahOperator, hapusOperator, getAllOperators, getOperatorsUntuk,
   getOrCreateCustomer, getCustomer, isCustomerRegistered, registerCustomer,
   setCustomerNama, setNomorMeja, getAllRegisteredCustomers, cariCustomer,
   normalisasiMeja, getPemakaiMeja, getCustomerDiMeja, kosongkanMejaCustomer,
