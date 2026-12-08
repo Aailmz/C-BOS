@@ -56,10 +56,12 @@ function buatLaporan(toko) {
     // Gaji dan sewa dicatat bulanan, jadi laba bersih hanya masuk akal untuk periode sebulan ke atas
     const panjang = !['harian', 'mingguan'].includes(jenis);
     const tanggalan = p.dari === p.sampai ? labelTanggal(p.dari) : `${labelTanggal(p.dari)} sampai ${labelTanggal(p.sampai)}`;
-    const judul = `Laporan Roscik: ${JENIS[jenis].toLowerCase()} (${tanggalan})`;
+    const judul = `Laporan ${config.menu.merek}: ${JENIS[jenis].toLowerCase()} (${tanggalan})`;
 
     const catatan = [
-      'Penjualan tidak termasuk pajak dan dihitung di hari pesanan diambil. Sumbernya pre-order WhatsApp dan yang dicatat di kasir; yang tidak dicatat tidak ada di sini.',
+      config.kantor
+        ? 'Penjualan tidak termasuk pajak dan dihitung di hari pesanan dibayar. Sumbernya pesanan yang tercatat lunas di bot pemesanan resto; yang tidak lewat bot tidak ada di sini.'
+        : 'Penjualan tidak termasuk pajak dan dihitung di hari pesanan diambil. Sumbernya pre-order WhatsApp dan yang dicatat di kasir; yang tidak dicatat tidak ada di sini.',
       'Laba kotor = penjualan − modal bahan − bahan terbuang − selisih stok − selisih kiriman dapur pusat. Laba bersih = laba kotor − biaya operasional. Ini alat pantau, bukan laporan akuntansi.',
       'Tidak ada data iklan, kampanye, atau pesaing.',
       ...(panjang ? [] : ['Gaji dan sewa dicatat bulanan, jadi laba bersih tidak dihitung untuk periode sependek ini.']),
@@ -116,19 +118,20 @@ function buatLaporan(toko) {
       `## Bahan terbuang\n${tabel(['Tanggal', 'Cabang', 'Bahan', 'Jumlah', 'Nilai', 'Alasan'], u.terbuang.map((x) => [x.tanggal, x.cabang, x.bahan, `${fmtJumlah(x.jumlah)} ${x.satuan}`, rp(x.rupiah), x.alasan]))}`,
       `## Selisih stok per bahan (minus = kurang)\n${tabel(['Cabang', 'Bahan', 'Selisih', 'Nilai'], u.selisihStok.map((x) => [x.cabang, x.bahan, `${fmtJumlah(x.jumlah)} ${x.satuan}`, rupiah(x.rupiah)]))}`,
       ...(u.kirimanTidakSama.length ? [`## Kiriman dapur pusat yang tidak sama\n${tabel(['Tanggal', 'Cabang', 'Bahan', 'Dikirim', 'Diterima'], u.kirimanTidakSama.map((x) => [x.tanggal, x.cabang, x.bahan, `${fmtJumlah(x.dikirim)} ${x.satuan}`, `${fmtJumlah(x.diterima)} ${x.satuan}`]))}`] : []),
-      `## Pelanggan dan layanan\n${butir([
+      // Pelanggan, komplain, dan ulasan datang dari chat customer, yang tidak ada di mode kantor
+      ...(config.kantor ? [] : [`## Pelanggan dan layanan\n${butir([
         `Pelanggan WhatsApp: ${a.pelanggan}, yang pesan lebih dari sekali: ${a.langganan}`,
         `Pesanan batal atau tidak dibayar: ${Math.round(a.persenGagal)}%`,
         `Recommended: ${a.ratingN ? `${Math.round(a.persenRekomendasi)}% dari ${a.ratingN} penilaian` : 'belum ada penilaian'}`,
         ...analitik.alasanGagal(rentang).slice(0, 5).map((x) => `Penyebab gagal: ${tanpaNomor(x.alasan)} (${x.n} kali)`),
       ])}`,
       `## Komplain\n${butir(komplain.map((k) => `${k.tanggal}, ${nama(k.outlet)}, ${k.selesai_at ? 'selesai' : 'terbuka'}: ${sel(tanpaNomor(k.teks))}`))}`,
-      `## Ulasan yang tidak merekomendasikan\n${butir(ulasan.map((x) => `${x.tanggal}, ${nama(x.outlet)}: ${sel(tanpaNomor(x.ulasan))}`))}`,
+      `## Ulasan yang tidak merekomendasikan\n${butir(ulasan.map((x) => `${x.tanggal}, ${nama(x.outlet)}: ${sel(tanpaNomor(x.ulasan))}`))}`]),
     ];
 
     return {
       judul,
-      nama: `roscik-${jenis}-${p.sampai}.md`,
+      nama: `${config.menu.merek.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'laporan'}-${jenis}-${p.sampai}.md`,
       teks: `${bagian.join('\n\n')}\n`,
       kosong: !u.cabang.length && !komplain.length,
     };

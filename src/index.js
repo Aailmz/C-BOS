@@ -20,9 +20,16 @@ const app = buatApp({
 
 if (app.dataOutlet.dikelolaWeb()) console.log('Data outlet dan nomor kasir memakai yang disimpan lewat web. data/outlet.json dan KASIR di .env tidak dipakai lagi.');
 if (config.menu.dummy) console.warn('⚠️  data/menu.json masih DUMMY.');
-if (config.kasir.size === 0) console.warn('⚠️  Belum ada nomor kasir (KASIR di .env atau halaman Outlet di web): tidak ada outlet yang bisa dibuka.');
-if (config.pusat.size === 0 && !config.web) console.warn('⚠️  PUSAT dan WEB_PASSWORD kosong: komplain tidak ada yang melihat.');
-console.log(config.ai ? `AI aktif (${config.ai.model}): percakapan customer dan ketikan kasir.` : 'AI MATI: customer dapat menu bernomor, kasir pakai perintah singkat. Isi AI_* di .env.');
+if (config.kantor) {
+  console.log(`Mode kantor (${config.menu.merek}): chat customer tidak dibalas.`);
+  console.log(config.sumber ? `Penjualan ditarik dari ${config.sumber.db} ke outlet ${config.sumber.outlet}.` : '⚠️  SUMBER_PENJUALAN kosong: tidak ada penjualan yang masuk.');
+  if (config.kasir.size === 0) console.warn('⚠️  Belum ada nomor manager (KASIR di .env atau halaman Data outlet di web): biaya tidak bisa dilaporkan.');
+  app.jalankanTugas();
+} else {
+  if (config.kasir.size === 0) console.warn('⚠️  Belum ada nomor kasir (KASIR di .env atau halaman Outlet di web): tidak ada outlet yang bisa dibuka.');
+  if (config.pusat.size === 0 && !config.web) console.warn('⚠️  PUSAT dan WEB_PASSWORD kosong: komplain tidak ada yang melihat.');
+  console.log(config.ai ? `AI aktif (${config.ai.model}): percakapan customer dan ketikan kasir.` : 'AI MATI: customer dapat menu bernomor, kasir pakai perintah singkat. Isi AI_* di .env.');
+}
 
 const wa = buatWhatsApp({
   dirAuth: path.join(AKAR, 'auth_session'),
@@ -32,7 +39,7 @@ const wa = buatWhatsApp({
 });
 
 if (config.web) {
-  buatWeb({ toko: app.toko, pusat: app.pusat, dataOutlet: app.dataOutlet, config, statusWa: wa.tersambung })
+  buatWeb({ toko: app.toko, pusat: app.pusat, dataOutlet: app.dataOutlet, config, statusWa: wa.tersambung, sumber: app.sumber })
     .on('error', (err) => console.error('❌ Web pusat gagal jalan (bot tetap jalan):', err.message))
     .listen(config.web.port, config.web.host, () => console.log(`🖥️  Web pusat: http://${config.web.host}:${config.web.port}`));
 }

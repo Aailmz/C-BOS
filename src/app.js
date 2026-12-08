@@ -13,11 +13,14 @@ const { jalankanTugas } = require('./tugas');
 const { buatDataOutlet } = require('./data_outlet');
 const { buatStok } = require('./stok');
 const { buatKonsul, MAKS_PERTANYAAN } = require('./konsul');
+const { buatSumber } = require('./sumber');
+const { rapikan } = require('./parse');
 const { normalisasiNomor } = require('./config');
 
 const JEDA_SAPAAN_MS = 6 * 3600 * 1000;
 // Obrolan owner dengan AI di WhatsApp dilupakan sesudah selama ini tidak ada pertanyaan
 const UMUR_OBROLAN_MS = 3600 * 1000;
+const BANTUAN_MANAGER_KANTOR = '*Perintah manager*\nbiaya : lapor pengeluaran (foto nota)\nmenipis : bahan yang hampir habis';
 
 // ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
 // llmKonsul: model untuk pertanyaan owner. jedaMs: chat customer beruntun ditunggu sebentar. 0 = langsung.
@@ -59,10 +62,18 @@ function buatApp({
     return { jenis: 'customer' };
   }
 
+  // Di mode kantor pesanan tidak lewat sini, jadi manager hanya melapor biaya dan mengecek bahan
+  function managerKantor(pesan) {
+    if (pesan.media === 'stiker') return undefined;
+    if (rapikan(pesan.teks || '') === 'menipis') return kasir.tangani(pesan);
+    return toko.kirim(pesan.jid, BANTUAN_MANAGER_KANTOR);
+  }
+
   function arahkan(pesan, opsi) {
     const p = peran(pesan);
     if (p.jenis === 'kasir') {
       if (biaya.tangani({ ...pesan, outlet: p.outlet })) return undefined;
+      if (config.kantor) return managerKantor({ ...pesan, outlet: p.outlet });
       return kasirBebas.tangani({ ...pesan, outlet: p.outlet }, opsi);
     }
     if (p.jenis === 'pusat') return pusat.tangani(pesan, { bolehTanya: !!konsul });
@@ -153,6 +164,8 @@ function buatApp({
   }
 
   function terima(pesan) {
+    // Mode kantor: nomor ini bukan untuk customer, jadi chat lain diabaikan tanpa jejak
+    if (config.kantor && peran(pesan).jenis === 'customer') return Promise.resolve();
     if (pesan.media !== 'stiker' && peran(pesan).jenis === 'customer') mulaiMengetik(pesan.jid);
     const bisaDitunggu = jedaMs > 0 && agen && pesan.teks && !pesan.media && peran(pesan).jenis === 'customer';
     if (!bisaDitunggu) {
@@ -172,7 +185,14 @@ function buatApp({
     return t.janji;
   }
 
-  return { terima, jalankanTugas: () => jalankanTugas(toko), toko, pusat, peran, dataOutlet };
+  const sumber = buatSumber(toko);
+  // Penjualan ditarik dulu, supaya stoknya ikut terpotong di tugas yang sama
+  const tugasBerkala = () => {
+    sumber?.jalankan();
+    jalankanTugas(toko);
+  };
+
+  return { terima, jalankanTugas: tugasBerkala, toko, pusat, peran, dataOutlet, sumber };
 }
 
 module.exports = { buatApp };

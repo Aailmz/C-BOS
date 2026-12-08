@@ -5,18 +5,23 @@ const { buatBiaya } = require('../biaya');
 const { buatLaporan } = require('../laporan');
 const { buatStok } = require('../stok');
 
-const BANTUAN = [
+const bantuan = (kantor) => [
   '*Perintah pusat*',
   'rekap : ringkasan hari ini per outlet',
   'rekap <kode outlet>',
-  'komplain : komplain yang belum selesai',
-  'balas <no komplain> <pesan>',
-  'selesai <no komplain>',
+  // Komplain datang dari chat customer, yang di mode kantor tidak dilayani di sini
+  ...(kantor ? [] : [
+    'komplain : komplain yang belum selesai',
+    'balas <no komplain> <pesan>',
+    'selesai <no komplain>',
+  ]),
   'biaya : pengeluaran outlet yang menunggu persetujuan',
   'setuju <no biaya> / tolak <no biaya> <alasan>',
   'menipis : bahan yang hampir habis per outlet',
   'laporan [harian|mingguan|bulan ini|bulanan|triwulan] : file untuk NotebookLM',
 ].join('\n');
+
+const CATATAN_KANTOR = '_Hanya pesanan yang tercatat lunas di bot pemesanan resto. Yang tidak lewat bot tidak terhitung._';
 
 function buatAlurPusat(toko) {
   const { db, config, petaOutlet } = toko;
@@ -47,6 +52,16 @@ function buatAlurPusat(toko) {
     const aktif = data.filter((d) => d.r.buka || d.r.masuk || d.r.komplain || d.r.mendatang);
     const belum = data.filter((d) => !d.r.buka).map((d) => d.o.kode);
     const total = data.reduce((s, d) => s + d.r.omzet, 0);
+    if (config.kantor) {
+      return [
+        `📊 *Penjualan tercatat, ${toko.hariIni()}*`,
+        `Omzet: ${rp(total)}`,
+        '',
+        ...data.map(({ o, r }) => `*${o.kode}* ${o.nama}: ${r.selesai} pesanan lunas | ${rp(r.omzet)}`),
+        '',
+        CATATAN_KANTOR,
+      ].join('\n');
+    }
     return [
       `📊 *Penjualan tercatat, ${toko.hariIni()}*`,
       `Outlet buka: ${buka.length}/${data.length} | Omzet: ${rp(total)}`,
@@ -73,18 +88,18 @@ function buatAlurPusat(toko) {
     const r = ringkas(o.kode);
     const daftar = db.prepare('SELECT * FROM pesanan WHERE tanggal_ambil = ? AND outlet = ? ORDER BY nomor DESC LIMIT 15').all(toko.hariIni(), o.kode);
     return [
-      `*${o.nama}* ${r.buka ? '🟢 buka' : '🔴 tidak buka'}`,
+      config.kantor ? `*${o.nama}*` : `*${o.nama}* ${r.buka ? '🟢 buka' : '🔴 tidak buka'}`,
       `Omzet: ${rp(r.omzet)} | selesai ${r.selesai} | berjalan ${r.berjalan} | batal ${r.batal}`,
       r.habis.length ? `Habis: ${r.habis.map((id) => toko.petaMenu.get(id)?.nama || id).join(', ')}` : '',
       r.mendatang ? `Pre-order hari mendatang: ${r.mendatang}` : '',
-      ...daftar.map((p) => `${kode(p.nomor)} ${p.status} ${rp(p.total)}`),
+      ...daftar.map((p) => (config.kantor ? `${kode(p.nomor)} ${p.nama} ${rp(p.total)}` : `${kode(p.nomor)} ${p.status} ${rp(p.total)}`)),
     ].filter(Boolean).join('\n');
   }
 
   function balasKomplain(id, pesan, aktor) {
     const k = db.prepare('SELECT * FROM komplain WHERE id = ?').get(id);
     if (!k || !pesan) return false;
-    toko.kirim(k.jid, `💬 Kantor pusat Roscik: ${pesan}`);
+    toko.kirim(k.jid, `💬 Kantor pusat ${config.menu.merek}: ${pesan}`);
     toko.catat(aktor, 'BALAS_KOMPLAIN', k.pesanan_id, `${k.id}: ${pesan}`);
     return true;
   }
@@ -156,7 +171,8 @@ function buatAlurPusat(toko) {
 
     // Perintah yang salah ketik dijawab daftar perintah, supaya tidak dikira sudah dijalankan oleh AI
     if (bolehTanya && t && !media && !/^(setuju|tolak|balas|selesai|laporan|bantuan|help|menu)\b/.test(t)) return { tanya: asli };
-    return balas(bolehTanya ? `${BANTUAN}\n\nPertanyaan lain boleh langsung ditulis, dijawab AI.` : BANTUAN);
+    const daftarPerintah = bantuan(config.kantor);
+    return balas(bolehTanya ? `${daftarPerintah}\n\nPertanyaan lain boleh langsung ditulis, dijawab AI.` : daftarPerintah);
   }
 
   return { tangani, ringkas, balasKomplain, tutupKomplain };

@@ -9,7 +9,7 @@ const { bukaDb } = require('./db');
 const { buatApp } = require('./app');
 const { buatWeb } = require('./web/server');
 
-const outlet = muatConfig({}).outlet;
+const outlet = muatConfig({ DATA_DIR: process.env.DATA_DIR }).outlet;
 const nomorKasir = (i) => `6280000001${String(i).padStart(2, '0')}`;
 const PUSAT = '628000000900';
 const CUSTOMER = '628000000500';
@@ -55,7 +55,8 @@ Mulai dengan: /k CTH1  lalu  buka  lalu  /c  lalu  halo
 
 async function main() {
   console.log(PETUNJUK);
-  const web = config.web && buatWeb({ toko: app.toko, pusat: app.pusat, dataOutlet: app.dataOutlet, config });
+  if (config.kantor) console.log('Mode kantor: chat sebagai customer diabaikan. Pakai /p dan /k, dan /tugas untuk menarik penjualan.');
+  const web = config.web && buatWeb({ toko: app.toko, pusat: app.pusat, dataOutlet: app.dataOutlet, config, sumber: app.sumber });
   if (web) web.listen(config.web.port, config.web.host, () => console.log(`Web pusat: http://localhost:${config.web.port}  (password: ${config.web.password})`));
   const rl = readline.createInterface({ input: process.stdin });
   const tanda = () => process.stdout.write(`\n[${namaJid.get(aktif)}]> `);
