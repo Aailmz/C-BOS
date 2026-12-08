@@ -19,6 +19,7 @@ const config = require('./config');
 const nota = require('./nota');
 const agent = require('./agent');
 const perintah = require('./perintah_kasir');
+const bridge = require('./bridge');
 
 let sock;
 
@@ -452,6 +453,27 @@ async function prosesPesan(sender, message, gabungan = {}) {
   if (!text && !media) return; // reaksi, protokol, dll: diabaikan diam-diam
 
   const operator = db.isOperator(sender);
+
+  // Opsional: teruskan pesan Manager/Owner ke back office (cbos-banjoemas) lewat bridge lokal (1 nomor WA)
+  if (process.env.BRIDGE_BACKOFFICE_URL && process.env.BRIDGE_SECRET) {
+    const ditanganiBackOffice = await bridge.teruskanKeBackOffice({
+      url: process.env.BRIDGE_BACKOFFICE_URL,
+      secret: process.env.BRIDGE_SECRET,
+      pesan: {
+        id: message.key?.id,
+        jid: sender,
+        nomorLain: [message.key?.remoteJid, message.key?.remoteJidAlt, message.key?.senderPn].filter(Boolean),
+        teks: text,
+        media: isi.imageMessage ? 'gambar' : isi.stickerMessage ? 'stiker' : media,
+        hanyaJikaPerintahBackOffice: operator,
+      },
+      unduhFoto: isi.imageMessage
+        ? () => downloadMediaMessage(message, 'buffer', {}, { logger: LOGGER_DIAM, reuploadRequest: sock.updateMediaMessage })
+        : null,
+    });
+    if (ditanganiBackOffice) return;
+  }
+
   if (operator) {
     // Alur foto QR (dormant, QRIS belum dipakai) hanya berlaku kalau memang ada permintaan QR yang menunggu
     const alurQr = db.getPermintaanQrMenunggu().length > 0 || !!db.getPendingState(sender, 'qr_foto');
@@ -1323,6 +1345,22 @@ config.cekEnvReservasi();
 
 if (!db.getInfoResto('aturan_layanan')) {
   console.log('⚠️  info_resto kosong. Jalankan "node seed.js" supaya aturan layanan dan catatan alergen masuk ke prompt.');
+}
+
+if (require.main === module && process.env.BRIDGE_PORT && process.env.BRIDGE_SECRET) {
+  bridge.mulaiBridge({
+    port: process.env.BRIDGE_PORT,
+    secret: process.env.BRIDGE_SECRET,
+    getStatusWa: () => !!sock?.user,
+    kirimPesan,
+    kirimGambarBuffer: async (jid, buffer, caption, ext) => {
+      if (ext === '.webp') {
+        await sock.sendMessage(jid, { sticker: buffer });
+      } else {
+        await sock.sendMessage(jid, { image: buffer, caption: caption || undefined });
+      }
+    },
+  });
 }
 
 startBot();
