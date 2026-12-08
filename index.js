@@ -137,7 +137,7 @@ async function cekTiketBelumDikonfirmasi() {
     && Date.now() - new Date(p.tiket_pengingat_at || p.tiket_dikirim_at).getTime() >= menit * 60 * 1000);
   if (jatuhTempo.length === 0) return;
   for (const p of jatuhTempo) db.catatPengingatTiket(p.id);
-  await agent.kirimTiketKeKasir({ kirimPesan }, `⏳ ${perintah.teksBelumDikonfirmasi(jatuhTempo)}`, jatuhTempo.map((p) => p.id), { antreUlang: false });
+  await agent.kirimTiketKeKasir({ kirimPesan }, `⏳ ${perintah.teksBelumDikonfirmasi(jatuhTempo)}`, jatuhTempo.map((p) => p.id), { antreUlang: false, peran: 'dapur' });
 }
 
 // Customer pre-order tidak menjawab "jadi datang?" padahal jamnya sudah dekat: kasir yang memutuskan
@@ -548,7 +548,7 @@ async function teruskanBuktiTransfer(jid, message, isi) {
     const kiriman = isi.imageMessage
       ? { image: buffer, caption }
       : { document: buffer, mimetype: isi.documentMessage.mimetype || 'application/pdf', fileName: isi.documentMessage.fileName || 'bukti-transfer', caption };
-    for (const op of db.getAllOperators()) {
+    for (const op of db.getOperatorsUntuk('kasir')) {
       const res = await sock.sendMessage(op.jid, kiriman).catch((err) => {
         console.error(`❌ Gagal teruskan bukti ke ${op.jid}:`, err.message);
         return null;
@@ -966,6 +966,15 @@ async function handleOperatorMessage(jid, teksAsli, kutipan = {}) {
     db.simpanChatHistory(jid, 'user', text);
     await kirimPesan(jid, cepat);
     db.simpanChatHistory(jid, 'assistant', cepat);
+    return;
+  }
+
+  // Nomor dapur tidak diberi akses AI operator penuh (lunas, booking, broadcast, dll.)
+  if (db.isDapur(jid)) {
+    const balasanDapur = `Maaf, perintah dapur cukup pakai format singkat ya:\n\n${perintah.BANTUAN_DAPUR}`;
+    db.simpanChatHistory(jid, 'user', text);
+    await kirimPesan(jid, balasanDapur);
+    db.simpanChatHistory(jid, 'assistant', balasanDapur);
     return;
   }
 

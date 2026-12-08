@@ -191,25 +191,25 @@ function siapkanTanyaLanjut(pesanan) {
   ].join('\n');
 }
 
-// Kirim ke SEMUA kasir. Mengembalikan [{ jid, id }] (id pesan WA) supaya balasan "reply" bisa dipetakan.
+// Kirim ke operator sesuai peran ('kasir' | 'dapur' | 'semua'). Mengembalikan [{ jid, id }] supaya balasan "reply" bisa dipetakan.
 // Kiriman yang gagal (WA putus) masuk antrean dan dikirim ulang oleh timer, kecuali pemanggil punya cara ulang sendiri.
-async function kirimKeSemuaKasir(konteks, pesan, { kecuali = null, antreUlang = true } = {}) {
+async function kirimKeSemuaKasir(konteks, pesan, { kecuali = null, antreUlang = true, peran = 'kasir' } = {}) {
   const hasil = [];
-  for (const op of db.getAllOperators()) {
+  for (const op of db.getOperatorsUntuk(peran)) {
     if (op.jid === kecuali) continue;
     try {
       const res = await konteks.kirimPesan(op.jid, pesan);
-      db.simpanChatHistory(op.jid, 'assistant', pesan); // supaya balasan kasir punya konteks di histori
+      db.simpanChatHistory(op.jid, 'assistant', pesan); // supaya balasan staf punya konteks di histori
       hasil.push({ jid: op.jid, id: res?.key?.id || null });
     } catch (err) {
-      console.error(`❌ Gagal kirim ke kasir ${op.jid}:`, err.message);
+      console.error(`❌ Gagal kirim ke ${op.role || 'kasir'} ${op.jid}:`, err.message);
       if (antreUlang) db.tambahAntreanKasir(op.jid, pesan);
     }
   }
   return hasil;
 }
 
-// Pesan ke kasir tentang pesanan tertentu: id pesan WA dicatat supaya reply-nya dikenali
+// Pesan ke staf tentang pesanan tertentu: id pesan WA dicatat supaya reply-nya dikenali
 async function kirimTiketKeKasir(konteks, pesan, pesananIds, opsi) {
   const terkirim = await kirimKeSemuaKasir(konteks, pesan, opsi);
   for (const t of terkirim) db.catatPesanTiket(t.id, pesananIds);
@@ -225,13 +225,14 @@ function mintaKonfirmasiTiket(pesanan) {
 
 function sebutKasir(jid) {
   const op = db.getAllOperators().find((o) => o.jid === jid);
-  return op?.nama || `kasir ...${String(jid || '').split('@')[0].slice(-4)}`;
+  const label = op?.role === 'dapur' ? 'dapur' : 'kasir';
+  return op?.nama || `${label} ...${String(jid || '').split('@')[0].slice(-4)}`;
 }
 
-// Tindakan satu kasir dikabarkan ke kasir lain supaya tidak dikerjakan dua kali
-async function kabariKasirLain(konteks, teks) {
+// Tindakan satu staf dikabarkan ke staf lain supaya tidak dikerjakan dua kali
+async function kabariKasirLain(konteks, teks, { peran = 'kasir' } = {}) {
   if (!konteks?.jid || !db.isOperator(konteks.jid)) return;
-  await kirimKeSemuaKasir(konteks, `👥 ${teks} (oleh ${sebutKasir(konteks.jid)})`, { kecuali: konteks.jid });
+  await kirimKeSemuaKasir(konteks, `👥 ${teks} (oleh ${sebutKasir(konteks.jid)})`, { kecuali: konteks.jid, peran });
 }
 
 const sebutCustomer = (c, jid) => [c.sapaan, c.nama].filter(Boolean).join(' ') || (jid ? jid.split('@')[0] : '-');
@@ -1185,10 +1186,13 @@ const TOOLS_OPERATOR = [
     type: 'function',
     function: {
       name: 'tambah_operator',
-      description: 'Tambahkan nomor WA baru sebagai kasir/operator. HANYA operator utama yang bisa.',
+      description: 'Tambahkan nomor WA baru sebagai kasir atau dapur. HANYA operator utama yang bisa.',
       parameters: {
         type: 'object',
-        properties: { nomor: { type: 'string', description: 'Nomor WA, format angka saja.' } },
+        properties: {
+          nomor: { type: 'string', description: 'Nomor WA, format angka saja.' },
+          role: { type: 'string', enum: ['kasir', 'dapur'], description: 'Peran: "kasir" (default) atau "dapur" (hanya terima tiket masak & stok).' },
+        },
         required: ['nomor'],
       },
     },
@@ -2633,7 +2637,8 @@ async function laporGantiMenuKeKasir(konteks, pesanan, itemLama, menuBaru, infoS
   await kirimTiketKeKasir(
     konteks,
     [`🔄 GANTI MENU -- Pesanan ${nomorPesanan(pesanan)} (meja ${pesanan.nomor_meja || '-'}, ${customer.nama || 'customer'})\n${itemLama.nama_snapshot} -> ${menuBaru.nama}${itemLama.tipe === 'TAKE_AWAY' ? ' [TAKE AWAY]' : ''}\n${infoSelisihTeks}`, ...konfirmasi].join('\n'),
-    [pesanan.id]
+    [pesanan.id],
+    { peran: 'semua' }
   );
 }
 
@@ -2669,7 +2674,8 @@ async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK'
     baris.push(`Kalau ada menu kosong, balas: "habis <menu> ${acuan}"`);
     if (!lunas) baris.push(`Kalau sudah dibayar, balas: "${acuan} udah bayar"`);
 
-    const terkirim = await kirimTiketKeKasir(konteks, baris.join('\n'), [pesanan.id], { kecuali: lunas ? null : konteks.jid });
+    const peran = lunas ? 'dapur' : 'semua';
+    const terkirim = await kirimTiketKeKasir(konteks, baris.join('\n'), [pesanan.id], { kecuali: lunas ? null : konteks.jid, peran });
     return terkirim.length;
   } catch (err) {
     console.error('❌ Gagal kirim tiket ke staf:', err.message);
@@ -3160,7 +3166,7 @@ async function eksekusiKonfirmasiKedatangan({ nomor_meja, nama }, konteks) {
       sudahDimasak ? 'Sudah dimasak sebelumnya, siap disajikan.' : 'Belum dikonfirmasi sebelumnya: MULAI MASAK sekarang.',
       ...ringkasItemStaf(p.id),
       ...konfirmasi,
-    ].join('\n'), [p.id]);
+    ].join('\n'), [p.id], { peran: 'semua' });
   }
   const nomorPreOrder = preOrder.map(nomorPesanan);
 
@@ -3653,7 +3659,7 @@ async function eksekusiJadwalKedatangan({ aksi, jam_baru }, konteks) {
         `Customer konfirmasi tetap sampai jam ${p.jam_datang}.`,
         ...ringkasItemStaf(p.id),
         ...konfirmasi,
-      ].join('\n'), [p.id]);
+      ].join('\n'), [p.id], { peran: 'semua' });
     }
     return {
       sukses: true,
@@ -3675,7 +3681,7 @@ async function eksekusiJadwalKedatangan({ aksi, jam_baru }, konteks) {
           ? `Sudah sempat dikonfirmasi/dimasak. Pesanan masih tercatat di tagihan: kasir putuskan ditagih atau tidak (kalau tidak, balas "batalkan pesanan ${p.no_harian}").`
           : 'Belum dimasak, JANGAN dimasak. Pesanan dibatalkan, tidak ada tagihan.',
         ...ringkasItemStaf(p.id),
-      ].join('\n'), [p.id]);
+      ].join('\n'), [p.id], { peran: 'semua' });
     }
     return {
       sukses: true,
@@ -3703,7 +3709,7 @@ async function eksekusiJadwalKedatangan({ aksi, jam_baru }, konteks) {
         dekat ? `Sekarang jam ${formatJam(menit)}, sudah dekat: MULAI MASAK.` : `Jadi jam ${formatJam(menit)}. Tahan dulu, Kang Bawor akan konfirmasi 30 menit sebelumnya.`,
         ...ringkasItemStaf(p.id),
         ...konfirmasi,
-      ].join('\n'), [p.id]);
+      ].join('\n'), [p.id], { peran: 'semua' });
     }
     db.setLayanan(konteks.jid, { rencana: formatJam(menit) });
     return {
@@ -4598,7 +4604,7 @@ async function eksekusiUpdateStatusMenu({ teks_mentah }, konteks) {
     db.setMenuTersedia(p.menu.id, p.tersedia);
   }
   if (hasil.perubahan.length > 0) {
-    await kabariKasirLain(konteks, `Stok: ${hasil.perubahan.map((p) => `${p.menu.nama} ${p.tersedia ? 'tersedia lagi' : 'habis'}`).join(', ')}`);
+    await kabariKasirLain(konteks, `Stok: ${hasil.perubahan.map((p) => `${p.menu.nama} ${p.tersedia ? 'tersedia lagi' : 'habis'}`).join(', ')}`, { peran: 'semua' });
   }
 
   return {
@@ -4753,11 +4759,12 @@ async function eksekusiLihatStatistikHarian() {
   };
 }
 
-async function eksekusiTambahOperator({ nomor }, konteks) {
+async function eksekusiTambahOperator({ nomor, role }, konteks) {
   if (!db.isOperatorUtama(konteks.jid)) return { sukses: false, pesan: 'Hanya operator utama yang bisa menambah operator.' };
   const nomorBersih = nomorWa(nomor);
-  const berhasil = db.tambahOperator(`${nomorBersih}@s.whatsapp.net`);
-  return { sukses: berhasil, pesan: berhasil ? `${nomorBersih} berhasil ditambah sebagai operator.` : `${nomorBersih} sudah jadi operator.` };
+  const roleBersih = role === 'dapur' ? 'dapur' : 'kasir';
+  const berhasil = db.tambahOperator(`${nomorBersih}@s.whatsapp.net`, null, roleBersih);
+  return { sukses: berhasil, pesan: berhasil ? `${nomorBersih} berhasil ditambah sebagai ${roleBersih}.` : `${nomorBersih} sudah terdaftar sebagai operator.` };
 }
 
 async function eksekusiHapusOperator({ nomor }, konteks) {
