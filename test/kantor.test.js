@@ -1,0 +1,242 @@
+// Mode kantor: back office untuk resto yang pemesanannya ditangani bot lain, dengan penjualan ditarik dari sana.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Database = require('better-sqlite3');
+const { imporMenu } = require('../alat/impor_menu');
+const { muatConfig } = require('../src/config');
+const { buatStok } = require('../src/stok');
+const { buatLaporan } = require('../src/laporan');
+const { buatWeb } = require('../src/web/server');
+const { buat, jid, CUST, PUSAT } = require('./bantu');
+
+const MANAGER = jid('628222000001');
+const PASSWORD = 'rahasia-sekali-123';
+
+const MENU_SUMBER = {
+  kategori: [{ id: 'sate', nama: 'Sate', jenis: 'makanan' }, { id: 'teh', nama: 'Teh', jenis: 'minuman' }],
+  item: [
+    { id: 'sate_ayam', nama: 'Sate Ayam', jenis: 'makanan', kategori: 'sate', pilihan: [], varian: [{ sku: 'sate_ayam__penuh', label: '1 porsi', harga: 55000 }, { sku: 'sate_ayam__setengah', label: '1/2 porsi', harga: 30000 }] },
+    { id: 'es_teh', nama: 'Es Teh', jenis: 'minuman', kategori: 'teh', pilihan: [{ nama: 'Gula', opsi: ['ya', 'tidak'] }], varian: [{ sku: 'es_teh', label: 'Reguler', harga: 10000 }] },
+  ],
+};
+const INFO = { nama_resto: 'Warung Uji & Kopi', alamat: 'Jl. Contoh No. 1, Cikini, Jakarta Pusat 10330', pajak: { ppn_persen: 10 } };
+
+// tutup: yang harus ditutup dulu, karena Windows tidak bisa menghapus file yang masih terbuka
+function folderUji(t, tutup = []) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kantor-uji-'));
+  t.after(() => {
+    tutup.forEach((f) => f());
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  fs.mkdirSync(path.join(dir, 'data_menu'));
+  fs.writeFileSync(path.join(dir, 'data_menu', 'menu.json'), JSON.stringify(MENU_SUMBER));
+  fs.writeFileSync(path.join(dir, 'data_menu', 'info_resto.json'), JSON.stringify(INFO));
+  imporMenu({ asal: dir, tujuan: path.join(dir, 'data'), kodeOutlet: 'BNJ' });
+  return dir;
+}
+
+// Tiruan database bot pemesanan, secukupnya kolom yang dibaca
+function dbSumber(file) {
+  const db = new Database(file);
+  db.exec(`CREATE TABLE pesanan (id INTEGER PRIMARY KEY, status TEXT, nomor_meja TEXT, no_harian INTEGER, subtotal INTEGER, ppn INTEGER,
+      grand_total INTEGER, total_dibayar INTEGER, created_at TEXT, paid_at TEXT);
+    CREATE TABLE pesanan_item (id INTEGER PRIMARY KEY AUTOINCREMENT, pesanan_id INTEGER, menu_id TEXT, varian_sku TEXT, nama_snapshot TEXT,
+      qty INTEGER, harga_satuan_snapshot INTEGER, status_item TEXT DEFAULT 'AKTIF');`);
+  return db;
+}
+
+// Jam di sumber memakai UTC. SIANG pada rangka uji = 2026-12-06 05:00 UTC.
+function pesanSumber(db, { id, status = 'SELESAI', meja = '5', dibayar = '2026-12-06 04:30:00', item = [['sate_ayam', 'sate_ayam__penuh', 'Sate Ayam', 2, 55000]] }) {
+  const subtotal = item.reduce((s, i) => s + i[3] * i[4], 0);
+  const total = subtotal + subtotal / 10;
+  db.prepare('INSERT INTO pesanan VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, status, meja, id, subtotal, subtotal / 10, total, status === 'SELESAI' ? total : null, '2026-12-06 04:00:00', status === 'SELESAI' ? dibayar : null);
+  for (const i of item) db.prepare('INSERT INTO pesanan_item (pesanan_id, menu_id, varian_sku, nama_snapshot, qty, harga_satuan_snapshot) VALUES (?, ?, ?, ?, ?, ?)').run(id, ...i);
+}
+
+function siapkan(t, { env = {}, sumber = true } = {}) {
+  const tutup = [];
+  const dir = folderUji(t, tutup);
+  const file = path.join(dir, 'sumber.db');
+  const asal = dbSumber(file);
+  tutup.push(() => asal.close());
+  const w = buat({
+    env: { MODE: 'kantor', KASIR: 'BNJ:08222000001', ...(sumber ? { SUMBER_PENJUALAN: file } : {}), ...env },
+    dirData: path.join(dir, 'data'),
+    buka: [],
+  });
+  const stok = buatStok(w.app.toko);
+  const outbox = () => w.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n;
+  return { ...w, dir, file, asal, stok, outbox };
+}
+
+// Resep: Sate Ayam 1 porsi memakai 1 ayam, setengah porsi memakai setengahnya
+function pasangResep(w) {
+  w.stok.simpanBahan([{ nama: 'Ayam', satuan: 'potong', harga: '10000', aktif: true }]);
+  const [ayam] = w.stok.daftarBahan();
+  const menu = (sku) => w.config.menu.item.find((m) => m.sku === sku).id;
+  assert.equal(w.stok.simpanResep(menu('sate_ayam__penuh'), [{ kunci: menu('sate_ayam__penuh'), bahanId: ayam.id, qty: '1' }]), null);
+  assert.equal(w.stok.simpanResep(menu('sate_ayam__setengah'), [{ kunci: menu('sate_ayam__setengah'), bahanId: ayam.id, qty: '0,5' }]), null);
+  w.stok.hitung({ outlet: 'BNJ', isian: [[ayam.id, '50']], oleh: 'uji' });
+  return () => w.stok.keadaan('BNJ')[0].stok;
+}
+
+test('impor menu: satu baris per varian, id tetap saat diulang, outlet yang sudah diubah tidak ditimpa', (t) => {
+  const dir = folderUji(t);
+  const tujuan = path.join(dir, 'data');
+  const config = muatConfig({}, tujuan);
+  assert.equal(config.menu.merek, 'Warung Uji & Kopi');
+  assert.equal(config.menu.pajakPersen, 10);
+  assert.deepEqual(config.menu.item.map((m) => [m.id, m.nama, m.kategori]), [
+    ['M1', 'Sate Ayam (1 porsi)', 'alacarte'], ['M2', 'Sate Ayam (1/2 porsi)', 'alacarte'], ['M3', 'Es Teh', 'minum'],
+  ]);
+  assert.deepEqual([config.outlet[0].kode, config.outlet[0].kota, config.outlet[0].area], ['BNJ', 'Jakarta Pusat', 'Cikini']);
+
+  fs.writeFileSync(path.join(tujuan, 'outlet.json'), JSON.stringify({ outlet: [{ ...config.outlet[0], nama: 'Nama Diubah' }] }));
+  const baru = { ...MENU_SUMBER, item: [{ id: 'mendoan', nama: 'Mendoan', jenis: 'makanan', kategori: 'sate', varian: [{ sku: 'mendoan', label: 'Reguler', harga: 33000 }] }, MENU_SUMBER.item[0]] };
+  fs.writeFileSync(path.join(dir, 'data_menu', 'menu.json'), JSON.stringify(baru));
+  const hasil = imporMenu({ asal: dir, tujuan, kodeOutlet: 'BNJ' });
+  const lagi = muatConfig({}, tujuan);
+  const id = Object.fromEntries(lagi.menu.item.map((m) => [m.sku, m.id]));
+  assert.deepEqual(id, { mendoan: 'M4', sate_ayam__penuh: 'M1', sate_ayam__setengah: 'M2', es_teh: 'M3' });
+  assert.equal(hasil.hilang, 1);
+  assert.equal(lagi.outlet[0].nama, 'Nama Diubah');
+});
+
+test('pengaturan yang bisa membuat penjualan terhitung dua kali ditolak', () => {
+  assert.throws(() => muatConfig({ SUMBER_PENJUALAN: 'x.db' }), /MODE=kantor/);
+  assert.throws(() => muatConfig({ MODE: 'kantor', SUMBER_PENJUALAN: 'x.db', SUMBER_OUTLET: 'TIDAKADA' }), /tidak ada/);
+  assert.throws(() => muatConfig({ MODE: 'kantoran' }), /MODE/);
+  const sah = { MODE: 'kantor', SUMBER_PENJUALAN: 'x.db' };
+  assert.equal(muatConfig({ ...sah, SUMBER_MULAI: '2026-12-01' }).sumber.mulai, '2026-12-01');
+  assert.throws(() => muatConfig({ ...sah, SUMBER_MULAI: '1 Des' }), /SUMBER_MULAI/);
+});
+
+test('chat selain manager dan pusat tidak dibalas dan tidak disimpan', async (t) => {
+  const w = siapkan(t);
+  assert.equal(await w.kirim(CUST, 'halo, mau pesan'), '');
+  await w.kirim(CUST, '', { media: 'gambar', gambar: 'x.jpg' });
+  assert.equal(w.outbox(), 0);
+  assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM riwayat').get().n, 0);
+});
+
+test('manager: biaya dan menipis jalan, perintah pesanan tidak ada', async (t) => {
+  const w = siapkan(t);
+  assert.match(await w.kirim(MANAGER, 'buka'), /Perintah manager/);
+  assert.match(await w.kirim(MANAGER, 'menipis'), /Tidak ada bahan yang menipis/);
+  assert.match(await w.kirim(MANAGER, 'biaya'), /foto notanya/);
+  await w.kirim(MANAGER, '', { media: 'gambar', gambar: 'nota.jpg' });
+  assert.match(await w.banyak(MANAGER, '3', '25000', 'gas', 'ya'), /Terkirim ke pusat/);
+  const bantuan = await w.kirim(PUSAT, 'bantuan');
+  assert.match(bantuan, /rekap/);
+  assert.doesNotMatch(bantuan, /komplain/);
+});
+
+test('penjualan lunas ditarik sekali, memotong stok, dan hanya sejak tanggal mulai', (t) => {
+  const w = siapkan(t);
+  const sisa = pasangResep(w);
+  pesanSumber(w.asal, { id: 1, dibayar: '2026-12-01 05:00:00' }); // sebelum disambungkan
+  pesanSumber(w.asal, { id: 2 });
+  pesanSumber(w.asal, { id: 3, status: 'OPEN_BILL' });
+  w.tugas();
+  w.tugas();
+
+  const daftar = w.db.prepare('SELECT * FROM pesanan').all();
+  assert.equal(daftar.length, 1);
+  const p = daftar[0];
+  assert.deepEqual([p.outlet, p.nomor, p.nama, p.status, p.metode, p.kanal], ['BNJ', 2, 'Meja 5', 'DIAMBIL', 'WAITER', 'KASIR']);
+  assert.deepEqual([p.subtotal, p.pajak, p.total], [110000, 11000, 121000]);
+  assert.deepEqual([p.tanggal, p.tanggal_ambil, p.jam_ambil], ['2026-12-06', '2026-12-06', '11:30']);
+  assert.equal(w.db.prepare('SELECT nama FROM pesanan_item').get().nama, 'Sate Ayam (1 porsi)');
+  assert.equal(sisa(), 48);
+
+  // Yang tadinya belum dibayar masuk sesudah lunas
+  w.asal.prepare("UPDATE pesanan SET status = 'SELESAI', total_dibayar = grand_total, paid_at = '2026-12-06 04:59:00' WHERE id = 3").run();
+  w.tugas();
+  assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM pesanan').get().n, 2);
+  assert.equal(sisa(), 46);
+});
+
+test('perubahan sesudah lunas ikut: item diganti, lalu dibatalkan', (t) => {
+  const w = siapkan(t);
+  const sisa = pasangResep(w);
+  pesanSumber(w.asal, { id: 1 });
+  w.tugas();
+  assert.equal(sisa(), 48);
+
+  w.asal.prepare("UPDATE pesanan_item SET varian_sku = 'sate_ayam__setengah', qty = 1, harga_satuan_snapshot = 30000").run();
+  // Seperti aslinya: tagihan dihitung ulang, uang yang pernah diterima tidak diubah
+  w.asal.prepare('UPDATE pesanan SET subtotal = 30000, ppn = 3000, grand_total = 33000').run();
+  w.tugas();
+  assert.deepEqual(w.db.prepare('SELECT subtotal, pajak, total FROM pesanan').get(), { subtotal: 30000, pajak: 3000, total: 33000 });
+  assert.equal(sisa(), 49.5);
+
+  w.asal.prepare("UPDATE pesanan SET status = 'DIBATALKAN'").run();
+  w.tugas();
+  assert.equal(w.db.prepare('SELECT status FROM pesanan').get().status, 'BATAL');
+  assert.equal(sisa(), 50);
+});
+
+test('menu yang belum diimpor tetap terhitung, dan sumber yang rusak tidak menghentikan tugas lain', (t) => {
+  const w = siapkan(t);
+  pesanSumber(w.asal, { id: 1, item: [['menu_baru', 'menu_baru', 'Menu Baru', 1, 20000]] });
+  w.tugas();
+  assert.deepEqual(w.db.prepare('SELECT menu_id, nama FROM pesanan_item').get(), { menu_id: 'menu_baru', nama: 'Menu Baru' });
+
+  w.asal.exec('ALTER TABLE pesanan RENAME TO pesanan_x');
+  const asli = console.error;
+  let pesan = '';
+  console.error = (...x) => { pesan += x.join(' '); };
+  t.after(() => { console.error = asli; });
+  assert.doesNotThrow(() => w.tugas());
+  assert.match(pesan, /Sumber penjualan/);
+  assert.match(w.app.sumber.galat(), /pesanan/);
+});
+
+test('rekap dan laporan memakai nama resto, tanpa bagian chat customer', async (t) => {
+  const w = siapkan(t);
+  pesanSumber(w.asal, { id: 1 });
+  w.tugas();
+  const rekap = await w.kirim(PUSAT, 'rekap');
+  assert.match(rekap, /Rp121\.000/);
+  assert.match(rekap, /1 pesanan lunas/);
+  const l = buatLaporan(w.app.toko).buat('harian');
+  assert.match(l.teks, /Laporan Warung Uji & Kopi/);
+  assert.equal(l.nama, 'warung-uji-kopi-harian-2026-12-06.md');
+  assert.doesNotMatch(l.teks, /Roscik|## Komplain|Pelanggan WhatsApp/);
+  assert.match(l.teks, /## Menu terlaris[\s\S]*Sate Ayam \(1 porsi\)/);
+});
+
+test('web: nama resto, menu chat disembunyikan, layar outlet hanya bahan', async (t) => {
+  const w = siapkan(t, { env: { WEB_PASSWORD: PASSWORD } });
+  pesanSumber(w.asal, { id: 1 });
+  w.tugas();
+  const server = buatWeb({ toko: w.app.toko, pusat: w.app.pusat, dataOutlet: w.app.dataOutlet, config: w.config, sumber: w.app.sumber, llmKonsul: null });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dasar = `http://127.0.0.1:${server.address().port}`;
+  const minta = (url, cookie, isi) => fetch(dasar + url, { redirect: 'manual', headers: { cookie }, ...(isi ? { method: 'POST', body: new URLSearchParams(isi) } : {}) });
+
+  const owner = (await minta('/login', '', { password: PASSWORD })).headers.get('set-cookie').split(';')[0];
+  const id = w.db.prepare('SELECT id FROM pesanan').get().id;
+  for (const url of ['/', '/cabang', '/outlet?kode=BNJ', '/transaksi', `/transaksi/detail?id=${id}`, '/analitik', '/stok', '/resep', '/biaya', '/laba', '/laporan', '/kelola', '/kelola/edit?kode=BNJ']) {
+    const res = await minta(url, owner);
+    assert.equal(res.status, 200, url);
+    const html = await res.text();
+    assert.match(html, /Warung Uji &amp; Kopi/, url);
+    assert.doesNotMatch(html, /Roscik|Ros<b>|href="\/(chat|komplain|rating|kiriman)[?"/]/, url);
+  }
+  assert.match(await (await minta('/', owner)).text(), /Penjualan ditarik dari bot pemesanan/);
+
+  const csrf = /name="csrf" value="([a-f0-9]+)"/.exec(await (await minta('/kelola/edit?kode=BNJ', owner)).text())[1];
+  await minta('/kelola/pin', owner, { csrf, kode: 'BNJ', pin: '482913' });
+  const masuk = await minta('/s/BNJ/masuk', '', { pin: '482913' });
+  assert.equal(masuk.headers.get('location'), '/s/BNJ/bahan');
+  const kru = masuk.headers.get('set-cookie').split(';')[0];
+  const layar = await (await minta('/s/BNJ/bahan', kru)).text();
+  assert.doesNotMatch(layar, /\/s\/BNJ\/(jual|dapur|pesanan)"/);
+  for (const url of ['/s/BNJ/jual', '/s/BNJ/dapur', '/s/BNJ/pesanan']) assert.equal((await minta(url, kru)).status, 404, url);
+});
