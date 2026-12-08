@@ -44,7 +44,8 @@ function dbSumber(file) {
   db.exec(`CREATE TABLE pesanan (id INTEGER PRIMARY KEY, status TEXT, nomor_meja TEXT, no_harian INTEGER, subtotal INTEGER, ppn INTEGER,
       grand_total INTEGER, total_dibayar INTEGER, created_at TEXT, paid_at TEXT);
     CREATE TABLE pesanan_item (id INTEGER PRIMARY KEY AUTOINCREMENT, pesanan_id INTEGER, menu_id TEXT, varian_sku TEXT, nama_snapshot TEXT,
-      qty INTEGER, harga_satuan_snapshot INTEGER, status_item TEXT DEFAULT 'AKTIF');`);
+      qty INTEGER, harga_satuan_snapshot INTEGER, status_item TEXT DEFAULT 'AKTIF');
+    CREATE TABLE operators (jid TEXT PRIMARY KEY, nama TEXT, is_utama INTEGER DEFAULT 0, role TEXT DEFAULT 'kasir', created_at TEXT DEFAULT CURRENT_TIMESTAMP);`);
   return db;
 }
 
@@ -239,4 +240,23 @@ test('web: nama resto, menu chat disembunyikan, layar outlet hanya bahan', async
   const layar = await (await minta('/s/BNJ/bahan', kru)).text();
   assert.doesNotMatch(layar, /\/s\/BNJ\/(jual|dapur|pesanan)"/);
   for (const url of ['/s/BNJ/jual', '/s/BNJ/dapur', '/s/BNJ/pesanan']) assert.equal((await minta(url, kru)).status, 404, url);
+
+  // Edit nomor Kasir & Dapur bot pemesanan langsung dari halaman /kelola/edit
+  const simpanStaf = await minta('/kelola/staf-bot', owner, {
+    csrf, kode: 'BNJ',
+    kasir_bot: '081234567890 Kasir 1\n081299998888 Kasir 2',
+    dapur_bot: '081355556666 Dapur',
+  });
+  assert.equal(simpanStaf.status, 303);
+  assert.equal(simpanStaf.headers.get('location'), '/kelola/edit?kode=BNJ&ok=staf');
+  const ops = w.asal.prepare('SELECT jid, nama, is_utama, role FROM operators ORDER BY is_utama DESC, role DESC, jid').all();
+  assert.deepEqual(ops, [
+    { jid: '6281234567890@s.whatsapp.net', nama: 'Kasir 1', is_utama: 1, role: 'kasir' },
+    { jid: '6281299998888@s.whatsapp.net', nama: 'Kasir 2', is_utama: 0, role: 'kasir' },
+    { jid: '6281355556666@s.whatsapp.net', nama: 'Dapur', is_utama: 0, role: 'dapur' },
+  ]);
+  const tolakDobel = await minta('/kelola/staf-bot', owner, {
+    csrf, kode: 'BNJ', kasir_bot: '081234567890', dapur_bot: '081234567890',
+  });
+  assert.equal(tolakDobel.status, 400);
 });
