@@ -142,6 +142,14 @@ function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR
     web = { password: env.WEB_PASSWORD, port: angka('WEB_PORT', 3100), host: env.WEB_HOST || '127.0.0.1' };
   }
 
+  // Opsional: pakai WhatsApp milik bot lain (mis. Kang Bawor) lewat bridge HTTP lokal, tanpa sesi Baileys sendiri
+  let bridge = null;
+  if (env.WA_BRIDGE_URL) {
+    const secret = String(env.WA_BRIDGE_SECRET || '').trim();
+    if (secret.length < 10) throw new Error('WA_BRIDGE_SECRET minimal 10 karakter jika WA_BRIDGE_URL diisi');
+    bridge = { url: String(env.WA_BRIDGE_URL).trim().replace(/\/+$/, ''), secret };
+  }
+
   const jedaBalas = Number(env.JEDA_BALAS_DETIK || 2);
   if (!(jedaBalas >= 0 && jedaBalas <= 30)) throw new Error('JEDA_BALAS_DETIK harus 0 sampai 30');
 
@@ -155,6 +163,7 @@ function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR
 
   return {
     web,
+    bridge,
     kantor,
     sumber: bacaSumber(env, kantor, outlet),
     menu,
