@@ -13,3 +13,4 @@ runtime/
 # QR pembayaran asli tidak ikut repo
 data/qr/*
 !data/qr/.gitkeep
+data-*/

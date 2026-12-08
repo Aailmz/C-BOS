@@ -64,6 +64,8 @@ function validasiMenu(menu) {
     dummy: !!menu.dummy,
     keteranganGrup: menu.keterangan_grup || {},
     gambarDaftar: menu.gambar_daftar || {},
+    // Nama usaha yang tampil di web, laporan, dan pesan pusat
+    merek: String(menu.merek || 'Roscik').trim().slice(0, 60),
   };
 }
 
@@ -95,12 +97,29 @@ function bacaKasir(teks, outlet) {
   return peta;
 }
 
-function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
+// Penjualan dibaca dari database bot pemesanan lain (mis. bot dine-in), tanpa pernah menulis ke sana
+function bacaSumber(env, kantor, outlet) {
+  if (!env.SUMBER_PENJUALAN) return null;
+  // Kalau bot ini juga mencatat penjualan sendiri, angkanya bisa terhitung dua kali
+  if (!kantor) throw new Error('SUMBER_PENJUALAN hanya boleh dipakai bersama MODE=kantor');
+  const tujuan = String(env.SUMBER_OUTLET || outlet[0].kode).trim().toUpperCase();
+  if (!outlet.some((o) => o.kode === tujuan)) throw new Error(`SUMBER_OUTLET: outlet ${tujuan} tidak ada di outlet.json`);
+  const mulai = String(env.SUMBER_MULAI || '').trim() || null;
+  if (mulai && !/^\d{4}-\d{2}-\d{2}$/.test(mulai)) throw new Error('SUMBER_MULAI harus berformat YYYY-MM-DD');
+  return { db: path.resolve(AKAR, env.SUMBER_PENJUALAN), outlet: tujuan, mulai };
+}
+
+// DATA_DIR: folder menu dan outlet kalau bukan data/, mis. untuk resto lain dari kode yang sama
+function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR || 'data')) {
   const menu = validasiMenu(bacaJson(path.join(dirData, 'menu.json')));
   const outlet = validasiOutlet(bacaJson(path.join(dirData, 'outlet.json')));
   const kasir = bacaKasir(env.KASIR, outlet);
   const pusat = new Set(String(env.PUSAT || '').split(',').map(normalisasiNomor).filter(Boolean));
   for (const n of pusat) if (kasir.has(n)) throw new Error(`Nomor ${n} tidak boleh jadi kasir sekaligus pusat`);
+  // MODE=kantor: back office saja. Chat customer tidak dibalas; penjualan datang dari bot lain.
+  const mode = String(env.MODE || '').trim().toLowerCase();
+  if (mode && mode !== 'kantor') throw new Error('MODE diisi "kantor" atau dikosongkan');
+  const kantor = mode === 'kantor';
 
   const angka = (nama, bawaan) => {
     const n = Number(env[nama] || bawaan);
@@ -136,6 +155,8 @@ function muatConfig(env = process.env, dirData = path.join(AKAR, 'data')) {
 
   return {
     web,
+    kantor,
+    sumber: bacaSumber(env, kantor, outlet),
     menu,
     // Isi pertama bahan dan resep; sesudah itu database yang berlaku (diubah dari web)
     resepAwal: fs.existsSync(path.join(dirData, 'resep.json')) ? bacaJson(path.join(dirData, 'resep.json')) : null,

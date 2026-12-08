@@ -101,6 +101,15 @@ CREATE TABLE IF NOT EXISTS mutasi_bahan (
 );
 CREATE INDEX IF NOT EXISTS idx_mutasi_stok ON mutasi_bahan (outlet, bahan_id);
 CREATE INDEX IF NOT EXISTS idx_mutasi_pesanan ON mutasi_bahan (pesanan_id);
+-- Penjualan yang disalin dari database bot pemesanan lain. sidik = isi terakhir, untuk mendeteksi perubahan.
+CREATE TABLE IF NOT EXISTS impor_pesanan (
+  sumber_id INTEGER NOT NULL,
+  sumber_dibuat TEXT NOT NULL,
+  pesanan_id INTEGER NOT NULL REFERENCES pesanan(id),
+  dibayar TEXT NOT NULL,
+  sidik TEXT NOT NULL,
+  PRIMARY KEY (sumber_id, sumber_dibuat)
+);
 CREATE TABLE IF NOT EXISTS pengaturan (
   kunci TEXT PRIMARY KEY,
   nilai TEXT NOT NULL
