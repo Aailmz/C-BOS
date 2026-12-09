@@ -293,6 +293,16 @@ db.exec(`
   )
 `);
 
+// Balasan ke customer yang gagal terkirim (WhatsApp sedang putus), dicoba lagi sebentar kemudian
+db.exec(`
+  CREATE TABLE IF NOT EXISTS antrean_balasan (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    jid TEXT NOT NULL,
+    pesan TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )
+`);
+
 // Konfirmasi tiket: kasir/dapur membalas "ok <nomor>". Yang belum dibalas diingatkan.
 tambahKolomJikaBelum('pesanan', 'tiket_dikirim_at', 'TEXT');                  // ISO, diisi saat ada yang harus dimasak
 tambahKolomJikaBelum('pesanan', 'tiket_dilihat_at', 'TEXT');
@@ -728,6 +738,22 @@ function getAntreanKasir() {
 
 function hapusAntreanKasir(id) {
   db.prepare('DELETE FROM antrean_kasir WHERE id = ?').run(id);
+}
+
+function tambahAntreanBalasan(jid, pesan) {
+  db.prepare('INSERT INTO antrean_balasan (jid, pesan, created_at) VALUES (?, ?, ?)').run(jid, pesan, new Date().toISOString());
+}
+
+function getAntreanBalasan() {
+  return db.prepare('SELECT * FROM antrean_balasan ORDER BY id').all();
+}
+
+function adaAntreanBalasan(jid) {
+  return !!db.prepare('SELECT 1 FROM antrean_balasan WHERE jid = ? LIMIT 1').get(jid);
+}
+
+function hapusAntreanBalasan(id) {
+  db.prepare('DELETE FROM antrean_balasan WHERE id = ?').run(id);
 }
 
 // ========== KONFIRMASI TIKET & PESAN MASUK ==========
@@ -1951,7 +1977,7 @@ module.exports = {
   setStatusCs, getStatusCs, getAllCustomerEskalasi,
   sedangEskalasi, sentuhEskalasi, getEskalasiKedaluwarsa, setTolakPromo, getPenerimaBroadcast, cariJid,
   getPreOrderBelumDijawab, tandaiPreOrderDilaporkan, getBookingAktif, getBookingPerluDiingatkan, tandaiBookingDiingatkan,
-  tambahAntreanKasir, getAntreanKasir, hapusAntreanKasir, getStokTersimpan, arsipkanMenu, pangkasVarianPilihan,
+  tambahAntreanKasir, getAntreanKasir, hapusAntreanKasir, tambahAntreanBalasan, getAntreanBalasan, adaAntreanBalasan, hapusAntreanBalasan, getStokTersimpan, arsipkanMenu, pangkasVarianPilihan,
   upsertKategori, getAllKategori, getKategoriById,
   upsertMenu, upsertVarian, upsertPilihan,
   getAllMenu, getMenuTersedia, getMenuById, getVarianBySku, setMenuTersedia,
