@@ -403,9 +403,9 @@ function teksRekapHarian(tanggal = hariOperasional()) {
   // 3. Pelanggan & Kepuasan
   const barisPelanggan = [];
   if (r.rating.jumlah > 0) {
-    barisPelanggan.push(`• Rating hari ini: ${angkaId(r.rating.rata_rata)} / 5 (dari ${r.rating.jumlah} tamu)`);
+    barisPelanggan.push(`• Kepuasan hari ini: ${r.rating.recommended}/${r.rating.jumlah} recommended (${r.rating.persen_recommended}%)${r.rating.tidak_recommended > 0 ? `, ${r.rating.tidak_recommended} tidak` : ''}`);
     for (const m of r.rating.masukan.slice(0, 2)) {
-      barisPelanggan.push(`  ↳ Masukan (${m.rating}/5): "${m.alasan}"`);
+      barisPelanggan.push(`  ↳ Masukan (${m.recommended ? 'Recommended' : 'Tidak recommended'}): "${m.alasan}"`);
     }
   }
   if (r.pelanggan_aktif > 0) {
