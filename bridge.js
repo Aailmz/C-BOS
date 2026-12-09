@@ -85,14 +85,36 @@ function buatServerBridge({ secret, getStatusWa, kirimPesan, kirimMedia }) {
 
 function mulaiBridge({ port, secret, getStatusWa, kirimPesan, kirimMedia }) {
   const p = Number(port);
-  if (!Number.isInteger(p) || p <= 0 || !secret || secret.length < 10) return null;
+  if (!Number.isInteger(p) || p <= 0) {
+    console.error(`❌ Bridge tidak dijalankan: BRIDGE_PORT "${port}" bukan nomor port.`);
+    return null;
+  }
+  if (!secret || secret.length < 10) {
+    console.error('❌ Bridge tidak dijalankan: BRIDGE_SECRET minimal 10 karakter.');
+    return null;
+  }
   const server = buatServerBridge({ secret, getStatusWa, kirimPesan, kirimMedia });
   server.on('error', (err) => console.error('❌ Bridge server gagal jalan (bot tetap jalan):', err.message));
   server.listen(p, '127.0.0.1', () => console.log(`🔗 WA Bridge lokal siap di http://127.0.0.1:${p}`));
   return server;
 }
 
+// Peringatan bridge paling sering sekali per menit, kecuali jenisnya berubah (mis. dari "mati" jadi "403")
 let terakhirWarn = 0;
+let jenisWarn = null;
+function peringatkan(jenis, teks) {
+  if (jenis === jenisWarn && Date.now() - terakhirWarn < 60 * 1000) return;
+  terakhirWarn = Date.now();
+  jenisWarn = jenis;
+  console.warn(teks);
+}
+const ALASAN_STATUS = {
+  302: 'back office versi lama, belum punya daftar nomor',
+  403: 'secret ditolak, samakan BRIDGE_SECRET di sini dengan WA_BRIDGE_SECRET back office',
+  404: 'alamat salah atau lewat proxy, BRIDGE_BACKOFFICE_URL harus langsung ke http://127.0.0.1:<port web back office>',
+  429: 'terkunci karena terlalu banyak secret salah, tunggu 15 menit',
+};
+const alasanStatus = (status) => ALASAN_STATUS[status] || `HTTP ${status}`;
 
 // Nomor WA jadi deretan angka berawalan 62, sama dengan normalisasiNomor di back office
 function nomorDigit(x) {
@@ -108,7 +130,7 @@ async function ambilNomorBackOffice({ url, secret, fetchImpl = fetch }) {
     redirect: 'manual',
     signal: AbortSignal.timeout(2500),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(alasanStatus(res.status));
   const data = await res.json();
   if (!Array.isArray(data?.nomor)) throw new Error('jawaban tidak dikenal');
   return [...new Set(data.nomor.map(nomorDigit).filter(Boolean))].sort();
@@ -140,7 +162,10 @@ async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetc
       body: JSON.stringify({ ...dasar, cekSaja: !!unduhFoto }),
       signal: AbortSignal.timeout(2500),
     });
-    if (!res1.ok) return hasil(false, true);
+    if (!res1.ok) {
+      peringatkan(`http-${res1.status}`, `⚠️  Bridge back office menolak pesan (${alasanStatus(res1.status)}). Bot tetap jalan.`);
+      return hasil(false, true);
+    }
     const data1 = await res1.json();
     if (!data1?.ditangani) return hasil(false);
     if (!unduhFoto) return hasil(true);
@@ -159,13 +184,12 @@ async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetc
       body: JSON.stringify({ ...dasar, cekSaja: false, gambarBase64 }),
       signal: AbortSignal.timeout(10000),
     });
-    return res2.ok ? hasil(true) : hasil(false, true);
+    if (res2.ok) return hasil(true);
+    peringatkan(`http-${res2.status}`, `⚠️  Bridge back office gagal menerima foto (${alasanStatus(res2.status)}).`);
+    return hasil(false, true);
   } catch (err) {
     // Back office sedang mati/restart: Kang Bawor tetap melayani customer/kasir seperti biasa
-    if (Date.now() - terakhirWarn > 60 * 1000) {
-      terakhirWarn = Date.now();
-      console.warn('⚠️  Bridge back office tidak terjangkau (bot tetap jalan):', err.message);
-    }
+    peringatkan('mati', `⚠️  Bridge back office tidak terjangkau (bot tetap jalan): ${err.message}`);
     return hasil(false, true);
   }
 }

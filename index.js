@@ -140,14 +140,21 @@ let nomorBackOffice = (() => {
   return Array.isArray(tersimpan) ? new Set(tersimpan) : null;
 })();
 
+let galatNomorBackOffice = null; // dicatat ke log hanya saat berubah
 async function segarkanNomorBackOffice() {
   if (!bridgeBackOfficeAktif()) return;
   let daftar;
   try {
     daftar = await bridge.ambilNomorBackOffice({ url: process.env.BRIDGE_BACKOFFICE_URL, secret: process.env.BRIDGE_SECRET });
-  } catch {
-    return; // back office mati atau versi lama: daftar terakhir tetap dipakai
+  } catch (err) {
+    // Back office mati atau versi lama: daftar terakhir tetap dipakai
+    if (err.message !== galatNomorBackOffice) {
+      console.warn(`⚠️  Daftar nomor back office tidak bisa diambil (${err.message}). ${nomorBackOffice ? 'Daftar terakhir tetap dipakai.' : 'Semua chat tetap diteruskan ke back office untuk dipilah.'}`);
+    }
+    galatNomorBackOffice = err.message;
+    return;
   }
+  galatNomorBackOffice = null;
   const lama = nomorBackOffice ? [...nomorBackOffice].sort().join(',') : null;
   if (lama === daftar.join(',')) return;
   nomorBackOffice = new Set(daftar);
