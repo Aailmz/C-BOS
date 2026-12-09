@@ -380,3 +380,12 @@ test('staf bot: simpan hanya mengubah yang berubah, halaman yang sudah basi dito
   // Baris lama diubah di tempat, bukan dihapus lalu dibuat ulang
   assert.equal(ops[0].created_at, '2026-01-01 00:00:00');
 });
+
+test('bridge lokal: daftar nomor manager dan pusat untuk bot pemesanan', async (t) => {
+  const { minta } = await webBridge(t);
+  const res = await minta('/_bridge/staf');
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).nomor.sort(), ['628222000001', '628333000001']);
+  assert.equal((await minta('/_bridge/staf', { secret: 'salah' })).status, 403);
+  assert.equal((await minta('/_bridge/staf', { header: { 'x-forwarded-for': '203.0.113.9' } })).status, 404);
+});
