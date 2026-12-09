@@ -242,6 +242,7 @@ test('web: nama resto, menu chat disembunyikan, layar outlet hanya bahan', async
   for (const url of ['/s/BNJ/jual', '/s/BNJ/dapur', '/s/BNJ/pesanan']) assert.equal((await minta(url, kru)).status, 404, url);
 
   // Edit nomor Kasir & Dapur bot pemesanan langsung dari halaman /kelola/edit
+  assert.match(await (await minta('/kelola/edit?kode=BNJ', owner)).text(), /name="versi_staf" value="[a-f0-9]{16}"/);
   const simpanStaf = await minta('/kelola/staf-bot', owner, {
     csrf, kode: 'BNJ',
     kasir_bot: '081234567890 Kasir 1\n081299998888 Kasir 2',
@@ -352,4 +353,30 @@ test('bridge lokal: permintaan lewat reverse proxy ditolak, tebakan secret dibat
   for (let i = 0; i < 10; i++) assert.equal((await masuk({ secret: `salah-${i}` })).status, 403);
   // Terkunci: selama 15 menit secret yang benar pun ditolak, supaya tidak bisa ditebak terus
   assert.equal((await masuk()).status, 429);
+});
+
+test('staf bot: simpan hanya mengubah yang berubah, halaman yang sudah basi ditolak', (t) => {
+  const w = siapkan(t);
+  w.asal.prepare(`INSERT INTO operators (jid, nama, is_utama, role, created_at)
+    VALUES ('6281234567890@s.whatsapp.net', 'Kasir 1', 1, 'kasir', '2026-01-01 00:00:00')`).run();
+  const awal = w.app.sumber.bacaStaf();
+  assert.deepEqual([awal.kasir, awal.dapur], [['081234567890 Kasir 1'], []]);
+
+  // Halaman sudah dibuka, lalu ada kasir baru yang ditambah lewat WhatsApp bot pemesanan
+  w.asal.prepare("INSERT INTO operators (jid, is_utama, role) VALUES ('6281299998888@s.whatsapp.net', 0, 'kasir')").run();
+  const basi = w.app.sumber.simpanStaf({ kasirTeks: '081234567890 Kasir 1', dapurTeks: '081355556666 Dapur', versi: awal.versi });
+  assert.match(basi.galat[0], /sudah berubah/);
+  assert.equal(w.asal.prepare('SELECT COUNT(*) AS n FROM operators').get().n, 2);
+
+  const kini = w.app.sumber.bacaStaf();
+  assert.notEqual(kini.versi, awal.versi);
+  const ok = w.app.sumber.simpanStaf({ kasirTeks: '081234567890 Kasir Satu', dapurTeks: '081355556666 Dapur', versi: kini.versi });
+  assert.equal(ok.ok, true);
+  const ops = w.asal.prepare('SELECT jid, nama, is_utama, role, created_at FROM operators ORDER BY jid').all();
+  assert.deepEqual(ops.map((o) => [o.jid, o.nama, o.is_utama, o.role]), [
+    ['6281234567890@s.whatsapp.net', 'Kasir Satu', 1, 'kasir'],
+    ['6281355556666@s.whatsapp.net', 'Dapur', 0, 'dapur'],
+  ]);
+  // Baris lama diubah di tempat, bukan dihapus lalu dibuat ulang
+  assert.equal(ops[0].created_at, '2026-01-01 00:00:00');
 });
