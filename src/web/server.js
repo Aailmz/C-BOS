@@ -24,6 +24,10 @@ const UMUR_SESI_MS = 12 * 3600 * 1000;
 const MAKS_GAGAL = 5;
 const KUNCI_MS = 15 * 60 * 1000;
 const MAKS_BODY = 10 * 1024;
+// Bridge lokal: secret salah sebanyak ini dalam 15 menit = bridge dikunci 15 menit
+const MAKS_GAGAL_BRIDGE = 10;
+// Header yang ditambahkan reverse proxy (Caddy/Nginx). Bot pemesanan memanggil langsung, tanpa header ini.
+const HEADER_PROXY = ['x-forwarded-for', 'x-real-ip', 'forwarded', 'via'];
 
 // Pembaca form unggah file (multipart/form-data) secukupnya: beberapa isian teks dan satu gambar
 function pisahMultipart(badan, batas) {
@@ -625,12 +629,39 @@ function buatWeb({
     try { return JSON.parse(badan.toString('utf8')); } catch { return undefined; }
   }
 
-  async function terimaBridgeMasuk(req, res) {
-    const asal = req.socket.remoteAddress || '';
-    const lokal = /^(::1|127\.|::ffff:127\.)/.test(asal);
-    if (!lokal || !config.bridge || !app || !sama(req.headers['x-bridge-secret'] || '', config.bridge.secret)) {
-      return kirimJson(res, 403, { galat: 'Ditolak' });
+  // Endpoint bridge hanya untuk bot pemesanan di mesin yang sama. Lewat reverse proxy, permintaan dari internet
+  // juga terlihat datang dari 127.0.0.1, jadi yang membawa header proxy ditolak seolah halamannya tidak ada,
+  // dan tebakan secret dibatasi. true = boleh lanjut; false = jawaban penolakan sudah dikirim.
+  const gagalBridge = { n: 0, sampai: 0 };
+  function bolehBridge(req, res) {
+    if (HEADER_PROXY.some((h) => req.headers[h] !== undefined)) {
+      kirimJson(res, 404, { galat: 'Tidak ditemukan' });
+      return false;
     }
+    const lokal = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
+    if (!lokal || !config.bridge || !app) {
+      kirimJson(res, 403, { galat: 'Ditolak' });
+      return false;
+    }
+    const masihDikunci = gagalBridge.sampai > Date.now();
+    if (masihDikunci && gagalBridge.n >= MAKS_GAGAL_BRIDGE) {
+      kirimJson(res, 429, { galat: 'Terlalu banyak percobaan' });
+      return false;
+    }
+    if (!sama(req.headers['x-bridge-secret'] || '', config.bridge.secret)) {
+      gagalBridge.n = masihDikunci ? gagalBridge.n + 1 : 1;
+      gagalBridge.sampai = Date.now() + KUNCI_MS;
+      if (gagalBridge.n === MAKS_GAGAL_BRIDGE) {
+        console.warn('⚠️  Bridge dikunci 15 menit: terlalu banyak secret salah. Samakan WA_BRIDGE_SECRET dengan BRIDGE_SECRET bot pemesanan.');
+      }
+      kirimJson(res, 403, { galat: 'Ditolak' });
+      return false;
+    }
+    return true;
+  }
+
+  async function terimaBridgeMasuk(req, res) {
+    if (!bolehBridge(req, res)) return undefined;
     const body = await bacaJson(req);
     if (!body || typeof body !== 'object') return kirimJson(res, 400, { galat: 'JSON tidak valid' });
     const pesan = {
