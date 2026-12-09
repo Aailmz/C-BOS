@@ -287,3 +287,38 @@ test('bridge lokal: terima chat manager/pusat, tolak customer dan token salah', 
   const out = w.db.prepare('SELECT teks FROM outbox WHERE tujuan = ?').all(MANAGER).map((x) => x.teks).join('\n');
   assert.match(out, /foto notanya/i);
 });
+
+test('bridge dual-role: perintah bot pemesanan tidak diambil back office, biaya dan omzet tetap', async (t) => {
+  const w = siapkan(t);
+  const layak = (pengirim, teks, perintahBotPemesanan, media = null) => w.app.layakBridge(
+    { jid: pengirim, teks, media, perintahBotPemesanan }, { hanyaPerintah: true },
+  );
+
+  // Owner: "rekap" milik bot pemesanan; "omzet" dan "rekap <outlet>" milik back office
+  assert.equal(layak(PUSAT, 'rekap', true), false);
+  assert.equal(layak(PUSAT, 'rekap kemarin', true), false);
+  assert.equal(layak(PUSAT, 'omzet', false), true);
+  assert.equal(layak(PUSAT, 'rekap BNJ', false), true);
+  assert.equal(layak(PUSAT, 'halo', false), false);
+  assert.match(await w.kirim(PUSAT, 'omzet'), /Penjualan tercatat/);
+  assert.match(await w.kirim(PUSAT, 'omzet bnj'), /Warung Uji & Kopi\*\nOmzet/);
+
+  // Manager yang sedang mengisi biaya: perintah kasir tetap lolos ke bot pemesanan
+  assert.equal(layak(MANAGER, 'biaya', false), true);
+  assert.equal(layak(MANAGER, 'mendoan habis', true), false);
+  await w.kirim(MANAGER, 'biaya');
+  assert.equal(layak(MANAGER, 'mendoan habis', true), false);
+  assert.equal(layak(MANAGER, 'tunggakan 3 lunas', true), false);
+  assert.equal(layak(MANAGER, 'rekap', true), false);
+  assert.equal(layak(MANAGER, '', false, 'gambar'), true);
+  await w.kirim(MANAGER, '', { media: 'gambar', gambar: 'nota.jpg' });
+  await w.banyak(MANAGER, '3', '25000');
+  // Langkah keterangan diketik bebas: "gas habis" jadi keterangan, perintah yang jelas tetap lolos
+  assert.equal(layak(MANAGER, 'gas habis', true), true);
+  assert.equal(layak(MANAGER, 'beli gas 3 tabung', false), true);
+  assert.equal(layak(MANAGER, 'lunas meja 5', true), false);
+
+  // Bot pemesanan versi lama (tanpa tanda): tebakan lama tetap dipakai
+  assert.equal(w.app.layakBridge({ jid: PUSAT, teks: 'rekap' }, { hanyaPerintah: true }), true);
+  assert.equal(w.app.layakBridge({ jid: MANAGER, teks: 'lunas meja 5' }, { hanyaPerintah: true }), false);
+});
