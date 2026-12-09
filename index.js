@@ -20,6 +20,7 @@ const nota = require('./nota');
 const agent = require('./agent');
 const perintah = require('./perintah_kasir');
 const bridge = require('./bridge');
+const { buatAntreanBalasan } = require('./antrean_balasan');
 
 let sock;
 
@@ -118,6 +119,14 @@ async function cekAntreanKasir() {
   } finally {
     sedangKirimAntrean = false;
   }
+}
+
+// Balasan ke customer tidak pernah melempar error: kalau WhatsApp sedang putus, balasan diantrekan dan dikirim
+// begitu tersambung lagi (lihat antrean_balasan.js)
+const antreanBalasan = buatAntreanBalasan({ db, kirimPesan: (jid, teks) => kirimPesan(jid, teks), tersambung: () => !!sock?.user });
+const balasCustomer = (jid, teks) => antreanBalasan.balas(jid, teks);
+async function cekAntreanBalasan() {
+  return antreanBalasan.cek();
 }
 
 // Percakapan manual yang sudah lama sepi: bot aktif lagi, supaya customer tidak terbisukan selamanya
@@ -307,6 +316,9 @@ async function startBot() {
     } else if (connection === 'open') {
       console.log('\n✅ The Banjoemas terkoneksi ke WhatsApp!\n');
       console.log('Bot siap menerima pesan.\n');
+      // Yang gagal terkirim selama putus langsung dikirim, tidak menunggu timer menit berikutnya
+      cekAntreanBalasan().catch((err) => console.error('❌ Error cekAntreanBalasan:', err.message));
+      cekAntreanKasir().catch((err) => console.error('❌ Error cekAntreanKasir:', err.message));
     }
   });
 
@@ -515,7 +527,7 @@ async function prosesPesan(sender, message, gabungan = {}) {
       const bukti = await teruskanBuktiTransfer(sender, message, isi);
       if (bukti?.ditangani) {
         const catatanUser = text ? `[customer mengirim ${media}: ${text}]` : `[customer mengirim ${media}]`;
-        await kirimPesan(sender, bukti.balasan);
+        await balasCustomer(sender, bukti.balasan);
         db.simpanChatHistory(sender, 'user', catatanUser);
         db.simpanChatHistory(sender, 'assistant', bukti.balasan);
         return;
@@ -795,7 +807,7 @@ async function handlePesanNonTeks(jid, jenisMedia) {
     balasan = 'Maaf ya Mas/Mbak, aku baru bisa baca pesan teks. Boleh ditulis aja pesannya?';
   }
 
-  await kirimPesan(jid, balasan);
+  await balasCustomer(jid, balasan);
   db.simpanChatHistory(jid, 'user', catatanUser);
   db.simpanChatHistory(jid, 'assistant', balasan);
 }
@@ -817,7 +829,7 @@ async function tangkapPromo(jid, text) {
   const balasan = berhenti
     ? 'Oke, info promo tidak akan dikirim lagi. Kalau berubah pikiran, balas "mau promo" ya 🙏'
     : 'Siap, info promo akan dikirim lagi 😊';
-  await kirimPesan(jid, balasan);
+  await balasCustomer(jid, balasan);
   db.simpanChatHistory(jid, 'user', text);
   db.simpanChatHistory(jid, 'assistant', balasan);
   return true;
@@ -848,7 +860,7 @@ async function prosesSambutanCustomerBaru(jid, { kirimSapaan = false } = {}) {
 
   if (kirimSapaan) {
     const sapaan = `Sugeng rawuh di The Banjoemas Resto & Cafe, Mas/Mbak. Aku ${config.namaAi()} 🙏 Mau mulai dari mana?\n1. Makan berat\n2. Nyemil`;
-    await kirimPesan(jid, sapaan);
+    await balasCustomer(jid, sapaan);
     db.simpanChatHistory(jid, 'assistant', sapaan);
   }
 
@@ -910,7 +922,7 @@ async function routeCustomerTerdaftar(jid, text) {
   let infoBuka = null;
   if (config.belumBuka() && !db.sudahInfoBelumBuka(jid)) {
     infoBuka = config.teksInfoBelumBuka();
-    await kirimPesan(jid, infoBuka);
+    await balasCustomer(jid, infoBuka);
     db.tandaiInfoBelumBuka(jid);
   }
 
@@ -929,7 +941,7 @@ async function routeCustomerTerdaftar(jid, text) {
   // Rating pelayanan dan kuis dijawab KODE (recommended/tidak / nomor pilihan kuis), tanpa AI
   const cepat = await agent.tangkapRatingDanKuis(jid, text, konteks) || await tangkapKlaimBayar(jid, text, konteks);
   if (cepat) {
-    await kirimPesan(jid, cepat);
+    await balasCustomer(jid, cepat);
     db.simpanChatHistory(jid, 'user', text);
     db.simpanChatHistory(jid, 'assistant', cepat);
     return;
@@ -955,7 +967,7 @@ async function routeCustomerTerdaftar(jid, text) {
     console.error('❌ Agent error (customer):', hasil.error);
     // Kalau pesanan/permintaan sudah terlanjur diproses, jangan menyuruh mengulang (bisa dobel)
     const pengganti = agent.balasanSetelahGangguan(jid, hasil.toolBerhasil) || hasil.jawabanFinal || 'Maaf ya, lagi ada kendala. Boleh diulang?';
-    await kirimPesan(jid, pengganti);
+    await balasCustomer(jid, pengganti);
     db.simpanChatHistory(jid, 'assistant', pengganti);
     return;
   }
@@ -966,12 +978,12 @@ async function routeCustomerTerdaftar(jid, text) {
       rincianDitampilkan: (hasil.toolBerhasil || []).includes('tampilkan_rincian_order'),
       sudahDilayani: (hasil.toolBerhasil || []).some((t) => ['lihat_menu', 'buat_order', 'rekomendasi_menu', 'cari_menu_atribut', 'tanya_detail_menu'].includes(t)),
     });
-    await kirimPesan(jid, balasan);
+    await balasCustomer(jid, balasan);
     db.simpanChatHistory(jid, 'assistant', balasan);
   } else if (!(hasil.toolBerhasil || []).length) {
     // AI tidak menjawab dan tidak ada tindakan: jangan diam. Tanya balik dengan pilihan bernomor.
     const tanya = 'Maaf, aku kurang nangkep maksudnya. Mau yang mana nih?\n1. Lihat menu\n2. Pesan makanan/minuman\n3. Info resto (jam buka, live music, booking)\n4. Panggil waiter';
-    await kirimPesan(jid, tanya);
+    await balasCustomer(jid, tanya);
     db.simpanChatHistory(jid, 'assistant', tanya);
   }
 
@@ -980,7 +992,7 @@ async function routeCustomerTerdaftar(jid, text) {
   if (tambahan) {
     db.clearPendingState(jid, 'tambahan_balasan');
     await tunggu(600);
-    await kirimPesan(jid, tambahan);
+    await balasCustomer(jid, tambahan);
     db.simpanChatHistory(jid, 'assistant', tambahan);
   }
 }
@@ -1349,7 +1361,7 @@ async function cekPengingatBuktiBayar() {
 }
 
 setInterval(() => {
-  for (const tugas of [cekAntreanKasir, cekTiketBelumDikonfirmasi, cekPengingatBuktiBayar, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekRekapHarian, cekDataRusak, cekPesananMenungguBuka]) {
+  for (const tugas of [cekAntreanBalasan, cekAntreanKasir, cekTiketBelumDikonfirmasi, cekPengingatBuktiBayar, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekRekapHarian, cekDataRusak, cekPesananMenungguBuka]) {
     tugas().catch((err) => console.error(`❌ Error ${tugas.name}:`, err.message));
   }
   cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
