@@ -1371,13 +1371,7 @@ if (require.main === module && process.env.BRIDGE_PORT && process.env.BRIDGE_SEC
     secret: process.env.BRIDGE_SECRET,
     getStatusWa: () => !!sock?.user,
     kirimPesan,
-    kirimGambarBuffer: async (jid, buffer, caption, ext) => {
-      if (ext === '.webp') {
-        await sock.sendMessage(jid, { sticker: buffer });
-      } else {
-        await sock.sendMessage(jid, { image: buffer, caption: caption || undefined });
-      }
-    },
+    kirimMedia: (jid, konten) => sock.sendMessage(jid, konten),
   });
 }
 

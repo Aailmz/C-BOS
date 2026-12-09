@@ -2,8 +2,24 @@
 // tanpa perlu membuka sesi Baileys kedua. Semua endpoint dilindungi token rahasia di header x-bridge-secret.
 const http = require('http');
 const crypto = require('crypto');
+const path = require('path');
 
 const MAKS_BODY = 15 * 1024 * 1024;
+const MIME_DOKUMEN = { '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.pdf': 'application/pdf' };
+
+// Isi pesan WhatsApp untuk berkas kiriman back office: .webp jadi stiker, foto jadi gambar,
+// selain itu dokumen (laporan .md untuk NotebookLM harus tetap berupa file, bukan gambar rusak)
+function kontenMedia(buf, ext, teks = '', namaFile = '') {
+  const e = String(ext || '').toLowerCase();
+  if (e === '.webp') return { sticker: buf };
+  if (['.jpg', '.jpeg', '.png'].includes(e)) return { image: buf, caption: teks || undefined };
+  return {
+    document: buf,
+    mimetype: MIME_DOKUMEN[e] || 'application/octet-stream',
+    fileName: path.basename(String(namaFile || '')) || `laporan${e}`,
+    caption: teks || undefined,
+  };
+}
 const sidik = (x) => crypto.createHash('sha256').update(String(x || '')).digest();
 const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
 
@@ -30,8 +46,9 @@ function bacaJson(req) {
   });
 }
 
-// Server HTTP lokal di Kang Bawor: dipakai cbos-banjoemas untuk cek status WA dan mengirim pesan/gambar keluar
-function buatServerBridge({ secret, getStatusWa, kirimPesan, kirimGambarBuffer }) {
+// Server HTTP lokal di Kang Bawor: dipakai cbos-banjoemas untuk cek status WA dan mengirim pesan/berkas keluar.
+// kirimMedia(jid, konten) menerima isi pesan Baileys hasil kontenMedia().
+function buatServerBridge({ secret, getStatusWa, kirimPesan, kirimMedia }) {
   return http.createServer(async (req, res) => {
     const asal = req.socket.remoteAddress || '';
     const lokal = /^(::1|127\.|::ffff:127\.)/.test(asal);
@@ -51,7 +68,7 @@ function buatServerBridge({ secret, getStatusWa, kirimPesan, kirimGambarBuffer }
       try {
         if (body.gambarBase64) {
           const buf = Buffer.from(body.gambarBase64, 'base64');
-          await kirimGambarBuffer(body.tujuan, buf, body.teks || '', body.gambarExt || '.jpg');
+          await kirimMedia(body.tujuan, kontenMedia(buf, body.gambarExt || '.jpg', body.teks || '', body.namaFile));
         } else if (body.teks) {
           await kirimPesan(body.tujuan, body.teks);
         }
@@ -66,10 +83,10 @@ function buatServerBridge({ secret, getStatusWa, kirimPesan, kirimGambarBuffer }
   });
 }
 
-function mulaiBridge({ port, secret, getStatusWa, kirimPesan, kirimGambarBuffer }) {
+function mulaiBridge({ port, secret, getStatusWa, kirimPesan, kirimMedia }) {
   const p = Number(port);
   if (!Number.isInteger(p) || p <= 0 || !secret || secret.length < 10) return null;
-  const server = buatServerBridge({ secret, getStatusWa, kirimPesan, kirimGambarBuffer });
+  const server = buatServerBridge({ secret, getStatusWa, kirimPesan, kirimMedia });
   server.on('error', (err) => console.error('❌ Bridge server gagal jalan (bot tetap jalan):', err.message));
   server.listen(p, '127.0.0.1', () => console.log(`🔗 WA Bridge lokal siap di http://127.0.0.1:${p}`));
   return server;
@@ -131,4 +148,4 @@ async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetc
   }
 }
 
-module.exports = { buatServerBridge, mulaiBridge, teruskanKeBackOffice };
+module.exports = { buatServerBridge, mulaiBridge, teruskanKeBackOffice, kontenMedia };
