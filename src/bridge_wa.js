@@ -51,6 +51,8 @@ function buatBridgeWa({ url, secret, fetchImpl = fetch }) {
     if (baris.gambar && fs.existsSync(baris.gambar)) {
       body.gambarBase64 = fs.readFileSync(baris.gambar).toString('base64');
       body.gambarExt = path.extname(baris.gambar).toLowerCase() || '.jpg';
+      // Laporan .md dikirim sebagai dokumen oleh bot pemesanan, dengan nama file ini
+      body.namaFile = path.basename(baris.gambar);
     }
     const res = await fetchImpl(`${dasar}/kirim`, {
       method: 'POST',
