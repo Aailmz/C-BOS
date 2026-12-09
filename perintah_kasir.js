@@ -166,10 +166,12 @@ async function tangkapBalasanTiket(teks, daftar, konteks) {
   const open = belumLunas.filter((p) => p.status === 'OPEN_BILL');
   if (menunggu.length === 1 && open.length === 0) {
     const r = await agent.lunasiPesananMenungguBayar(menunggu[0], konteks);
+    if (!r.sukses) return r.pesan;
     return `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer dikabari & tiket sudah diteruskan ke dapur.`;
   }
   if (open.length > 0 && menunggu.length === 0) {
     const r = await agent.lunasiOpenBill(open, konteks);
+    if (!r.sukses) return r.pesan;
     return `✅ Lunas: ${r.pesanan.join(', ')} (${rp(r.total)}). Customer sudah dikabari.`;
   }
   return `Ada pesanan dengan status berbeda. Balas satu-satu: ${belumLunas.map((p) => `"lunas pesanan ${p.no_harian}"`).join(', ')}.`;

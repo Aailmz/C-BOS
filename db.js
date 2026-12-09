@@ -1210,14 +1210,16 @@ function setMetodeBayarPesanan(id, metode) {
   db.prepare(`UPDATE pesanan SET metode_bayar = ? WHERE id = ?`).run(metode, id);
 }
 
-// [#4] Lunas = status SELESAI + kunci nominal yang diterima (grand total termasuk PPN; omzet tidak ikut berubah saat dihitung ulang)
+// [#4] Lunas = status SELESAI + kunci nominal yang diterima (grand total termasuk PPN; omzet tidak ikut berubah saat dihitung ulang).
+// Hanya dari status yang memang menunggu pembayaran, supaya pelunasan dobel (dua kasir sekaligus) tidak menimpa paid_at.
+// true = berubah jadi lunas; false = sudah lunas/dibatalkan sebelumnya.
 function setPesananLunas(id) {
-  db.prepare(`
+  return db.prepare(`
     UPDATE pesanan
     SET status = 'SELESAI', total_dibayar = COALESCE(grand_total, subtotal, 0),
         paid_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ?
-  `).run(id);
+    WHERE id = ? AND status IN ('MENUNGGU_BAYAR', 'OPEN_BILL', 'TERTUNGGAK')
+  `).run(id).changes > 0;
 }
 
 // ---------- [QR dinamis] PERMINTAAN QR KE KASIR ----------

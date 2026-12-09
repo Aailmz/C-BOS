@@ -4350,7 +4350,10 @@ async function cariPesananUntukKonfirmasi({ pesanan_id, nomor_meja, nomor_pesana
 }
 
 // Pesanan yang ditagih waiter (bayar di depan maupun di belakang) dilunasi sekaligus: semua pesanan OPEN_BILL satu customer. Dapur sudah dapat tiketnya, jadi tidak ada tiket baru.
-async function lunasiOpenBill(pesananList, konteks) {
+async function lunasiOpenBill(daftar, konteks) {
+  // Dicek ulang tepat sebelum ditulis: kasir lain bisa saja sudah melunasinya selagi perintah ini menunggu giliran
+  const pesananList = daftar.filter((p) => db.getPesananById(p.id)?.status === 'OPEN_BILL');
+  if (pesananList.length === 0) return sudahTidakMenunggu(daftar);
   const jid = pesananList[0].customer_jid;
   const customer = db.getCustomer(jid);
   const { total } = nota.teksNotaGabungan(pesananList);
@@ -4386,8 +4389,16 @@ async function lunasiOpenBill(pesananList, konteks) {
   };
 }
 
+// Pelunasan yang keduluan (dua kasir membalas "lunas" hampir bersamaan): customer tidak dikabari dua kali,
+// tiket dapur tidak terkirim dua kali
+function sudahTidakMenunggu(daftar) {
+  const nomor = daftar.map((p) => nomorPesanan(p)).join(', ');
+  return { sukses: false, sudah_lunas: true, pesan: `Pesanan ${nomor} sudah tidak menunggu pembayaran (mungkin sudah dilunasi kasir lain).` };
+}
+
 // Pesanan BAYAR_DEPAN (QRIS) yang baru dilunasi kasir: status jadi SELESAI, lalu tiket BARU diteruskan ke dapur/staf (persis roscik-bot).
 async function lunasiPesananMenungguBayar(pesanan, konteks) {
+  if (db.getPesananById(pesanan.id)?.status !== 'MENUNGGU_BAYAR') return sudahTidakMenunggu([pesanan]);
   const jid = pesanan.customer_jid;
   const customer = db.getCustomer(jid);
   const items = db.getItemsByPesananId(pesanan.id);
