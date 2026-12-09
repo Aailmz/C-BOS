@@ -9,6 +9,7 @@ flowchart LR
     C["Customer"] --> B["Bot pemesanan<br/>(tidak diubah)"]
     B --> D[("database bot")]
     D -->|dibaca tiap menit| K["Back office<br/>MODE=kantor"]
+    K -.->|daftar kasir dan dapur| D
     M["Manager: biaya, menipis"] --> K
     S["Kru: stok di web /s/KODE"] --> K
     K --> O["Owner: web dan WhatsApp"]
@@ -32,7 +33,9 @@ flowchart LR
 - Cara bayar (tunai atau QRIS) tidak dicatat di sumbernya, jadi ditulis "Waiter".
 - Pilihan seperti panas/dingin tidak memengaruhi resep.
 - Nama dan nomor customer tidak disalin, hanya nomor meja.
-- Database bot pemesanan hanya dibaca.
+- Penjualan hanya dibaca. Satu-satunya yang ditulis ke database bot pemesanan adalah daftar kasir dan dapur
+  (tabel `operators`), dari kotak Kasir & Dapur di Web > Data outlet. Kalau daftar itu sempat diubah orang lain
+  sesudah halamannya dibuka, simpanan ditolak: muat ulang halamannya lalu ulangi.
 
 ## Coba di laptop
 
@@ -72,14 +75,70 @@ JAM_TUTUP=23:59
 
 ```bash
 NAMA_PM2=cbos-banjoemas pm2 start ecosystem.config.js
-pm2 logs cbos-banjoemas --raw    # scan QR dengan nomor internal, lalu Ctrl+C
+pm2 logs cbos-banjoemas --raw    # tanpa bridge: scan QR dengan nomor internal, lalu Ctrl+C
 pm2 save
 ```
 
-- Pakai **nomor WhatsApp sendiri**, bukan nomor yang dipakai bot pemesanan.
-- User Linux-nya harus bisa membaca database bot pemesanan.
+- Tanpa bridge, pakai **nomor WhatsApp sendiri**, bukan nomor yang dipakai bot pemesanan. Untuk satu nomor saja,
+  lihat [Satu nomor bersama bot pemesanan](#satu-nomor-bersama-bot-pemesanan-bridge).
+- User Linux-nya harus bisa membaca dan menulis database bot pemesanan, file `-wal` dan `-shm`-nya, dan foldernya
+  (kotak Kasir & Dapur menulis ke sana). Paling mudah: jalankan dengan user yang sama dengan bot pemesanan.
 - `data-banjoemas/` tidak ikut git. Sesudah menu berubah, jalankan lagi `impor_menu.js` lalu `pm2 restart cbos-banjoemas`;
   resep yang sudah diisi tetap menempel.
+
+## Satu nomor bersama bot pemesanan (bridge)
+
+Opsional. Back office memakai WhatsApp bot pemesanan lewat HTTP lokal di VPS, jadi tidak perlu nomor kedua dan
+tidak ada scan QR. Bot pemesanan meneruskan chat dari nomor manager dan pusat ke back office; chat customer tetap
+dilayani bot pemesanan.
+
+`.env` back office:
+
+```
+WA_BRIDGE_URL=http://127.0.0.1:3199
+WA_BRIDGE_SECRET=token_acak_minimal_10_karakter
+WEB_PASSWORD=...
+```
+
+`.env` bot pemesanan, lalu restart bot itu:
+
+```
+BRIDGE_PORT=3199
+BRIDGE_BACKOFFICE_URL=http://127.0.0.1:3101
+BRIDGE_SECRET=token_yang_sama_dengan_WA_BRIDGE_SECRET
+```
+
+- `WEB_PASSWORD` wajib diisi: chat masuk diterima lewat web back office. Kalau kosong, log back office memberi
+  peringatan dan biaya, omzet, setuju, dan perintah lain dari manager/pusat tidak sampai.
+- `BRIDGE_BACKOFFICE_URL` langsung ke `127.0.0.1` dan `WEB_PORT` back office, bukan lewat domain atau proxy.
+- Tutup `/_bridge/` di reverse proxy (contoh Caddy dan Nginx di [DEPLOY.md](DEPLOY.md#4-membuka-web-pusat)).
+  Back office juga menolak permintaan bridge yang membawa header proxy, dan mengunci bridge 15 menit sesudah 10
+  kali secret salah.
+- Kalau ada yang tidak cocok, log bot pemesanan menyebut sebabnya: secret beda, alamat salah, atau back office versi
+  lama.
+- Bot pemesanan mengambil daftar nomor manager dan pusat dari back office tiap menit. Sesudah daftar itu ada, chat
+  customer tidak lagi dikirim ke back office. Selama daftar belum ada (mis. back office versi lama), semua chat
+  ditanyakan dulu ke back office seperti sebelumnya.
+- Kalau back office mati, chat customer tetap dilayani. Nomor manager/pusat yang bukan kasir bot pemesanan dapat
+  kabar bahwa pesannya belum diproses, paling sering sekali per 10 menit per nomor.
+
+### Nomor yang merangkap kasir di bot pemesanan
+
+Perintah yang dikenali bot pemesanan tetap dijawab bot pemesanan. Jadi untuk nomor pusat yang juga kasir:
+
+| Ketik | Dijawab |
+| --- | --- |
+| `rekap`, `rekap kemarin`, `bantuan` | Bot pemesanan |
+| `omzet`, `omzet <kode outlet>`, `bantuan kantor` | Back office |
+| `biaya`, `menipis`, `laporan`, `setuju`, `tolak`, `komplain` | Back office |
+
+Manager yang juga kasir: `biaya` dan `menipis` ke back office. Selama mengisi biaya, isian ke back office, kecuali
+perintah bot pemesanan seperti `lunas meja 5` atau `rekap kemarin`.
+
+### Urutan pasang
+
+Back office dulu, lalu bot pemesanan, supaya bot pemesanan langsung mendapat daftar nomor. Urutan sebaliknya juga
+aman: bot pemesanan versi baru tetap jalan dengan back office versi lama, hanya pemilahan chat-nya memakai cara lama.
 
 ## Sesudah menyala
 
