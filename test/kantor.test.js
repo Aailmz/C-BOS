@@ -322,3 +322,34 @@ test('bridge dual-role: perintah bot pemesanan tidak diambil back office, biaya 
   assert.equal(w.app.layakBridge({ jid: PUSAT, teks: 'rekap' }, { hanyaPerintah: true }), true);
   assert.equal(w.app.layakBridge({ jid: MANAGER, teks: 'lunas meja 5' }, { hanyaPerintah: true }), false);
 });
+
+// Web back office dengan bridge aktif, dipanggil seperti bot pemesanan di mesin yang sama
+const SECRET_BRIDGE = 'rahasia-bridge-uji-123';
+async function webBridge(t) {
+  const w = siapkan(t, { env: { WEB_PASSWORD: PASSWORD, WA_BRIDGE_URL: 'http://127.0.0.1:3199', WA_BRIDGE_SECRET: SECRET_BRIDGE } });
+  const server = buatWeb({ toko: w.app.toko, pusat: w.app.pusat, dataOutlet: w.app.dataOutlet, config: w.config, sumber: w.app.sumber, app: w.app, llmKonsul: null });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dasar = `http://127.0.0.1:${server.address().port}`;
+  const minta = (jalur, { secret = SECRET_BRIDGE, header = {}, body } = {}) => fetch(`${dasar}${jalur}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'x-bridge-secret': secret, 'content-type': 'application/json', ...header },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { w, minta };
+}
+
+test('bridge lokal: permintaan lewat reverse proxy ditolak, tebakan secret dibatasi', async (t) => {
+  const { minta } = await webBridge(t);
+  const masuk = (opsi) => minta('/_bridge/masuk', { body: { jid: PUSAT, teks: 'halo' }, ...opsi });
+
+  // Lewat Caddy/Nginx alamatnya juga 127.0.0.1: header proxy yang membedakan, secret benar pun ditolak
+  assert.equal((await masuk({ header: { 'x-forwarded-for': '203.0.113.9' } })).status, 404);
+  assert.equal((await masuk({ header: { 'x-real-ip': '203.0.113.9' } })).status, 404);
+  assert.equal((await masuk({ header: { forwarded: 'for=203.0.113.9' } })).status, 404);
+  assert.equal((await masuk()).status, 200);
+
+  for (let i = 0; i < 10; i++) assert.equal((await masuk({ secret: `salah-${i}` })).status, 403);
+  // Terkunci: selama 15 menit secret yang benar pun ditolak, supaya tidak bisa ditebak terus
+  assert.equal((await masuk()).status, 429);
+});
