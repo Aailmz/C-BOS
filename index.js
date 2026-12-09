@@ -54,13 +54,9 @@ async function cekTimeoutKeputusanHabis() {
       });
     }
 
+    // Status item sudah berubah, jadi item ini tidak akan diproses lagi: kabar ke kasir (yang memegang uang refund)
+    // dikirim dulu dan diantrekan ulang kalau gagal; kabar ke customer juga tidak boleh hilang saat WA putus.
     const customer = db.getCustomer(item.customer_jid);
-    const pesanCustomer = sudahBayar
-      ? `Karena belum ada balasan, ${item.nama_snapshot} dibatalin otomatis ya Mas/Mbak, uangnya (${rp(nominal)}) dikembalikan tunai di kasir. Maaf banget ya 🙏`
-      : `Karena belum ada balasan, ${item.nama_snapshot} dibatalin otomatis ya Mas/Mbak, jadi tidak masuk tagihan. Maaf banget ya 🙏`;
-    await kirimPesan(item.customer_jid, pesanCustomer);
-    db.simpanChatHistory(item.customer_jid, 'assistant', pesanCustomer);
-
     await agent.kirimKeSemuaKasir(
       { kirimPesan },
       `⏱️ AUTO-BATAL (timeout 10 menit) | Pesanan ${nomorPesanan(db.getPesananById(item.pesanan_id))} (meja ${item.nomor_meja || '-'}, ${customer.nama || 'customer'})\nItem: ${item.nama_snapshot}\n`
@@ -68,6 +64,12 @@ async function cekTimeoutKeputusanHabis() {
           ? `Refund: ${rp(nominal)} (termasuk PPN)\n\nMohon proses pengembalian uangnya nggih.`
           : `Belum dibayar, jadi TIDAK ada refund. Tagihan berkurang ${rp(nominal)} (termasuk PPN).`)
     );
+
+    const pesanCustomer = sudahBayar
+      ? `Karena belum ada balasan, ${item.nama_snapshot} dibatalin otomatis ya Mas/Mbak, uangnya (${rp(nominal)}) dikembalikan tunai di kasir. Maaf banget ya 🙏`
+      : `Karena belum ada balasan, ${item.nama_snapshot} dibatalin otomatis ya Mas/Mbak, jadi tidak masuk tagihan. Maaf banget ya 🙏`;
+    await balasCustomer(item.customer_jid, pesanCustomer);
+    db.simpanChatHistory(item.customer_jid, 'assistant', pesanCustomer);
 
     console.log(`⏱️  Auto-batal item #${item.id} (${item.nama_snapshot}) karena timeout.`);
   }
