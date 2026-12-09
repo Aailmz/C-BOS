@@ -270,8 +270,10 @@ db.exec(`
   )
 `);
 
-// [Tunggakan] Pesanan yang sudah di dapur tapi tidak pernah ditandai lunas sampai ganti hari: status 'TERTUNGGAK'
+// [Tunggakan] Pesanan yang tidak pernah ditandai lunas sampai ganti hari padahal mungkin sudah dibayar: status 'TERTUNGGAK'.
+// Asalnya open bill (sudah di dapur) atau QRIS bayar depan yang buktinya sudah dikirim (belum diteruskan ke dapur).
 tambahKolomJikaBelum('pesanan', 'tunggakan_dilaporkan', 'INTEGER DEFAULT 0'); // 1 = sudah dilaporkan ke kasir
+tambahKolomJikaBelum('pesanan', 'tunggakan_asal', 'TEXT');                    // status sebelum jadi tunggakan: 'OPEN_BILL' | 'MENUNGGU_BAYAR'
 
 tambahKolomJikaBelum('pesanan', 'preorder_dilaporkan', 'INTEGER DEFAULT 0'); // 1 = kasir sudah diberi tahu customer belum jawab
 tambahKolomJikaBelum('customers', 'tolak_promo', 'INTEGER DEFAULT 0');        // 1 = balas "stop promo"
@@ -551,8 +553,8 @@ function kosongkanMejaCustomer(jid) {
 
 // ---------- KUNJUNGAN LAMA ----------
 // Semua sisa hari operasional sebelumnya ditutup: meja dilepas, draft dibatalkan, kunjungan diakhiri, dan pesanan yang
-// belum dibayar dipindah ke TERTUNGGAK (tidak ikut bill kunjungan berikutnya; kasir yang memutuskan lunas atau batal).
-// Aman dipanggil berulang.
+// mungkin sudah dibayar (open bill, atau QRIS yang buktinya sudah dikirim) dipindah ke TERTUNGGAK (tidak ikut bill
+// kunjungan berikutnya; kasir yang memutuskan lunas atau batal). QRIS tanpa bukti dibatalkan. Aman dipanggil berulang.
 function tutupKunjunganLama() {
   const hariIni = hariOperasional();
   const lama = (teks) => hariOperasional(waktuDb(teks)) !== hariIni;
@@ -562,9 +564,16 @@ function tutupKunjunganLama() {
       // Meja tanpa catatan waktu = sisa data lama, ikut dilepas
       if (!c.alur_updated_at || lama(c.alur_updated_at)) kosongkanMejaCustomer(c.jid);
     }
-    for (const p of db.prepare(`SELECT id, status, updated_at, tahan_buka FROM pesanan WHERE status IN ('DRAFT_MENUNGGU_KONFIRMASI', 'MENUNGGU_BAYAR', 'OPEN_BILL')`).all()) {
+    for (const p of db.prepare(`SELECT id, status, updated_at, tahan_buka, bukti_at FROM pesanan WHERE status IN ('DRAFT_MENUNGGU_KONFIRMASI', 'MENUNGGU_BAYAR', 'OPEN_BILL')`).all()) {
       if (p.tahan_buka === tanggalBot()) continue; // dicatat dini hari, menunggu resto buka hari ini
-      if (lama(p.updated_at)) setStatusPesanan(p.id, p.status === 'OPEN_BILL' ? 'TERTUNGGAK' : 'DIBATALKAN');
+      if (!lama(p.updated_at)) continue;
+      const mungkinDibayar = p.status === 'OPEN_BILL' || (p.status === 'MENUNGGU_BAYAR' && !!p.bukti_at);
+      if (!mungkinDibayar) {
+        setStatusPesanan(p.id, 'DIBATALKAN');
+        continue;
+      }
+      setStatusPesanan(p.id, 'TERTUNGGAK');
+      db.prepare('UPDATE pesanan SET tunggakan_asal = ? WHERE id = ?').run(p.status, p.id);
     }
     for (const k of db.prepare(`SELECT id, mulai_at FROM kunjungan WHERE status = 'AKTIF'`).all()) {
       if (lama(k.mulai_at)) updateKunjungan(k.id, { status: 'SELESAI', selesai_at: new Date().toISOString() });
@@ -1613,6 +1622,10 @@ function jamLokalBot(date) {
   return Number.isFinite(jam) ? jam % 24 : 0;
 }
 
+// Pesanan yang sudah diproses dapur (masuk omzet). Tunggakan dari QRIS bayar depan belum pernah diteruskan ke dapur.
+const sudahDiproses = (p) => ['SELESAI', 'OPEN_BILL'].includes(p.status)
+  || (p.status === 'TERTUNGGAK' && p.tunggakan_asal !== 'MENUNGGU_BAYAR');
+
 // Ringkasan cepat untuk satu hari operasional (dipakai juga untuk pembanding kemarin)
 function ringkasanOmzetHari(tanggal) {
   const mulai = geserTanggal(tanggal, -1);
@@ -1621,7 +1634,7 @@ function ringkasanOmzetHari(tanggal) {
     SELECT * FROM pesanan
     WHERE created_at >= ? AND created_at < ?
       AND status IN ('SELESAI', 'OPEN_BILL', 'TERTUNGGAK')
-  `).all(mulai, akhir).filter((p) => hariOperasional(waktuDb(p.created_at)) === tanggal);
+  `).all(mulai, akhir).filter((p) => hariOperasional(waktuDb(p.created_at)) === tanggal && sudahDiproses(p));
 
   const getItems = db.prepare("SELECT harga_satuan_snapshot, qty FROM pesanan_item WHERE pesanan_id = ? AND status_item = 'AKTIF'");
   let omzet = 0;
@@ -1643,7 +1656,7 @@ function getRekapHarian(tanggal = hariOperasional()) {
     SELECT * FROM pesanan WHERE created_at >= ? AND created_at < ?
   `).all(mulai, akhir).filter((p) => hariOperasional(waktuDb(p.created_at)) === tanggal);
 
-  const diproses = semuaPesanan.filter((p) => ['SELESAI', 'OPEN_BILL', 'TERTUNGGAK'].includes(p.status));
+  const diproses = semuaPesanan.filter(sudahDiproses);
   const belumBayar = semuaPesanan.filter((p) => ['OPEN_BILL', 'MENUNGGU_BAYAR', 'TERTUNGGAK'].includes(p.status));
 
   const stmtItems = db.prepare(`

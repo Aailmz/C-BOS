@@ -84,7 +84,9 @@ async function cekKunjunganLama() {
     const nama = [p.sapaan, p.nama].filter(Boolean).join(' ') || p.customer_jid.split('@')[0];
     const total = nota.hitungDariItem(db.getItemsByPesananId(p.id)).grandTotal;
     const praOrder = p.jadwal_status && p.jadwal_status !== 'DIKONFIRMASI' ? ' | pre-order, belum sempat dimasak' : '';
-    return `- tunggakan ${p.id}: pesanan ${nomorPesanan(p)} tgl ${p.tanggal} | meja ${p.nomor_meja || '-'} | ${nama} | ${rp(total)}${praOrder}`;
+    // QRIS bayar depan baru diteruskan ke dapur sesudah lunas: kasir perlu tahu makanannya belum dibuat
+    const qris = p.tunggakan_asal === 'MENUNGGU_BAYAR' ? ' | QRIS bayar depan, bukti sudah dikirim customer, BELUM diteruskan ke dapur' : '';
+    return `- tunggakan ${p.id}: pesanan ${nomorPesanan(p)} tgl ${p.tanggal} | meja ${p.nomor_meja || '-'} | ${nama} | ${rp(total)}${praOrder}${qris}`;
   });
   const terkirim = await agent.kirimKeSemuaKasir({ kirimPesan }, [
     '🧾 BELUM TERCATAT LUNAS dari hari sebelumnya:',
