@@ -334,7 +334,7 @@ function buatKonteksDinamisCustomer(jid) {
   } else {
     const fase = faseBerikutnya(alur);
     baris.push('- Alur fase (panduan lembut, tidak mengikat): jalur ' + (alur.jalur === 'berat' ? 'MAKAN BERAT (berat -> minuman -> camilan)' : 'NYEMIL (camilan -> minuman -> berat)') + '; sudah: ' + (alur.selesai.map((f) => LABEL_FASE[f]).join(', ') || '-') + '; ' + (fase ? 'tawaran berikutnya: ' + LABEL_FASE[fase].toUpperCase() + '.' : 'semua bagian sudah ditawarkan/dilihat, lanjut rincian kalau customer selesai.'));
-    baris.push('- Customer boleh memesan atau melihat bagian mana pun kapan saja, layani langsung. Menolak tawaran SPESIFIK ("nggak", "nggak dulu", "nggak usah minum") -> lewati_fase (hanya bagian itu dilewati). Ucapan MENGAKHIRI ("udah", "itu aja", "cukup", "langsung bayar", "minta tagihan") -> LANGSUNG tampilkan_rincian_order tanpa menawarkan apa-apa lagi.');
+    baris.push('- Customer boleh memesan atau melihat bagian mana pun kapan saja, layani langsung. Menolak tawaran ("nggak", "nggak dulu") -> lewati_fase TANPA parameter (semua tawaran ditutup, lanjut rincian); kalau customer menyebut bagian tertentu ("nggak usah minum") -> lewati_fase hanya_bagian_ini=true. Ucapan MENGAKHIRI ("udah", "itu aja", "cukup", "langsung bayar", "minta tagihan") -> LANGSUNG tampilkan_rincian_order tanpa menawarkan apa-apa lagi.');
   }
 
   const klar = getKlarifikasiPending(jid);
@@ -713,11 +713,11 @@ const TOOLS_CUSTOMER_SEMUA = [
     type: 'function',
     function: {
       name: 'lewati_fase',
-      description: 'Customer menolak/skip kelompok menu yang sedang ditawarkan (misal "nggak usah minum", "camilannya skip", "nggak dulu"). Tolakan biasa seperti ini HANYA melewati tawaran yang barusan. Ucapan yang MENGAKHIRI pesanan ("udah", "itu aja", "cukup", "gitu aja") BUKAN untuk tool ini: langsung tampilkan_rincian_order; sistem lalu mengajukan SATU tawaran lagi (fase berikutnya) dan setelah ditolak baru lanjut ke rincian. Isi langsung_bayar=true HANYA kalau customer eksplisit minta langsung bayar / minta jangan ditawarin lagi.',
+      description: 'Customer menolak tawaran menu yang barusan diajukan ("nggak dulu", "nggak", "ga usah", "skip"). Satu penolakan MENUTUP SEMUA tawaran (customer tidak ditawari lagi), sistem lalu meminta kamu menampilkan rincian. Isi hanya_bagian_ini=true HANYA kalau customer menyebut bagian tertentu yang ditolak ("nggak usah minum", "camilannya skip"), supaya bagian lain masih boleh ditawarkan. Ucapan yang MENGAKHIRI pesanan ("udah", "itu aja", "cukup") BUKAN untuk tool ini: langsung tampilkan_rincian_order.',
       parameters: {
         type: 'object',
         properties: {
-          langsung_bayar: { type: 'boolean', description: 'true HANYA kalau customer eksplisit bilang "langsung bayar aja" atau "jangan ditawarin lagi". Untuk "nggak", "udah", "itu aja" biasa, JANGAN diisi.' },
+          hanya_bagian_ini: { type: 'boolean', description: 'true HANYA kalau customer menyebut bagian menu tertentu yang ditolak ("nggak usah minum", "camilannya skip"). Untuk "nggak", "nggak dulu", "ga dulu" polos, JANGAN diisi.' },
         },
         required: [],
       },
@@ -1310,7 +1310,7 @@ ALUR PESAN 3 FASE (PANDUAN LEMBUT, BUKAN JALUR KAKU):
 - FLEKSIBEL (PENTING): kapan saja customer boleh pesan apa pun dari bagian mana pun, minta lihat bagian lain, tanya acak, plin-plan, atau loncat. Layani LANGSUNG. Sebuah bagian dianggap selesai HANYA kalau customer sudah memesan dari bagian itu atau menolak tawarannya; MELIHAT menu (termasuk menu lengkap) tidak menghentikan tawaran. JANGAN menolak atau menahan pesanan karena "belum fasenya".
 - Customer chat pertama kali dianggap SUDAH duduk di resto dan makan di tempat (dine in). JANGAN menanyakan posisi/kedatangan dan JANGAN menanyakan dine in atau take away. Take away hanya kalau customer sendiri yang minta ("bungkus", "take away", "iga-nya dibungkus").
 - SETIAP kali ada menu yang masuk (buat_order), balas dalam SATU pesan: "Pesanan sementara:" + ringkasan SEMUA item di draft (format angka, tanpa harga), lalu pertanyaan/pilihan sesuai catatan_untuk_ai dan instruksi_alur dari hasil tool (daftar bernomor singkat, atau "Ada lagi?" kalau semua bagian sudah ditawarkan).
-- Menolak tawaran SPESIFIK ("nggak", "nggak dulu", "nggak usah minum") -> lewati_fase TANPA parameter: hanya bagian itu dilewati, sistem lalu menawarkan bagian berikutnya SEKALI. Ucapan MENGAKHIRI ("udah", "itu aja", "cukup", "gitu aja", "langsung bayar", "minta tagihan", "ga deh udah") -> LANGSUNG tampilkan_rincian_order, tanpa menawarkan apa-apa lagi dan tanpa bertanya "yakin?".
+- Menolak tawaran ("nggak", "nggak dulu", "ga dulu") -> lewati_fase TANPA parameter: SEMUA tawaran ditutup, customer tidak ditawari apa-apa lagi, dan hasil tool menyuruhmu tampilkan_rincian_order. Hanya kalau customer menyebut bagian tertentu yang ditolak ("nggak usah minum", "camilannya skip") isi hanya_bagian_ini=true. Ucapan MENGAKHIRI ("udah", "itu aja", "cukup", "gitu aja", "langsung bayar", "minta tagihan", "ga deh udah") -> LANGSUNG tampilkan_rincian_order, tanpa menawarkan apa-apa lagi dan tanpa bertanya "yakin?".
 - Jawaban "kopi"/"non kopi"/"dua-duanya" pada tawaran minuman (atau nomornya) itu pilihan KELOMPOK -> lihat_menu dengan kelompok "kopi" / "non_kopi" / "minuman", BUKAN buat_order.
 - TAWARAN NASI: kalau hasil buat_order memuat tawarkan_nasi, tambahkan "Tambah nasi putih (Rp10.000)" sebagai pilihan PERTAMA di daftar, SEKALI saja. Customer mau -> buat_order "nasi putih" dengan jumlah sama dengan porsi lauknya (atau sesuai yang dia sebut). Nasi goreng dan mie TIDAK ditawari nasi.
 - tampilkan_rincian_order menampilkan item, Subtotal, PPN, Grand Total, lalu (kalau belum ada) tanya nomor meja dan nama sekaligus. Customer menjawab meja dan nama -> konfirmasi_kedatangan (isi nomor_meja dan nama).
@@ -3286,24 +3286,23 @@ async function eksekusiPilihJalur({ jalur }, konteks) {
   return { sukses: true, jalur, ...(await tawarkanFaseBerikutnya(konteks, { kirimKartu: true })) };
 }
 
-async function eksekusiLewatiFase({ langsung_bayar }, konteks) {
+async function eksekusiLewatiFase({ hanya_bagian_ini }, konteks) {
   const alur = db.getAlur(konteks.jid);
   if (alur.tutup) return { sukses: false, pesan: 'Alur fase sudah selesai (sudah bayar).' };
 
   const jalur = alur.jalur || 'camilan';
   const fase = faseBerikutnya({ ...alur, jalur });
 
-  // Tawaran fase berikutnya sudah dilontarkan bareng "ada yang mau ditambah?", jadi "nggak" berarti
-  // fase itu ditolak: lewati, lalu tawarkan fase sesudahnya SEKALI LAGI (atau lanjut rincian kalau sudah habis).
-  // Hanya permintaan eksplisit "langsung bayar / jangan ditawarin lagi" yang menghentikan semua tawaran.
+  // Satu penolakan ("nggak dulu") menutup SEMUA tawaran fase: ditawari lagi setelah menolak terasa memaksa.
+  // Hanya kalau customer menyebut bagian tertentu yang ditolak ("nggak usah minum"), bagian lain masih boleh ditawarkan.
   let selesai = alur.selesai;
   let dilewati;
-  if (langsung_bayar) {
-    selesai = [...URUTAN_JALUR[jalur]];
-    dilewati = 'semua';
-  } else if (fase) {
+  if (hanya_bagian_ini && fase) {
     selesai = [...alur.selesai, fase];
     dilewati = LABEL_FASE[fase];
+  } else {
+    selesai = [...URUTAN_JALUR[jalur]];
+    dilewati = 'semua';
   }
   db.setAlur(konteks.jid, { jalur, selesai, tutup: false });
 
