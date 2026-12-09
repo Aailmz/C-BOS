@@ -4,9 +4,12 @@
 const fs = require('fs');
 const path = require('path');
 const { normalisasiNomor, jidDariNomor } = require('./config');
+const { keMenit, dariMenit } = require('./waktu');
 const { bacaDariGambar } = require('./qris');
 
 const MAKS_KASIR = 5;
+const MAKS_PUSAT = 5;
+const JENIS_LAPORAN = ['harian', 'mingguan', 'bulanan', 'triwulan'];
 const MAKS_QR_BYTE = 3 * 1024 * 1024;
 const EKSTENSI_QR = ['png', 'jpg', 'jpeg'];
 
@@ -21,9 +24,41 @@ function buatDataOutlet(toko) {
   const { db, config, petaOutlet } = toko;
 
   const dikelolaWeb = () => !!db.prepare('SELECT 1 FROM outlet LIMIT 1').get();
+  const bacaPengaturan = (kunci) => {
+    const row = db.prepare('SELECT nilai FROM pengaturan WHERE kunci = ?').get(kunci);
+    if (!row) return null;
+    try { return JSON.parse(row.nilai); } catch { return null; }
+  };
+  const tulisPengaturan = (kunci, nilai) => db.prepare('INSERT OR REPLACE INTO pengaturan (kunci, nilai) VALUES (?, ?)').run(kunci, JSON.stringify(nilai));
+
+  function muatPengaturan() {
+    let berubahStaf = false;
+    const pusat = bacaPengaturan('web_pusat');
+    if (Array.isArray(pusat)) {
+      config.pusat.clear();
+      for (const n of pusat) config.pusat.add(n);
+      berubahStaf = true;
+    }
+    const jam = bacaPengaturan('web_jam');
+    if (jam && Number.isInteger(jam.buka) && Number.isInteger(jam.lastOrder) && Number.isInteger(jam.tutup)) {
+      config.jam.buka = jam.buka;
+      config.jam.lastOrder = jam.lastOrder;
+      config.jam.tutup = jam.tutup;
+    }
+    const laporan = bacaPengaturan('web_laporan_otomatis');
+    if (Array.isArray(laporan)) {
+      config.laporanOtomatis.clear();
+      for (const j of laporan) if (JENIS_LAPORAN.includes(j)) config.laporanOtomatis.add(j);
+    }
+    return berubahStaf;
+  }
 
   function muat() {
-    if (!dikelolaWeb()) return false;
+    const berubahPusat = muatPengaturan();
+    if (!dikelolaWeb()) {
+      if (berubahPusat) toko.segarkanStaf();
+      return berubahPusat;
+    }
     const outlet = db.prepare('SELECT * FROM outlet ORDER BY rowid').all().map((o) => ({ ...o, aktif: !!o.aktif }));
     config.outlet.splice(0, config.outlet.length, ...outlet);
     petaOutlet.clear();
@@ -161,7 +196,65 @@ function buatDataOutlet(toko) {
     return { kode: o.kode };
   }
 
-  return { muat, simpan, qr, simpanQr, nomorKasir, dikelolaWeb, MAKS_QR_BYTE };
+  function pengaturan() {
+    return {
+      pusat: [...config.pusat],
+      jam_buka: dariMenit(config.jam.buka),
+      last_order: dariMenit(config.jam.lastOrder),
+      jam_tutup: dariMenit(config.jam.tutup),
+      laporan: [...config.laporanOtomatis],
+    };
+  }
+
+  function simpanPengaturan(isian) {
+    const galat = [];
+    const pusat = [];
+    for (const mentah of String(isian.pusat ?? '').split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean)) {
+      const nomor = normalisasiNomor(mentah);
+      if (!/^62\d{8,14}$/.test(nomor)) galat.push(`Nomor owner "${mentah.slice(0, 30)}" tidak valid. Tulis diawali 08 atau 62.`);
+      else if (config.kasir.has(nomor)) galat.push(`Nomor ${nomor} sudah dipakai sebagai manager outlet ${config.kasir.get(nomor)}.`);
+      else if (!pusat.includes(nomor)) pusat.push(nomor);
+    }
+    if (pusat.length > MAKS_PUSAT) galat.push(`Maksimal ${MAKS_PUSAT} nomor owner/pusat.`);
+
+    let buka;
+    let lastOrder;
+    let tutup;
+    try { buka = keMenit(isian.jam_buka); } catch { galat.push('Jam buka harus berformat HH:MM.'); }
+    try { lastOrder = keMenit(isian.last_order); } catch { galat.push('Last order harus berformat HH:MM.'); }
+    try { tutup = keMenit(isian.jam_tutup); } catch { galat.push('Jam tutup harus berformat HH:MM.'); }
+    if (Number.isInteger(buka) && Number.isInteger(lastOrder) && Number.isInteger(tutup)) {
+      if (!(buka < lastOrder && lastOrder <= tutup)) {
+        galat.push('Urutan jam harus: Jam buka < Last order ≤ Jam tutup.');
+      }
+    }
+
+    const laporan = [...new Set((Array.isArray(isian.laporan) ? isian.laporan : []).map((x) => String(x).trim().toLowerCase()).filter((x) => JENIS_LAPORAN.includes(x)))];
+    if (galat.length) return { galat };
+
+    db.transaction(() => {
+      const lama = [...config.pusat];
+      const ditambah = pusat.filter((n) => !lama.includes(n));
+      const dicabut = lama.filter((n) => !pusat.includes(n));
+
+      for (const n of dicabut) {
+        toko.kirim(jidDariNomor(n), `Nomor ini tidak lagi terdaftar sebagai WhatsApp Owner/Pusat ${config.menu.merek} (diubah lewat web).`);
+      }
+
+      tulisPengaturan('web_pusat', pusat);
+      tulisPengaturan('web_jam', { buka, lastOrder, tutup });
+      tulisPengaturan('web_laporan_otomatis', laporan);
+      muat();
+
+      for (const n of ditambah) {
+        toko.kirim(jidDariNomor(n), `Nomor ini sekarang terdaftar sebagai WhatsApp Owner/Pusat ${config.menu.merek}. Balas "bantuan" untuk daftar perintah.`);
+      }
+      toko.catat('web', 'UBAH_PENGATURAN', null, `pusat=${pusat.join(' ')} jam=${dariMenit(buka)}-${dariMenit(lastOrder)}-${dariMenit(tutup)} laporan=${laporan.join(',')}`);
+    })();
+    return { ok: true };
+  }
+
+  return { muat, simpan, qr, simpanQr, nomorKasir, dikelolaWeb, pengaturan, simpanPengaturan, MAKS_QR_BYTE };
 }
 
 module.exports = { buatDataOutlet };
