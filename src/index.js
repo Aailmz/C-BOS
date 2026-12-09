@@ -43,6 +43,10 @@ const wa = config.bridge
 
 if (config.bridge) {
   console.log(`🔗 Mode WA Bridge aktif: memakai WhatsApp bot pemesanan di ${config.bridge.url} (tanpa sesi Baileys sendiri).`);
+  // Chat masuk dari bot pemesanan diterima lewat server web. Tanpa web, back office hanya bisa mengirim.
+  if (!config.web) {
+    console.warn('⚠️  WA_BRIDGE_URL diisi tapi WEB_PASSWORD kosong: chat manager/owner tidak bisa diterima (biaya, rekap, setuju). Isi WEB_PASSWORD di .env.');
+  }
 }
 
 const kosongkanOutbox = buatPengirim({ db, kirimSatu: wa.kirimSatu });

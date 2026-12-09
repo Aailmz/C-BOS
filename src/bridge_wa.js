@@ -12,6 +12,14 @@ function buatBridgeWa({ url, secret, fetchImpl = fetch }) {
   let tersambung = false;
   let timer = null;
 
+  // Keadaan bridge dicatat ke log hanya saat berubah, supaya salah setel (secret beda, port beda) kelihatan
+  // tanpa membanjiri log setiap 15 detik
+  let keadaan = null;
+  const catat = (baru, teks, log = console.warn) => {
+    if (baru !== keadaan) log(teks);
+    keadaan = baru;
+  };
+
   async function cekStatus() {
     try {
       const res = await fetchImpl(`${dasar}/status`, {
@@ -20,13 +28,19 @@ function buatBridgeWa({ url, secret, fetchImpl = fetch }) {
       });
       if (!res.ok) {
         tersambung = false;
+        catat(`http-${res.status}`, res.status === 403
+          ? '⚠️  Bridge WA menolak (403): WA_BRIDGE_SECRET harus sama dengan BRIDGE_SECRET bot pemesanan.'
+          : `⚠️  Bridge WA menjawab HTTP ${res.status}.`);
         return false;
       }
       const data = await res.json();
       tersambung = !!data.tersambung;
+      if (tersambung) catat('ok', '✅ Bridge WA tersambung: pesan keluar lewat WhatsApp bot pemesanan.', console.log);
+      else catat('wa-putus', '⚠️  Bridge WA hidup, tapi WhatsApp bot pemesanan sedang tidak tersambung.');
       return tersambung;
-    } catch {
+    } catch (err) {
       tersambung = false;
+      catat('mati', `⚠️  Bridge WA tidak terjangkau di ${dasar} (${err.message}). Bot pemesanan mati, atau BRIDGE_PORT-nya beda?`);
       return false;
     }
   }
