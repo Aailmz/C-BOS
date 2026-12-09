@@ -12,3 +12,6 @@ node_modules/
 # foto QR yang dikirim kasir ke bot & cache QR bernominal
 images/qr_masuk/
 images/qr_nominal/
+
+# salinan database harian (npm run backup)
+backup/
