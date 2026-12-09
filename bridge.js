@@ -94,10 +94,32 @@ function mulaiBridge({ port, secret, getStatusWa, kirimPesan, kirimMedia }) {
 
 let terakhirWarn = 0;
 
+// Nomor WA jadi deretan angka berawalan 62, sama dengan normalisasiNomor di back office
+function nomorDigit(x) {
+  const d = String(x || '').split('@')[0].split(':')[0].replace(/\D/g, '').replace(/^0/, '62');
+  return d.length >= 8 ? d : null;
+}
+
+// Daftar nomor manager & pusat di back office. Melempar error kalau tidak bisa diambil
+// (back office mati, secret beda, atau back office versi lama yang belum punya endpoint ini).
+async function ambilNomorBackOffice({ url, secret, fetchImpl = fetch }) {
+  const res = await fetchImpl(`${String(url).replace(/\/+$/, '')}/_bridge/staf`, {
+    headers: { 'x-bridge-secret': secret },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(2500),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  if (!Array.isArray(data?.nomor)) throw new Error('jawaban tidak dikenal');
+  return [...new Set(data.nomor.map(nomorDigit).filter(Boolean))].sort();
+}
+
 // Meneruskan pesan masuk dari Manager/Owner ke cbos-banjoemas (localhost).
-// Return true kalau pesan diambil alih back office; false kalau harus ditangani Kang Bawor sendiri.
+// ditangani = pesan diambil alih back office. gagal = back office tidak terjangkau atau menolak,
+// jadi tidak diketahui apakah pesan itu untuknya (Kang Bawor yang memutuskan).
 async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetchImpl = fetch }) {
-  if (!url || !secret) return false;
+  const hasil = (ditangani, gagal = false) => ({ ditangani, gagal });
+  if (!url || !secret) return hasil(false);
   const endpoint = `${String(url).replace(/\/+$/, '')}/_bridge/masuk`;
   const headers = { 'x-bridge-secret': secret, 'content-type': 'application/json' };
   const dasar = {
@@ -118,10 +140,10 @@ async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetc
       body: JSON.stringify({ ...dasar, cekSaja: !!unduhFoto }),
       signal: AbortSignal.timeout(2500),
     });
-    if (!res1.ok) return false;
+    if (!res1.ok) return hasil(false, true);
     const data1 = await res1.json();
-    if (!data1?.ditangani) return false;
-    if (!unduhFoto) return true;
+    if (!data1?.ditangani) return hasil(false);
+    if (!unduhFoto) return hasil(true);
 
     // Langkah 2: hanya unduh foto kalau memang pesan dari Manager/Owner yang ditangani back office
     let gambarBase64 = null;
@@ -137,15 +159,15 @@ async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetc
       body: JSON.stringify({ ...dasar, cekSaja: false, gambarBase64 }),
       signal: AbortSignal.timeout(10000),
     });
-    return res2.ok;
+    return res2.ok ? hasil(true) : hasil(false, true);
   } catch (err) {
     // Back office sedang mati/restart: Kang Bawor tetap melayani customer/kasir seperti biasa
     if (Date.now() - terakhirWarn > 60 * 1000) {
       terakhirWarn = Date.now();
       console.warn('⚠️  Bridge back office tidak terjangkau (bot tetap jalan):', err.message);
     }
-    return false;
+    return hasil(false, true);
   }
 }
 
-module.exports = { buatServerBridge, mulaiBridge, teruskanKeBackOffice, kontenMedia };
+module.exports = { buatServerBridge, mulaiBridge, teruskanKeBackOffice, ambilNomorBackOffice, nomorDigit, kontenMedia };

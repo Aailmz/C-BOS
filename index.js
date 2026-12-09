@@ -129,6 +129,45 @@ async function cekAntreanBalasan() {
   return antreanBalasan.cek();
 }
 
+// ========== BRIDGE BACK OFFICE ==========
+const bridgeBackOfficeAktif = () => !!(process.env.BRIDGE_BACKOFFICE_URL && process.env.BRIDGE_SECRET);
+
+// Nomor manager & owner di back office (deretan angka 62...). null = belum pernah diketahui, jadi semua chat
+// diteruskan dan back office yang memilah. Disimpan di database supaya tetap dikenali walau saat bot restart
+// back office sedang mati.
+let nomorBackOffice = (() => {
+  const tersimpan = db.getInfoResto('nomor_backoffice');
+  return Array.isArray(tersimpan) ? new Set(tersimpan) : null;
+})();
+
+async function segarkanNomorBackOffice() {
+  if (!bridgeBackOfficeAktif()) return;
+  let daftar;
+  try {
+    daftar = await bridge.ambilNomorBackOffice({ url: process.env.BRIDGE_BACKOFFICE_URL, secret: process.env.BRIDGE_SECRET });
+  } catch {
+    return; // back office mati atau versi lama: daftar terakhir tetap dipakai
+  }
+  const lama = nomorBackOffice ? [...nomorBackOffice].sort().join(',') : null;
+  if (lama === daftar.join(',')) return;
+  nomorBackOffice = new Set(daftar);
+  db.setInfoResto('nomor_backoffice', daftar);
+  console.log(`🔗 Nomor back office diperbarui: ${daftar.length} nomor`);
+}
+
+// Chat manager/owner saat back office tidak bisa dihubungi: diberi tahu, paling sering sekali per 10 menit
+const kabarBackOfficeMati = new Map(); // jid -> waktu pemberitahuan terakhir
+async function kabariBackOfficeMati(jid) {
+  console.warn(`⚠️  Chat dari nomor back office ${jid} tidak bisa diteruskan (back office tidak terjangkau)`);
+  if (Date.now() - (kabarBackOfficeMati.get(jid) || 0) < 10 * 60 * 1000) return;
+  kabarBackOfficeMati.set(jid, Date.now());
+  try {
+    await kirimPesan(jid, '⚠️ Back office sedang tidak bisa dihubungi, jadi pesan ini belum diproses. Coba kirim lagi beberapa menit lagi ya.');
+  } catch (err) {
+    console.error(`❌ Gagal mengabari ${jid} soal back office:`, err.message);
+  }
+}
+
 // Percakapan manual yang sudah lama sepi: bot aktif lagi, supaya customer tidak terbisukan selamanya
 async function cekEskalasiKedaluwarsa() {
   const menit = config.pengaturan().eskalasiBatasMenit;
@@ -482,15 +521,18 @@ async function prosesPesan(sender, message, gabungan = {}) {
   // Kasir yang me-reply tiket pesanan jelas sedang bicara dengan Kang Bawor, bukan back office
   const balasTiket = operator && db.getPesananDariPesanTiket(bacaKutipan(isi).id).length > 0;
 
-  // Opsional: teruskan pesan Manager/Owner ke back office (cbos-banjoemas) lewat bridge lokal (1 nomor WA)
-  if (process.env.BRIDGE_BACKOFFICE_URL && process.env.BRIDGE_SECRET && !balasTiket) {
-    const ditanganiBackOffice = await bridge.teruskanKeBackOffice({
+  // Opsional: teruskan pesan Manager/Owner ke back office (cbos-banjoemas) lewat bridge lokal (1 nomor WA).
+  // Kalau daftar nomor back office sudah diketahui, chat customer tidak ikut dikirim ke sana.
+  const nomorLain = [message.key?.remoteJid, message.key?.remoteJidAlt, message.key?.senderPn].filter(Boolean);
+  const dariBackOffice = !!nomorBackOffice && [sender, ...nomorLain].some((j) => nomorBackOffice.has(bridge.nomorDigit(j)));
+  if (bridgeBackOfficeAktif() && !balasTiket && (nomorBackOffice === null || dariBackOffice)) {
+    const hasil = await bridge.teruskanKeBackOffice({
       url: process.env.BRIDGE_BACKOFFICE_URL,
       secret: process.env.BRIDGE_SECRET,
       pesan: {
         id: message.key?.id,
         jid: sender,
-        nomorLain: [message.key?.remoteJid, message.key?.remoteJidAlt, message.key?.senderPn].filter(Boolean),
+        nomorLain,
         teks: text,
         media: isi.imageMessage ? 'gambar' : isi.stickerMessage ? 'stiker' : media,
         hanyaJikaPerintahBackOffice: operator,
@@ -501,7 +543,12 @@ async function prosesPesan(sender, message, gabungan = {}) {
         ? () => downloadMediaMessage(message, 'buffer', {}, { logger: LOGGER_DIAM, reuploadRequest: sock.updateMediaMessage })
         : null,
     });
-    if (ditanganiBackOffice) return;
+    if (hasil.ditangani) return;
+    // Manager/owner (bukan kasir Kang Bawor) jangan dilayani sebagai customer hanya karena back office mati
+    if (hasil.gagal && dariBackOffice && !operator) {
+      await kabariBackOfficeMati(sender);
+      return;
+    }
   }
 
   if (operator) {
@@ -1361,7 +1408,7 @@ async function cekPengingatBuktiBayar() {
 }
 
 setInterval(() => {
-  for (const tugas of [cekAntreanBalasan, cekAntreanKasir, cekTiketBelumDikonfirmasi, cekPengingatBuktiBayar, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekRekapHarian, cekDataRusak, cekPesananMenungguBuka]) {
+  for (const tugas of [cekAntreanBalasan, cekAntreanKasir, segarkanNomorBackOffice, cekTiketBelumDikonfirmasi, cekPengingatBuktiBayar, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekRekapHarian, cekDataRusak, cekPesananMenungguBuka]) {
     tugas().catch((err) => console.error(`❌ Error ${tugas.name}:`, err.message));
   }
   cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
@@ -1385,6 +1432,9 @@ if (require.main === module && process.env.BRIDGE_PORT && process.env.BRIDGE_SEC
     kirimPesan,
     kirimMedia: (jid, konten) => sock.sendMessage(jid, konten),
   });
+}
+if (require.main === module) {
+  segarkanNomorBackOffice().catch((err) => console.error('❌ Error segarkanNomorBackOffice:', err.message));
 }
 
 startBot();
