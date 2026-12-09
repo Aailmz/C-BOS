@@ -658,14 +658,23 @@ async function teruskanBuktiTransfer(jid, message, isi) {
     const kiriman = isi.imageMessage
       ? { image: buffer, caption }
       : { document: buffer, mimetype: isi.documentMessage.mimetype || 'application/pdf', fileName: isi.documentMessage.fileName || 'bukti-transfer', caption };
+    let terkirim = 0;
     for (const op of db.getOperatorsUntuk('kasir')) {
       const res = await sock.sendMessage(op.jid, kiriman).catch((err) => {
         console.error(`❌ Gagal teruskan bukti ke ${op.jid}:`, err.message);
         return null;
       });
-      if (res?.key?.id && pesananIds.length > 0) db.catatPesanTiket(res.key.id, pesananIds);
+      if (!res) {
+        // Fotonya tidak bisa diantrekan, tapi keterangannya dikirim ulang begitu WA tersambung lagi
+        db.tambahAntreanKasir(op.jid, `${caption}\n\n(Foto buktinya gagal diteruskan ke sini. Minta customer kirim ulang kalau perlu.)`);
+        continue;
+      }
+      terkirim++;
+      if (res.key?.id && pesananIds.length > 0) db.catatPesanTiket(res.key.id, pesananIds);
       db.simpanChatHistory(op.jid, 'assistant', caption);
     }
+    // Jangan bilang "diteruskan" kalau tidak ada satu kasir pun yang menerimanya
+    if (terkirim === 0) balasan = 'Bukti bayarnya sudah aku catat ya. Kasir akan mengecek pembayarannya, tunggu konfirmasinya 🙏';
     return { ditangani: true, balasan };
   } catch (err) {
     console.error('❌ Gagal meneruskan bukti transfer:', err.message);
