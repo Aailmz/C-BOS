@@ -1,6 +1,7 @@
 // Menarik penjualan lunas dari database bot pemesanan dine-in (skema Kang Bawor), supaya stok, laba rugi,
 // dan laporan di sini terisi. Database itu hanya dibaca. Pesanan di tabel kita adalah salinannya:
 // kalau di sumber berubah (item habis, dibatalkan), salinannya mengikuti.
+const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const { JID_KASIR } = require('./toko');
 const { normalisasiNomor } = require('./config');
@@ -162,22 +163,32 @@ function buatSumber(toko) {
     return row.nama ? `${num} ${row.nama}` : num;
   };
 
+  // Isi tabel operators; tabel lama tanpa kolom role dianggap kasir semua
+  function barisStaf(asal) {
+    const adaRole = asal.prepare('PRAGMA table_info(operators)').all().some((c) => c.name === 'role');
+    return asal.prepare(`SELECT jid, nama, is_utama, ${adaRole ? "COALESCE(role, 'kasir')" : "'kasir'"} AS role
+      FROM operators ORDER BY is_utama DESC, created_at ASC`).all();
+  }
+
+  // Sidik isi daftar staf. Form web membawanya, supaya simpanan dari halaman yang sudah lama dibuka tidak
+  // menimpa perubahan sesudahnya (dari tab web lain, atau kasir yang ditambah lewat WhatsApp bot pemesanan).
+  const versiStaf = (rows) => crypto.createHash('sha1')
+    .update(JSON.stringify(rows.map((r) => [r.jid, r.nama || '', r.is_utama ? 1 : 0, r.role]).sort((a, b) => a[0].localeCompare(b[0]))))
+    .digest('hex').slice(0, 16);
+
   // Baca daftar operator (kasir & dapur) dari database bot pemesanan
   function bacaStaf() {
     let asal;
     try {
       asal = new Database(config.sumber.db, { readonly: true, fileMustExist: true, timeout: 5000 });
       const adaTabel = asal.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'operators'").get();
-      if (!adaTabel) return { kasir: [], dapur: [] };
-      const adaRole = asal.prepare('PRAGMA table_info(operators)').all().some((c) => c.name === 'role');
-      const rows = asal.prepare(`SELECT jid, nama, is_utama${adaRole ? ', role' : ''} FROM operators ORDER BY is_utama DESC, created_at ASC`).all();
-      const kasir = [];
-      const dapur = [];
-      for (const r of rows) {
-        if ((adaRole ? r.role : 'kasir') === 'dapur') dapur.push(formatStaf(r));
-        else kasir.push(formatStaf(r));
-      }
-      return { kasir, dapur };
+      if (!adaTabel) return { kasir: [], dapur: [], versi: versiStaf([]) };
+      const rows = barisStaf(asal);
+      return {
+        kasir: rows.filter((r) => r.role !== 'dapur').map(formatStaf),
+        dapur: rows.filter((r) => r.role === 'dapur').map(formatStaf),
+        versi: versiStaf(rows),
+      };
     } catch (err) {
       return { kasir: [], dapur: [], galat: err.message };
     } finally {
@@ -203,8 +214,10 @@ function buatSumber(toko) {
     return { daftar, galat };
   }
 
-  // Simpan daftar Kasir & Dapur ke tabel operators di database bot pemesanan (langsung berlaku tanpa restart bot)
-  function simpanStaf({ kasirTeks = '', dapurTeks = '' }) {
+  // Simpan daftar Kasir & Dapur ke tabel operators di database bot pemesanan (langsung berlaku tanpa restart bot).
+  // Satu-satunya tulisan ke database itu. Hanya baris yang berubah yang disentuh, jadi tanggal daftar staf lama
+  // tetap. versi = dari bacaStaf() saat form dibuka; kalau isinya sudah berubah sejak itu, simpanan ditolak.
+  function simpanStaf({ kasirTeks = '', dapurTeks = '', versi = null }) {
     const k = parseDaftarStaf(kasirTeks, 'kasir');
     const d = parseDaftarStaf(dapurTeks, 'dapur');
     const galat = [...k.galat, ...d.galat];
@@ -221,12 +234,29 @@ function buatSumber(toko) {
       asal = new Database(config.sumber.db, { fileMustExist: true, timeout: 5000 });
       const adaRole = asal.prepare('PRAGMA table_info(operators)').all().some((c) => c.name === 'role');
       if (!adaRole) asal.exec("ALTER TABLE operators ADD COLUMN role TEXT DEFAULT 'kasir'");
-      asal.transaction(() => {
-        asal.prepare('DELETE FROM operators').run();
-        const ins = asal.prepare('INSERT INTO operators (jid, nama, is_utama, role) VALUES (?, ?, ?, ?)');
-        k.daftar.forEach((item, idx) => ins.run(item.jid, item.nama, idx === 0 ? 1 : 0, 'kasir'));
-        d.daftar.forEach((item) => ins.run(item.jid, item.nama, 0, 'dapur'));
-      })();
+      const baru = [
+        ...k.daftar.map((item, idx) => ({ ...item, utama: idx === 0 ? 1 : 0, role: 'kasir' })),
+        ...d.daftar.map((item) => ({ ...item, utama: 0, role: 'dapur' })),
+      ];
+      // IMMEDIATE: kunci tulis diambil di awal, supaya pengecekan versi dan perubahannya tidak disela bot pemesanan
+      const basi = asal.transaction(() => {
+        const lama = barisStaf(asal);
+        if (versi && versi !== versiStaf(lama)) return true;
+        const dipakai = new Set(baru.map((x) => x.jid));
+        const hapus = asal.prepare('DELETE FROM operators WHERE jid = ?');
+        for (const r of lama) if (!dipakai.has(r.jid)) hapus.run(r.jid);
+        const ada = new Set(lama.map((r) => r.jid));
+        const ubah = asal.prepare('UPDATE operators SET nama = ?, is_utama = ?, role = ? WHERE jid = ?');
+        const tambah = asal.prepare('INSERT INTO operators (jid, nama, is_utama, role) VALUES (?, ?, ?, ?)');
+        for (const x of baru) {
+          if (ada.has(x.jid)) ubah.run(x.nama, x.utama, x.role, x.jid);
+          else tambah.run(x.jid, x.nama, x.utama, x.role);
+        }
+        return false;
+      }).immediate();
+      if (basi) {
+        return { galat: ['Daftar kasir & dapur sudah berubah sejak halaman ini dibuka (dari tab lain atau lewat WhatsApp). Muat ulang halaman, lalu ulangi perubahannya.'] };
+      }
       return { ok: true, kasir: k.daftar.length, dapur: d.daftar.length };
     } catch (err) {
       return { galat: [`Gagal menyimpan ke database bot pemesanan: ${err.message}`] };

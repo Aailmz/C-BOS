@@ -449,7 +449,7 @@ ${qr ? `<p>${LABEL_QR[qr.asal]}</p><img class="qr" src="/kelola/qr?kode=${esc(is
 ${stafBot ? kotak('Kasir & Dapur (WhatsApp Bot Pemesanan)', `
 ${stafBot.galatBaca ? `<p class="awas">Gagal membaca database bot pemesanan: ${esc(stafBot.galatBaca)}</p>` : ''}
 <p class="redup">Perubahan di sini langsung berlaku di bot pemesanan tanpa restart. Boleh tambah nama di belakang nomor, contoh: <code>081234567890 Budi</code>.</p>
-<form class="isian" method="post" action="/kelola/staf-bot"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
+<form class="isian" method="post" action="/kelola/staf-bot"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}"><input type="hidden" name="versi_staf" value="${esc(stafBot.versi || '')}">
 <label>Nomor WhatsApp Kasir, satu per baris (nomor pertama jadi kasir utama; menerima bukti QRIS, tagihan, reservasi, &amp; tiket)<textarea name="kasir_bot" placeholder="081234567890 Kasir 1">${esc(stafBot.kasir ?? '')}</textarea></label>
 <label>Nomor WhatsApp Dapur, satu per baris (boleh kosong; hanya menerima tiket masak &amp; perintah ok / habis / ada menu)<textarea name="dapur_bot" placeholder="081298765432 Dapur">${esc(stafBot.dapur ?? '')}</textarea></label>
 <div class="baris"><button>Simpan Kasir &amp; Dapur</button></div></form>`) : ''}
