@@ -388,17 +388,24 @@ db.exec(`
   )
 `);
 
+// OPERATOR_JID hanya bibit awal, dipakai selama belum ada kasir sama sekali. Sesudah itu daftar kasir & dapur
+// diatur dari WhatsApp atau halaman back office, jadi nomor yang sengaja dihapus tidak muncul lagi saat restart
+// (dan tidak ada dua kasir utama).
 function setupOperatorUtama() {
   const jidUtama = process.env.OPERATOR_JID;
-  if (!jidUtama) {
-    console.log('⚠️  OPERATOR_JID belum di-set di .env!');
+  const adaKasir = db.prepare("SELECT 1 FROM operators WHERE COALESCE(role, 'kasir') = 'kasir' LIMIT 1").get();
+  if (adaKasir) {
+    if (jidUtama && !db.prepare('SELECT 1 FROM operators WHERE jid = ?').get(jidUtama)) {
+      console.log(`ℹ️  OPERATOR_JID ${jidUtama} tidak ada di daftar kasir (diatur dari WhatsApp/back office), tidak ditambahkan lagi.`);
+    }
     return;
   }
-  const sudahAda = db.prepare('SELECT jid FROM operators WHERE jid = ?').get(jidUtama);
-  if (!sudahAda) {
-    db.prepare('INSERT INTO operators (jid, is_utama) VALUES (?, 1)').run(jidUtama);
-    console.log(`✅ Operator utama (kasir) terdaftar: ${jidUtama}`);
+  if (!jidUtama) {
+    console.log('⚠️  Belum ada kasir terdaftar dan OPERATOR_JID belum di-set di .env!');
+    return;
   }
+  db.prepare("INSERT INTO operators (jid, is_utama, role) VALUES (?, 1, 'kasir') ON CONFLICT(jid) DO UPDATE SET is_utama = 1, role = 'kasir'").run(jidUtama);
+  console.log(`✅ Operator utama (kasir) terdaftar: ${jidUtama}`);
 }
 setupOperatorUtama();
 
