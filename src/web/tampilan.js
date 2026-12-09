@@ -391,18 +391,34 @@ const LABEL_QR = {
   bawaan: '<span class="awas">contoh bawaan, ganti</span>',
 };
 
-function kelola({ daftar, csrf, info }) {
+function kelola({ daftar, pusat = [], csrf, info }) {
+  const kepala = info.kantor
+    ? ['Outlet', 'Alamat', 'Manager', '']
+    : ['Outlet', 'Alamat', 'Manager', 'QR', 'Maps', ''];
+  const baris = daftar.map(({ o, nomor, qr }) => {
+    const dasar = [
+      `<b>${esc(o.nama)}</b><br><span class="redup">${esc(o.kode)}${o.aktif === false ? ' · nonaktif' : ''}</span>`,
+      `${esc(o.alamat)}<br><span class="redup">${esc(o.area)}, ${esc(o.kota)}</span>`,
+      `${esc(o.manager || '')}<br>${nomor.length ? nomor.map((n) => esc(telp(n))).join('<br>') : '<span class="awas">nomor belum ada</span>'}`,
+    ];
+    if (!info.kantor) {
+      dasar.push(
+        qr ? LABEL_QR[qr.asal] : '<span class="awas">belum ada</span>',
+        o.maps ? 'ada' : '<span class="redup">-</span>',
+      );
+    }
+    dasar.push(`<a href="/kelola/edit?kode=${esc(o.kode)}">Ubah</a>`);
+    return dasar;
+  });
+  const kartuOwner = kotak('WhatsApp Owner / Pusat', `${pusat.length
+    ? `<p>Terdaftar: ${pusat.map((n) => `<b>${esc(telp(n))}</b>`).join(' · ')}</p>`
+    : '<p class="awas">Belum ada nomor owner yang terdaftar. Owner belum bisa chat perintah pusat atau menerima rekap lewat WhatsApp.</p>'}
+<p class="redup">Diatur lewat variabel <code>PUSAT</code> di file <code>.env</code> back office (contoh: <code>PUSAT=081234567890</code>, pisahkan dengan koma jika lebih dari satu), lalu restart layanan.</p>`);
   return halaman({
     judul: 'Data outlet', aktif: '/kelola', csrf, info,
-    isi: `${judulHalaman('Data outlet', '', '<a href="/kelola/edit">+ Tambah outlet</a>')}
-${kotak('', tabel(['Outlet', 'Alamat', 'Manager', info.kantor ? '' : 'QR', info.kantor ? '' : 'Maps', ''], daftar.map(({ o, nomor, qr }) => [
-    `<b>${esc(o.nama)}</b><br><span class="redup">${esc(o.kode)}${o.aktif === false ? ' · nonaktif' : ''}</span>`,
-    `${esc(o.alamat)}<br><span class="redup">${esc(o.area)}, ${esc(o.kota)}</span>`,
-    `${esc(o.manager || '')}<br>${nomor.length ? nomor.map((n) => esc(telp(n))).join('<br>') : '<span class="awas">nomor belum ada</span>'}`,
-    info.kantor ? '' : qr ? LABEL_QR[qr.asal] : '<span class="awas">belum ada</span>',
-    info.kantor ? '' : o.maps ? 'ada' : '<span class="redup">-</span>',
-    `<a href="/kelola/edit?kode=${esc(o.kode)}">Ubah</a>`,
-  ]), 'Belum ada outlet.'))}`,
+    isi: `${judulHalaman('Data outlet', '', '<a class="tombol-tautan" href="/kelola/edit">+ Tambah outlet</a>')}
+${kotak('', tabel(kepala, baris, 'Belum ada outlet.'))}
+${kartuOwner}`,
   });
 }
 
@@ -419,16 +435,17 @@ ${kolom('alamat', 'Alamat', 'required')}
 ${kolom('area', 'Area / kecamatan', 'required')}
 ${kolom('kota', 'Kota', 'required')}
 ${kolom('maps', 'Link Google Maps (https://...)', 'inputmode="url"')}
-${kolom('lat', 'Latitude (untuk cari outlet terdekat dari share lokasi, boleh kosong)', 'inputmode="decimal"')}
-${kolom('lng', 'Longitude', 'inputmode="decimal"')}
+${info.kantor ? '' : `${kolom('lat', 'Latitude (untuk cari outlet terdekat dari share lokasi, boleh kosong)', 'inputmode="decimal"')}
+${kolom('lng', 'Longitude', 'inputmode="decimal"')}`}
 ${kolom('manager', 'Nama manager', 'maxlength="60"')}
-<label>Nomor WhatsApp manager, satu per baris<textarea name="kasir">${esc(isian.kasir ?? '')}</textarea></label>
+<label>Nomor WhatsApp manager, satu per baris<textarea name="kasir" placeholder="081234567890">${esc(isian.kasir ?? '')}</textarea></label>
 <label class="centang"><input type="checkbox" name="aktif" value="1"${isian.aktif === false ? '' : ' checked'}>${info.kantor ? 'Aktif' : 'Aktif (ditawarkan ke customer)'}</label>
 <div class="baris"><button>Simpan</button></div></form>`)}
 ${info.kantor ? '' : baru ? '<p class="redup">QR pembayaran bisa diunggah sesudah outlet disimpan.</p>' : kotak('QR pembayaran', `
 ${qr ? `<p>${LABEL_QR[qr.asal]}</p><img class="qr" src="/kelola/qr?kode=${esc(isian.kode)}" alt="QR ${esc(isian.nama)}"><p class="${qr.nominal ? 'redup' : 'awas'}">${qr.nominal ? 'Terbaca sebagai QRIS: nominal pesanan terisi otomatis saat discan.' : 'Tidak terbaca sebagai QRIS: gambar dikirim apa adanya, customer mengetik nominal sendiri.'}</p>` : '<p class="awas">Belum ada QR. Customer yang memilih QR tidak menerima gambar apa pun.</p>'}
 <form method="post" action="/kelola/qr" enctype="multipart/form-data" class="baris"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
-<input type="file" name="qr" accept="image/png,image/jpeg" required><button>Ganti QR</button></form>`)}
+<input type="file" name="qr" accept="image/png,image/jpeg" required><button>Ganti QR</button></form>
+<p class="redup">Cek nama merchant di gambar sebelum mengunggah. Manager outlet akan menerima salinannya di WhatsApp.</p>`)}
 ${stafBot ? kotak('Kasir & Dapur (WhatsApp Bot Pemesanan)', `
 ${stafBot.galatBaca ? `<p class="awas">Gagal membaca database bot pemesanan: ${esc(stafBot.galatBaca)}</p>` : ''}
 <p class="redup">Perubahan di sini langsung berlaku di bot pemesanan tanpa restart. Boleh tambah nama di belakang nomor, contoh: <code>081234567890 Budi</code>.</p>
@@ -440,8 +457,7 @@ ${baru ? '' : kotak(info.kantor ? 'Layar bahan outlet' : 'Layar dapur dan kasir'
 <p>Buka <a href="/s/${esc(isian.kode)}">/s/${esc(isian.kode)}</a> di HP atau tablet outlet, lalu masuk dengan PIN.</p>
 <p class="${adaPin ? 'redup' : 'awas'}">${adaPin ? 'PIN sudah dibuat. Isi di bawah untuk menggantinya.' : 'PIN belum dibuat, jadi layarnya belum bisa dipakai.'}</p>
 <form method="post" action="/kelola/pin" class="baris"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}">
-<input name="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="PIN 6 angka" required autocomplete="off"><button>Simpan PIN</button></form>
-${info.kantor ? '' : '<p class="redup">Cek nama merchant di gambar sebelum mengunggah. Manager outlet akan menerima salinannya di WhatsApp.</p>'}`)}`,
+<input class="pin-input" name="pin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" title="Masukkan tepat 6 angka" placeholder="PIN 6 angka" required autocomplete="off"><button>Simpan PIN</button></form>`)}`,
   });
 }
 

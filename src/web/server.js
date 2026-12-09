@@ -409,6 +409,7 @@ function buatWeb({
 
     '/kelola': (res, url, csrf) => kirim(res, 200, tampilan.kelola({
       daftar: config.outlet.map((o) => ({ o, nomor: dataOutlet.nomorKasir(o.kode), qr: dataOutlet.qr(o.kode) })),
+      pusat: [...config.pusat],
       csrf,
       info: info(),
     })),

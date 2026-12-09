@@ -19,7 +19,7 @@ function halaman({ o, aktif, csrf, kabar, isi, segarkan }) {
 }
 
 const masuk = (o, galat) => kerangka(`Masuk ${o.nama}`, `<main><div class="masuk"><div class="merek">${logo(o.merek)}<small>${esc(o.nama)}</small></div>${galat ? `<p class="awas">${esc(galat)}</p>` : ''}
-<form method="post" action="/s/${o.kode}/masuk"><input type="password" name="pin" inputmode="numeric" pattern="\\d{6}" maxlength="6" placeholder="PIN 6 angka" required autofocus autocomplete="off"><button>Masuk</button></form></div></main>`, { merek: o.merek });
+<form method="post" action="/s/${o.kode}/masuk"><input type="password" name="pin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" title="Masukkan tepat 6 angka" placeholder="PIN 6 angka" required autofocus autocomplete="off"><button>Masuk</button></form></div></main>`, { merek: o.merek });
 
 const formulir = (o, csrf, jalur, isian, label, kelas = '') => `<form method="post" action="/s/${o.kode}/${jalur}"><input type="hidden" name="csrf" value="${csrf}">${Object.entries(isian).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}<button class="${kelas}">${label}</button></form>`;
 
