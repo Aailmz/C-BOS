@@ -81,7 +81,7 @@ test('ambilNomorBackOffice: daftar dirapikan; back office versi lama atau mati =
   });
   assert.deepEqual(daftar, ['628222000001', '628333000001']);
   // Versi lama belum punya endpoint ini: dialihkan ke halaman login
-  await assert.rejects(ambilNomorBackOffice({ url: URL_BO, secret: SECRET, fetchImpl: fetchTiruan(() => ({ status: 302 })) }), /302/);
+  await assert.rejects(ambilNomorBackOffice({ url: URL_BO, secret: SECRET, fetchImpl: fetchTiruan(() => ({ status: 302 })) }), /versi lama/);
   await assert.rejects(ambilNomorBackOffice({ url: URL_BO, secret: SECRET, fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }));
 });
 
@@ -100,4 +100,13 @@ test('teruskanKeBackOffice: bedakan "bukan untuk back office" dari "back office 
   });
   assert.equal(body.hanyaJikaPerintahBackOffice, true);
   assert.equal(body.perintahBotPemesanan, true);
+});
+
+test('teruskanKeBackOffice: secret yang ditolak tercatat di log dengan petunjuk, tidak berulang tiap pesan', async (t) => {
+  const log = [];
+  t.mock.method(console, 'warn', (teks) => log.push(teks));
+  const tolak = fetchTiruan(() => ({ status: 403, json: {} }));
+  for (let i = 0; i < 3; i++) await teruskanKeBackOffice({ url: URL_BO, secret: SECRET, pesan: PESAN, fetchImpl: tolak });
+  assert.equal(log.length, 1);
+  assert.match(log[0], /BRIDGE_SECRET/);
 });
