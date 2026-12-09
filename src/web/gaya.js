@@ -46,7 +46,11 @@ td.kanan,th.kanan{text-align:right;white-space:nowrap}
 .cip.baik{color:var(--baik);background:#e9f6ed}.cip.awas{color:var(--awas);background:#fdecea}
 .cip.tunggu{color:var(--tunggu);background:#fff3d6}.cip.info{color:var(--info);background:#e8f1fc}.cip.netral{color:var(--redup);background:#f1eee7}
 .buka{color:var(--baik);font-weight:700}.tutup{color:var(--redup)}
+p.buka{background:#e9f6ed;border:1px solid #b8e0c5;border-radius:10px;padding:9px 13px;margin:0 0 14px}
 span.awas,p.awas,div.awas-teks{color:var(--awas);font-weight:600}
+p.awas{background:#fdecea;border:1px solid #f4c2be;border-radius:10px;padding:9px 13px;margin:0 0 14px}
+.tombol-tautan{display:inline-flex;align-items:center;gap:6px;background:var(--kartu);border:1px solid var(--garis);color:var(--tinta);padding:8px 13px;border-radius:9px;font-weight:600;font-size:13.5px}
+.tombol-tautan:hover{background:#faf8f3;text-decoration:none;border-color:#d5cfc2}
 .sorotan{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .sorotan li{border-left:4px solid var(--info);background:#faf8f3;border-radius:8px;padding:9px 12px}
 .sorotan li.awas{border-color:var(--awas)}.sorotan li.baik{border-color:var(--baik)}
@@ -76,9 +80,14 @@ label input,label textarea,label select{display:block;color:var(--tinta);font-si
 form.isian label input,form.isian label textarea{width:100%;max-width:560px}
 label.centang{color:var(--tinta);font-size:14.5px}label.centang input{display:inline;width:auto;margin-right:6px}
 input,textarea,button,select{font:inherit;padding:8px 11px;border:1px solid var(--garis);border-radius:9px;background:#fff}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--info);outline-offset:1px}
+input.pin-input{width:170px;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+code{background:#f1eee7;border-radius:5px;padding:1px 5px;font-size:13px}
 textarea{width:100%;min-height:64px}
 button{background:var(--kuning);border-color:var(--kuning);cursor:pointer;font-weight:700}
+button:hover:not(:disabled){filter:brightness(.96)}
 button.polos{background:#fff;border-color:var(--garis);font-weight:500}
+button.polos:hover:not(:disabled){background:#faf8f3;filter:none}
 .baris{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 pre{white-space:pre-wrap;font:inherit;margin:4px 0}
 img.qr,img.bukti{max-width:240px;border:1px solid var(--garis);border-radius:8px;display:block;margin:8px 0}

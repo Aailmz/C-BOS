@@ -35,7 +35,7 @@ function stok({ o, outletSemua, bulan, bahan, menipis, ringkas, catatan, contoh,
   });
   return halaman({
     judul: 'Stok bahan', aktif: '/stok', csrf, info,
-    isi: `${judulHalaman('Stok bahan', 'Terpakai dihitung dari resep untuk pesanan lunas. Selisih adalah hasil hitung kru dibanding catatan.', '<a href="/resep">Resep dan harga bahan</a>')}
+    isi: `${judulHalaman('Stok bahan', 'Terpakai dihitung dari resep untuk pesanan lunas. Selisih adalah hasil hitung kru dibanding catatan.', '<a class="tombol-tautan" href="/resep">Resep dan harga bahan</a>')}
 ${contoh ? `<p class="contoh">${BELUM_ASLI} <a href="/resep">Ganti di sini</a>.</p>` : ''}
 <form class="saring" method="get" action="/stok">
 <label>Cabang<select name="outlet">${outletSemua.map((x) => `<option value="${esc(x.kode)}"${x.kode === o.kode ? ' selected' : ''}>${esc(x.nama)}</option>`).join('')}</select></label>
@@ -69,7 +69,7 @@ function resep({ menu, bahan, contoh, galat = [], pesan, csrf, info }) {
   ];
   return halaman({
     judul: 'Resep dan harga bahan', aktif: '/stok', csrf, info,
-    isi: `${judulHalaman('Resep dan harga bahan', 'Modal per porsi dihitung dari takaran dikali harga bahan.', '<a href="/stok">Kembali ke stok</a>')}
+    isi: `${judulHalaman('Resep dan harga bahan', 'Modal per porsi dihitung dari takaran dikali harga bahan.', '<a class="tombol-tautan" href="/stok">&larr; Kembali ke stok</a>')}
 ${contoh ? `<div class="contoh">${BELUM_ASLI}${tombol('/resep/asli', csrf, 'Angkanya sudah asli, hilangkan peringatan')}</div>` : ''}
 ${pesan ? `<p class="buka">${esc(pesan)}</p>` : ''}${galat.map((g) => `<p class="awas">${esc(g)}</p>`).join('')}
 ${kotak('Modal per menu', tabel(['Menu', '>Harga jual', '>Perkiraan modal', '>Modal dari harga'], menu.map(({ m, modal, adaResep }) => [
