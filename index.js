@@ -1092,6 +1092,7 @@ async function routeCustomerTerdaftar(jid, text) {
     const balasan = agent.rapikanBalasanCustomer(jid, hasil.jawabanFinal, {
       pertama: historiChat.length === 0,
       rincianDitampilkan: (hasil.toolBerhasil || []).includes('tampilkan_rincian_order'),
+      toolBerhasil: hasil.toolBerhasil || [],
       sudahDilayani: (hasil.toolBerhasil || []).some((t) => ['lihat_menu', 'buat_order', 'rekomendasi_menu', 'cari_menu_atribut', 'tanya_detail_menu'].includes(t)),
     });
     await balasCustomer(jid, balasan);

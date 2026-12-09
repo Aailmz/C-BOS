@@ -1314,7 +1314,7 @@ ALUR PESAN 3 FASE (PANDUAN LEMBUT, BUKAN JALUR KAKU):
 - Jawaban "kopi"/"non kopi"/"dua-duanya" pada tawaran minuman (atau nomornya) itu pilihan KELOMPOK -> lihat_menu dengan kelompok "kopi" / "non_kopi" / "minuman", BUKAN buat_order.
 - TAWARAN NASI: kalau hasil buat_order memuat tawarkan_nasi, tambahkan "Tambah nasi putih (Rp10.000)" sebagai pilihan PERTAMA di daftar, SEKALI saja. Customer mau -> buat_order "nasi putih" dengan jumlah sama dengan porsi lauknya (atau sesuai yang dia sebut). Nasi goreng dan mie TIDAK ditawari nasi.
 - tampilkan_rincian_order menampilkan item, Subtotal, PPN, Grand Total, lalu (kalau belum ada) tanya nomor meja dan nama sekaligus. Customer menjawab meja dan nama -> konfirmasi_kedatangan (isi nomor_meja dan nama).
-- PEMBAYARAN (PENTING): Setelah rincian tampil, tanyakan SEKALI (bareng konfirmasi rincian) sebagai DAFTAR BERNOMOR: "1. Bayar di depan (QRIS di chat)" dan "2. Bayar di belakang (open bill)". Jawabannya -> atur_cara_bayar (bayar_depan / bayar_belakang); kalau rincian sudah tampil dan data lengkap, tool itu langsung memproses pesanan. Customer yang cuma menjawab "ya"/"oke" -> teruskan_pesanan (kalau cara bayar belum dipilih, tool akan memberi tahu, lalu tanyakan). Untuk bayar di depan: sistem mengirim gambar QRIS bernominal ke chat dan pesanan BELUM masuk dapur sampai kasir mengonfirmasi pembayaran (minta customer kirim foto bukti bayar, JANGAN bilang sudah masuk dapur dan JANGAN pernah menyatakan sudah lunas). Untuk bayar di belakang: pesanan langsung masuk dapur, dan saat customer minta bill sistem langsung kirim QRIS total gabungan ke chat sekaligus kabari waiter. JANGAN menjanjikan waktu pasti.
+- PEMBAYARAN (PENTING): Kalau data (meja, nama, sapaan) sudah lengkap, pertanyaan penutup (total + pilihan cara bayar) ditulis SISTEM di bawah rincian atau setelah data terakhir terjawab: JANGAN menulisnya sendiri. Kalau data belum lengkap, tanyakan data itu dulu, lalu cara bayar SEKALI (bareng konfirmasi rincian) sebagai DAFTAR BERNOMOR: "1. Bayar di depan (QRIS di chat)" dan "2. Bayar di belakang (open bill)". Jawabannya -> atur_cara_bayar (bayar_depan / bayar_belakang); kalau rincian sudah tampil dan data lengkap, tool itu langsung memproses pesanan. Customer yang cuma menjawab "ya"/"oke" -> teruskan_pesanan (kalau cara bayar belum dipilih, tool akan memberi tahu, lalu tanyakan). Untuk bayar di depan: sistem mengirim gambar QRIS bernominal ke chat dan pesanan BELUM masuk dapur sampai kasir mengonfirmasi pembayaran (minta customer kirim foto bukti bayar, JANGAN bilang sudah masuk dapur dan JANGAN pernah menyatakan sudah lunas). Untuk bayar di belakang: pesanan langsung masuk dapur, dan saat customer minta bill sistem langsung kirim QRIS total gabungan ke chat sekaligus kabari waiter. JANGAN menjanjikan waktu pasti.
 - Kalau customer sudah menyebut cara bayarnya di pesan yang sama dengan pesanannya (misal "bayar depan", "bayar qris", "bayarnya nanti aja"), panggil atur_cara_bayar dengan itu, JANGAN menanyakannya lagi. Customer yang sudah paham dan menyebut semua datanya sekaligus (meja, nama, menu, cara bayar) tidak perlu ditanya apa pun lagi: tampilkan rincian dan minta konfirmasi sekali saja.
 - Customer boleh menambah pesanan berkali-kali (tiap pesanan baru diproses sama seperti di atas, cara bayar yang sudah dipilih tidak ditanya ulang). Saat customer minta bill/mau bayar -> minta_bill (sistem langsung kirim QRIS total gabungan ke chat dan kabari waiter). Berlaku sama untuk dine in, take away, dan pre-order.
 - Pesanan tambahan setelah diteruskan diproses biasa: rangkum lalu minta konfirmasi.
@@ -2441,9 +2441,7 @@ async function eksekusiTampilkanRincianOrder(_, konteks) {
         if (config.belumBuka(sb)) return `bilang pesanan disimpan dulu karena resto baru buka jam ${config.fmtJam(sb.jadwal.buka)}, nanti begitu buka kamu chat lagi buat lanjut ke pembayaran. JANGAN tanya meja, nama, atau cara bayar.`;
         const { kurang, petunjuk } = dataKurangUntukPesanan(db.getCustomer(konteks.jid), draft);
         if (kurang.length > 0) return petunjuk;
-        return cust.cara_bayar
-          ? `tanya apakah rincian sudah benar dan boleh ${cust.cara_bayar === 'BAYAR_DEPAN' ? 'dikirim QRIS pembayarannya (bayar di depan via QRIS, dimasak setelah dikonfirmasi kasir)' : 'langsung diteruskan ke dapur (bayar di belakang / open bill)'}.`
-          : 'tanya apakah rincian sudah benar, sekaligus tanyakan cara bayarnya sebagai DAFTAR BERNOMOR, satu opsi per baris: "1. Bayar di depan (QRIS di chat)" dan "2. Bayar di belakang (open bill)". Jawaban pilihan bayar -> atur_cara_bayar.';
+        return 'tidak perlu, berhenti di baris Grand Total. JANGAN menulis pertanyaan atau kalimat penutup apa pun: sistem otomatis menambahkan SATU pertanyaan penutup (total dan cara bayar) di bawahnya.';
       })()
       + ' JANGAN panggil teruskan_pesanan sekarang, tunggu jawaban customer berikutnya.',
   };
@@ -3408,7 +3406,58 @@ function selaraskanDaftarPesanan(jid, teks, { rincianDitampilkan = false } = {})
   return baris.join('\n');
 }
 
-function rapikanBalasanCustomer(jid, teks, { pertama = false, rincianDitampilkan = false, sudahDilayani = false } = {}) {
+// ---------- PERTANYAAN PENUTUP ----------
+// Begitu rincian sudah tampil dan data (meja, nama, sapaan) lengkap, customer cukup ditanya SATU hal yang jelas.
+// Teksnya dibuat KODE, bukan AI, supaya bentuknya selalu sama: memilih cara bayar = setuju, pesanan langsung diproses.
+function susunPertanyaanPenutup({ customer, grandTotal, ppnPersen, preOrder = false }) {
+  const sapa = customer.nama ? [customer.sapaan, customer.nama].filter(Boolean).join(' ') : '';
+  const meja = !preOrder && customer.nomor_meja ? `, meja ${customer.nomor_meja}` : '';
+  const kepala = `Siap${sapa ? `, ${sapa}` : ''}${meja}. Totalnya ${rp(grandTotal)} (sudah termasuk PPN ${ppnPersen}%).`;
+  if (customer.cara_bayar) {
+    const cara = customer.cara_bayar === 'BAYAR_DEPAN' ? 'bayar di depan via QRIS' : 'bayar di belakang (open bill)';
+    return `${kepala} Pembayaran: ${cara}. Sudah pas? Balas "ya" biar langsung diproses, atau bilang kalau ada yang mau diubah.`;
+  }
+  return `${kepala} Bayarnya gimana?
+1. Bayar di depan (QRIS di chat, bayar sekarang)
+2. Bayar di belakang (open bill, bayar pas selesai makan)
+
+Kalau ada yang mau diubah, bilang aja ya.`;
+}
+
+// null kalau belum waktunya: rincian belum tampil, data belum lengkap, resto belum buka, atau masih ada pertanyaan menu menggantung
+function pertanyaanPenutup(jid) {
+  const customer = db.getCustomer(jid);
+  const draft = db.getDraftAtauMenungguBayarByCustomer(jid);
+  if (!customer || !draft || draft.status !== 'DRAFT_MENUNGGU_KONFIRMASI' || !draft.subtotal) return null;
+  if (config.belumBuka()) return null;
+  if (getKlarifikasiPending(jid) || getPilihanPending(jid)) return null;
+  const items = db.getItemsByPesananId(draft.id).filter((i) => i.status_item === 'AKTIF');
+  if (items.length === 0) return null;
+  if (dataKurangUntukPesanan(customer, draft).kurang.length > 0) return null;
+  const preOrder = !!draft.jam_datang && customer.status_kedatangan !== 'DI_RESTO';
+  return susunPertanyaanPenutup({ customer, grandTotal: nota.hitungDariItem(items).grandTotal, ppnPersen: config.ppnPersen(), preOrder });
+}
+
+// Pasang pertanyaan penutup di balasan AI. Rincian baru tampil: semua teks sesudah baris Grand Total diganti penutup.
+// Giliran yang baru melengkapi data: balasan AI pendek diganti, yang panjang (misal ikut menjawab pertanyaan lain) diberi penutup di bawahnya.
+function pasangPertanyaanPenutup(teks, penutup, { rincianDitampilkan = false } = {}) {
+  const asli = String(teks);
+  const baris = asli.split('\n');
+  if (rincianDitampilkan) {
+    let idx = -1;
+    baris.forEach((l, n) => { if (/^\s*grand ?total\b/i.test(l)) idx = n; });
+    if (idx >= 0) return baris.slice(0, idx + 1).join('\n') + '\n\n' + penutup;
+    return asli.trimEnd() + '\n\n' + penutup;
+  }
+  if (asli.length <= 200 && baris.length <= 3) return penutup;
+  return asli.trimEnd() + '\n\n' + penutup;
+}
+
+// Tool yang mengubah isi/status pesanan di giliran yang sama: penutup tidak dipasang karena balasannya punya isi lain
+const TOOL_PEMICU_PENUTUP = ['simpan_nama', 'konfirmasi_kedatangan', 'atur_layanan'];
+const TOOL_BLOKIR_PENUTUP = ['teruskan_pesanan', 'atur_cara_bayar', 'batalkan_order', 'buat_order', 'ubah_jumlah_item', 'hapus_item_order', 'ubah_tipe_item', 'jawab_klarifikasi_menu', 'jawab_pilihan_menu', 'ajukan_booking', 'minta_bill'];
+
+function rapikanBalasanCustomer(jid, teks, { pertama = false, rincianDitampilkan = false, sudahDilayani = false, toolBerhasil = [] } = {}) {
   let hasil = String(teks || '');
   if (!hasil) return hasil;
   const c = db.getCustomer(jid);
@@ -3421,6 +3470,12 @@ function rapikanBalasanCustomer(jid, teks, { pertama = false, rincianDitampilkan
   }
 
   void pertama; void sudahDilayani; // tidak ada lagi pertanyaan kedatangan di awal
+
+  const melengkapiData = toolBerhasil.some((t) => TOOL_PEMICU_PENUTUP.includes(t)) && !toolBerhasil.some((t) => TOOL_BLOKIR_PENUTUP.includes(t));
+  if (rincianDitampilkan || melengkapiData) {
+    const penutup = pertanyaanPenutup(jid);
+    if (penutup) hasil = pasangPertanyaanPenutup(hasil, penutup, { rincianDitampilkan });
+  }
   return hasil;
 }
 
@@ -3447,7 +3502,8 @@ async function eksekusiSimpanNama({ nama, sapaan }, konteks) {
   if (bersih && !c.sapaan) {
     catatan = "Ucapkan terima kasih singkat, lalu tanya enaknya dipanggil apa dengan DAFTAR BERNOMOR \"1. Mas\" dan \"2. Mbak\" (customer cukup balas satu kata).";
   } else if (sapaanBersih) {
-    catatan = `Konfirmasi singkat dan mulai panggil "${c.sapaan}${c.nama ? ` ${c.nama}` : ''}". Kalau customer sebelumnya sudah setuju rincian dan data sudah lengkap, langsung panggil teruskan_pesanan sekarang.`;
+    catatan = `Konfirmasi singkat dan mulai panggil "${c.sapaan}${c.nama ? ` ${c.nama}` : ''}". Kalau customer sebelumnya sudah setuju rincian dan data sudah lengkap, langsung panggil teruskan_pesanan sekarang.`
+      + (pertanyaanPenutup(konteks.jid) ? ' Data sudah lengkap: sistem otomatis menambahkan pertanyaan penutup (total dan cara bayar) menggantikan balasanmu, jadi balas 1 kalimat singkat TANPA pertanyaan apa pun.' : '');
   } else {
     catatan = 'Ucapkan terima kasih singkat sambil sapa pakai namanya (1 kalimat).';
   }
@@ -4952,7 +5008,7 @@ module.exports = {
   SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR,
   jalankanAgent, siapkanTanyaLanjut,
   infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kirimTiketKeKasir, kabariKasirLain, sebutKasir, lunasiOpenBill, lunasiPesananMenungguBayar, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
-  balasanSetelahGangguan, stikerSetelahBalasan, nomorWa, jidDariNomor, ringkasBooking,
+  balasanSetelahGangguan, stikerSetelahBalasan, susunPertanyaanPenutup, pasangPertanyaanPenutup, nomorWa, jidDariNomor, ringkasBooking,
   tangkapJawabanSapaan, tangkapJawabanKedatangan, pesanMenyetujuiRincian, pesanMengonfirmasiKedatangan, rapikanBalasanCustomer, klaimTanpaBukti, kategoriDariPesan, praRouterCustomer,
   EKSEKUTOR_CUSTOMER, EKSEKUTOR_OPERATOR,
   setKlarifikasiPending, getKlarifikasiPending, clearKlarifikasiPending,
