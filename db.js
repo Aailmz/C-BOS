@@ -245,7 +245,7 @@ db.exec(`
     status TEXT DEFAULT 'AKTIF',      -- AKTIF | MENUNGGU_RATING | MENUNGGU_ALASAN | SELESAI
     ditanya_kasir_at TEXT,
     jumlah_ditanya INTEGER DEFAULT 0,
-    rating INTEGER,
+    rating TEXT,                      -- 'RECOMMENDED' | 'TIDAK' (data lama bisa angka 1-5: >= 3 = recommended)
     alasan TEXT,
     kuis_ditawarkan INTEGER DEFAULT 0,
     selesai_at TEXT
@@ -1729,18 +1729,21 @@ function getRekapHarian(tanggal = hariOperasional()) {
     .slice(0, 3)
     .map(([nama, qty]) => ({ nama, qty }));
 
-  // Rating & kunjungan hari ini
+  // Rating & kunjungan hari ini ('RECOMMENDED' | 'TIDAK'; kompatibel data lama 1-5: >= 3 = recommended)
   const kunjunganHariIni = db.prepare(`
     SELECT * FROM kunjungan WHERE mulai_at >= ? AND mulai_at < ?
   `).all(mulai, akhir).filter((k) => hariOperasional(waktuDb(k.mulai_at)) === tanggal);
 
-  const berRating = kunjunganHariIni.filter((k) => k.rating !== null && k.rating !== undefined);
-  const rataRating = berRating.length > 0
-    ? Number((berRating.reduce((s, k) => s + Number(k.rating), 0) / berRating.length).toFixed(1))
+  const isRecommended = (v) => v === 'RECOMMENDED' || (typeof v === 'number' && v >= 3) || /^[3-5]$/.test(String(v));
+  const berRating = kunjunganHariIni.filter((k) => k.rating !== null && k.rating !== undefined && String(k.rating).trim() !== '');
+  const jumlahRecommended = berRating.filter((k) => isRecommended(k.rating)).length;
+  const jumlahTidakRecommended = berRating.length - jumlahRecommended;
+  const persenRecommended = berRating.length > 0
+    ? Math.round((jumlahRecommended / berRating.length) * 100)
     : null;
   const masukanRating = berRating
     .filter((k) => k.alasan && String(k.alasan).trim())
-    .map((k) => ({ rating: k.rating, alasan: String(k.alasan).trim() }));
+    .map((k) => ({ recommended: isRecommended(k.rating), alasan: String(k.alasan).trim() }));
 
   // Booking masuk hari ini (dibuat hari ini, tidak ditolak/batal)
   const bookingMasuk = db.prepare(`
@@ -1831,7 +1834,9 @@ function getRekapHarian(tanggal = hariOperasional()) {
     jumlah_eskalasi: jumlahEskalasi,
     persen_otomatis: persenOtomatis,
     rating: {
-      rata_rata: rataRating,
+      recommended: jumlahRecommended,
+      tidak_recommended: jumlahTidakRecommended,
+      persen_recommended: persenRecommended,
       jumlah: berRating.length,
       masukan: masukanRating,
     },
