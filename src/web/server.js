@@ -414,6 +414,17 @@ function buatWeb({
       info: info(),
     })),
 
+    '/pengaturan': (res, url, csrf) => {
+      const p = dataOutlet.pengaturan();
+      const pesan = { simpan: 'Pengaturan tersimpan, langsung berlaku tanpa restart.' }[url.searchParams.get('ok')];
+      return kirim(res, 200, tampilan.pengaturan({
+        isian: { ...p, pusat: p.pusat.join('\n') },
+        pesan,
+        csrf,
+        info: info(),
+      }));
+    },
+
     '/kelola/edit': (res, url, csrf) => {
       const kodeOutlet = url.searchParams.get('kode');
       if (!kodeOutlet) return halamanIsian(res, csrf, { isian: { aktif: true }, baru: true });
@@ -538,6 +549,20 @@ function buatWeb({
       const hasil = dataOutlet.simpan(isian, { baru });
       if (hasil.galat) return halamanIsian(res, s.csrf, { isian, baru, galat: hasil.galat, status: 400 });
       return alihkan(res, `/kelola/edit?kode=${hasil.kode}&ok=simpan`);
+    },
+    '/pengaturan': (res, form, s) => {
+      const isian = {
+        pusat: form.get('pusat') || '',
+        jam_buka: form.get('jam_buka') || '',
+        last_order: form.get('last_order') || '',
+        jam_tutup: form.get('jam_tutup') || '',
+        laporan: form.getAll('laporan'),
+      };
+      const hasil = dataOutlet.simpanPengaturan(isian);
+      if (hasil.galat) {
+        return kirim(res, 400, tampilan.pengaturan({ isian, galat: hasil.galat, csrf: s.csrf, info: info() }));
+      }
+      return alihkan(res, '/pengaturan?ok=simpan');
     },
     '/kelola/pin': (res, form, s) => {
       const o = petaOutlet.get(form.get('kode'));

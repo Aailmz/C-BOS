@@ -28,7 +28,7 @@ const cip = (p) => `<span class="cip ${NADA[p.status]}">${esc(p.status === 'KEDA
 const metode = (m) => ({ TUNAI: 'Cash', WAITER: 'Waiter' }[m] || 'QR');
 
 const MENU = [['/', 'Dashboard'], ['/cabang', 'Cabang'], ['/transaksi', 'Transaksi'], ['/chat', 'Chat customer'], ['/analitik', 'Analitik'],
-  ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/stok', 'Stok bahan'], ['/kiriman', 'Kiriman'], ['/biaya', 'Biaya'], ['/laba', 'Laba rugi'], ['/laporan', 'Laporan'], ['/kelola', 'Data outlet']];
+  ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/stok', 'Stok bahan'], ['/kiriman', 'Kiriman'], ['/biaya', 'Biaya'], ['/laba', 'Laba rugi'], ['/laporan', 'Laporan'], ['/kelola', 'Data outlet'], ['/pengaturan', 'Pengaturan']];
 // Halaman yang isinya datang dari chat customer atau dapur pusat, disembunyikan di mode kantor
 const BUKAN_KANTOR = new Set(['/chat', '/komplain', '/rating', '/kiriman']);
 const LENCANA = { '/komplain': 'komplainTerbuka', '/biaya': 'biayaMenunggu' };
@@ -413,7 +413,7 @@ function kelola({ daftar, pusat = [], csrf, info }) {
   const kartuOwner = kotak('WhatsApp Owner / Pusat', `${pusat.length
     ? `<p>Terdaftar: ${pusat.map((n) => `<b>${esc(telp(n))}</b>`).join(' · ')}</p>`
     : '<p class="awas">Belum ada nomor owner yang terdaftar. Owner belum bisa chat perintah pusat atau menerima rekap lewat WhatsApp.</p>'}
-<p class="redup">Diatur lewat variabel <code>PUSAT</code> di file <code>.env</code> back office (contoh: <code>PUSAT=081234567890</code>, pisahkan dengan koma jika lebih dari satu), lalu restart layanan.</p>`);
+<p class="redup">Nomor owner, jam operasional, dan jadwal laporan otomatis bisa diubah langsung tanpa restart di <a href="/pengaturan">halaman Pengaturan &rarr;</a></p>`);
   return halaman({
     judul: 'Data outlet', aktif: '/kelola', csrf, info,
     isi: `${judulHalaman('Data outlet', '', '<a class="tombol-tautan" href="/kelola/edit">+ Tambah outlet</a>')}
@@ -527,8 +527,37 @@ ${kotak('Riwayat', tabel(['Tanggal', 'Cabang', 'Kategori', 'Keterangan', '>Nomin
   });
 }
 
+const OPSI_LAPORAN = [
+  ['harian', 'Harian (menjelang jam tutup)'],
+  ['mingguan', 'Mingguan (tiap Senin pagi)'],
+  ['bulanan', 'Bulanan (tanggal 1 pagi)'],
+  ['triwulan', 'Triwulan (awal kuartal)'],
+];
+
+function pengaturan({ isian, galat = [], pesan, csrf, info }) {
+  const dipilih = new Set(isian.laporan || []);
+  return halaman({
+    judul: 'Pengaturan', aktif: '/pengaturan', csrf, info,
+    isi: `${judulHalaman('Pengaturan operasional', 'Perubahan disimpan ke database dan langsung berlaku tanpa restart.')}
+${pesan ? `<p class="buka">${esc(pesan)}</p>` : ''}${galat.map((g) => `<p class="awas">${esc(g)}</p>`).join('')}
+<form class="isian" method="post" action="/pengaturan"><input type="hidden" name="csrf" value="${csrf}">
+${kotak('WhatsApp Owner / Pusat', `<p class="redup">Nomor yang terdaftar di sini menerima rekap, persetujuan biaya, peringatan bahan menipis, dan bisa langsung chat perintah pusat / Tanya AI lewat WhatsApp. Tidak boleh sama dengan nomor Manager.</p>
+<label>Nomor WhatsApp Owner, satu per baris<textarea name="pusat" placeholder="081234567890">${esc(isian.pusat ?? '')}</textarea></label>`)}
+${kotak('Jam operasional (WIB)', `<p class="redup">Dipakai untuk jadwal rekap harian, pengingat tutup, dan batas waktu layanan. Urutan harus: Jam buka &lt; Last order &le; Jam tutup.</p>
+<div class="saring">
+<label>Jam buka<input type="time" name="jam_buka" value="${esc(isian.jam_buka ?? '')}" required></label>
+<label>Last order<input type="time" name="last_order" value="${esc(isian.last_order ?? '')}" required></label>
+<label>Jam tutup<input type="time" name="jam_tutup" value="${esc(isian.jam_tutup ?? '')}" required></label>
+</div>`)}
+${kotak('Laporan otomatis ke WhatsApp Owner', `<p class="redup">File ringkasan NotebookLM yang dikirim otomatis ke nomor Owner di atas. Kosongkan semua untuk mematikan pengiriman otomatis.</p>
+${OPSI_LAPORAN.map(([v, label]) => `<label class="centang"><input type="checkbox" name="laporan" value="${v}"${dipilih.has(v) ? ' checked' : ''}>${label}</label>`).join('')}`)}
+<div class="baris"><button>Simpan pengaturan</button></div>
+</form>`,
+  });
+}
+
 module.exports = {
-  esc, login, dashboard, cabangSemua, outlet, transaksi, transaksiDetail, chatSemua, chatDetail, analitik, komplain, rating, kelola, isianOutlet, biaya,
+  esc, login, dashboard, cabangSemua, outlet, transaksi, transaksiDetail, chatSemua, chatDetail, analitik, komplain, rating, kelola, isianOutlet, biaya, pengaturan,
   // Dipakai halaman di file lain
   halaman, tabel, kotak, judulHalaman, tombol, angka, waktu, tgl,
 };
