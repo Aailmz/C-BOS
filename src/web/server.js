@@ -699,9 +699,17 @@ function buatWeb({
     return kirimJson(res, 200, { ditangani: true });
   }
 
+  // Nomor manager & pusat: bot pemesanan hanya meneruskan chat dari nomor ini, dan tahu chat mana yang
+  // bukan dari customer walau back office sedang mati
+  function kirimStafBridge(req, res) {
+    if (!bolehBridge(req, res)) return undefined;
+    return kirimJson(res, 200, { nomor: app.nomorBackOffice() });
+  }
+
   async function layani(req, res) {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/_bridge/masuk' && req.method === 'POST') return terimaBridgeMasuk(req, res);
+    if (url.pathname === '/_bridge/staf' && req.method === 'GET') return kirimStafBridge(req, res);
     if (url.pathname === '/login') return req.method === 'POST' ? masuk(req, res) : kirim(res, 200, tampilan.login(null, config.menu.merek));
 
     // Layar dapur dan kasir punya login sendiri (PIN outlet)

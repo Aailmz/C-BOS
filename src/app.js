@@ -231,7 +231,10 @@ function buatApp({
     return false;
   }
 
-  return { terima, jalankanTugas: tugasBerkala, toko, pusat, peran, dataOutlet, sumber, layakBridge };
+  // Nomor manager dan pusat saat ini (bisa berubah dari web), untuk bot pemesanan lewat bridge
+  const nomorBackOffice = () => [...new Set([...config.kasir.keys(), ...config.pusat])];
+
+  return { terima, jalankanTugas: tugasBerkala, toko, pusat, peran, dataOutlet, sumber, layakBridge, nomorBackOffice };
 }
 
 module.exports = { buatApp };
