@@ -7,8 +7,8 @@ const { buatStok } = require('../stok');
 
 const bantuan = (kantor) => [
   '*Perintah pusat*',
-  'rekap : ringkasan hari ini per outlet',
-  'rekap <kode outlet>',
+  'rekap (atau omzet) : ringkasan hari ini per outlet',
+  'rekap <kode outlet> (atau omzet <kode outlet>)',
   // Komplain datang dari chat customer, yang di mode kantor tidak dilayani di sini
   ...(kantor ? [] : [
     'komplain : komplain yang belum selesai',
@@ -117,9 +117,10 @@ function buatAlurPusat(toko) {
     const balas = (isi) => toko.kirim(jid, isi);
     const asli = String(teks || '').trim().replace(/\s+/g, ' ');
     const t = rapikan(asli);
-    if (t === 'rekap') return balas(rekapSemua());
+    // "omzet" = "rekap": dipakai nomor yang juga kasir bot pemesanan, yang "rekap"-nya sudah milik bot itu
+    if (t === 'rekap' || t === 'omzet') return balas(rekapSemua());
 
-    let m = /^rekap ([a-z0-9]{2,8})$/.exec(t);
+    let m = /^(?:rekap|omzet) ([a-z0-9]{2,8})$/.exec(t);
     if (m) return balas(rekapOutlet(m[1].toUpperCase()));
 
     if (t === 'menipis') {
