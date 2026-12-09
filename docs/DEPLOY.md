@@ -94,6 +94,8 @@ Port 80 dan 443 harus terbuka di firewall VPS dan di panel penyedia.
 
 ```
 203-0-113-5.sslip.io {
+    # Jalur bridge hanya untuk bot pemesanan di VPS yang sama, jangan dibuka ke internet
+    respond /_bridge/* 404
     reverse_proxy 127.0.0.1:3100
 }
 ```
@@ -108,6 +110,11 @@ sudo systemctl reload caddy
 server {
     listen 80;
     server_name 203-0-113-5.sslip.io;
+
+    # Jalur bridge hanya untuk bot pemesanan di VPS yang sama, jangan dibuka ke internet
+    location /_bridge/ {
+        return 404;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:3100;
@@ -124,6 +131,9 @@ sudo ln -s /etc/nginx/sites-available/roscik /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d 203-0-113-5.sslip.io
 ```
+
+Web back office sendiri juga menolak permintaan `/_bridge/` yang membawa header proxy (`X-Forwarded-For` dan
+sejenisnya), tapi blokir di proxy di atas tetap dipasang sebagai lapis pertama.
 
 Kalau sertifikat untuk `sslip.io` ditolak karena batas permintaan, pakai nama gratis dari <https://www.duckdns.org>.
 Kalau port 80/443 dipegang program lain, cek dulu program apa sebelum mengubah apa pun.
