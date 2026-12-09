@@ -106,7 +106,7 @@ function buatAlurBiaya(toko, kasir) {
     return true;
   }
 
-  return { tangani, sedangIsi: (jid) => !!ambil(jid) };
+  return { tangani, sedangIsi: (jid) => !!ambil(jid), langkah: (jid) => ambil(jid)?.langkah || null };
 }
 
 module.exports = { buatAlurBiaya };

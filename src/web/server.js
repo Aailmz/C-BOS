@@ -641,6 +641,8 @@ function buatWeb({
       media: body.media || null,
       lokasi: null,
     };
+    // Hanya dikirim bot pemesanan versi baru; tanpa tanda ini layakBridge memakai tebakan lama
+    if (typeof body.perintahBotPemesanan === 'boolean') pesan.perintahBotPemesanan = body.perintahBotPemesanan;
     if (!pesan.jid) return kirimJson(res, 400, { galat: 'jid kosong' });
     const cocok = app.layakBridge(pesan, { hanyaPerintah: !!body.hanyaJikaPerintahBackOffice });
     if (!cocok) return kirimJson(res, 200, { ditangani: false });

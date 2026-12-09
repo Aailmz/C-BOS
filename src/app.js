@@ -21,6 +21,10 @@ const JEDA_SAPAAN_MS = 6 * 3600 * 1000;
 // Obrolan owner dengan AI di WhatsApp dilupakan sesudah selama ini tidak ada pertanyaan
 const UMUR_OBROLAN_MS = 3600 * 1000;
 const BANTUAN_MANAGER_KANTOR = '*Perintah manager*\nbiaya : lapor pengeluaran (foto nota)\nmenipis : bahan yang hampir habis';
+// Perintah nomor pusat yang diambil back office kalau nomornya juga dipakai di bot pemesanan
+const PERINTAH_PUSAT_BRIDGE = /^(?:biaya|menipis|omzet|rekap|laporan|setuju|tolak|komplain|bantuan kantor)\b/;
+// Perintah stok bot pemesanan yang bentuknya kalimat bebas ("habis ...", "... habis", "ada ...")
+const MIRIP_PERINTAH_STOK = /^(?:habis|ada) |\bhabis$/;
 
 // ai: penafsir ketikan (kasir, dan cadangan menu customer). llm: model untuk agent percakapan customer.
 // llmKonsul: model untuk pertanyaan owner. jedaMs: chat customer beruntun ditunggu sebentar. 0 = langsung.
@@ -192,6 +196,20 @@ function buatApp({
     jalankanTugas(toko);
   };
 
+  // Nomor yang merangkap kasir di bot pemesanan. perintahBot = bot pemesanan mengenali teks ini sebagai perintahnya
+  // sendiri ("rekap kemarin", "lunas meja 5", ...): itu milik bot pemesanan walau sedang mengisi biaya.
+  function layakDualRole(p, t, jid, perintahBot) {
+    if (p.jenis === 'kasir') {
+      if (/^biaya\b/.test(t) || t === 'menipis') return true;
+      const langkah = biaya.langkah(jid);
+      if (!langkah || !perintahBot) return !!langkah;
+      // Keterangan diketik bebas: "gas habis" di langkah itu keterangan biaya, bukan perintah stok
+      return langkah === 'KETERANGAN' && MIRIP_PERINTAH_STOK.test(t);
+    }
+    if (p.jenis === 'pusat') return !perintahBot && PERINTAH_PUSAT_BRIDGE.test(t);
+    return false;
+  }
+
   // Dipakai bridge lokal (1 nomor WA bersama bot pemesanan): apakah pesan ini harus ditangani back office?
   // hanyaPerintah=true dipakai jika nomor pengirim juga merangkap Kasir/Dapur di bot pemesanan.
   function layakBridge(pesan, { hanyaPerintah = false } = {}) {
@@ -199,6 +217,9 @@ function buatApp({
     if (p.jenis === 'customer') return false;
     if (!hanyaPerintah) return true;
     const t = rapikan(String(pesan.teks || '').replace(/^\//, ''));
+    if (typeof pesan.perintahBotPemesanan === 'boolean') return layakDualRole(p, t, pesan.jid, pesan.perintahBotPemesanan);
+
+    // Bot pemesanan versi lama (tanpa tanda perintahBotPemesanan): tebakan dari daftar kata.
     // Perintah operasional bot pemesanan tetap lolos ke bot pemesanan walau sedang isi biaya
     if (!pesan.media && /^(?:lunas|ok|oke|terima|meja|antrean|antrian|belum bayar|belum lunas|habis|ada|booking|kosong|paksa kosong)\b/.test(t)) {
       return false;
@@ -206,9 +227,7 @@ function buatApp({
     if (p.jenis === 'kasir') {
       return biaya.sedangIsi(pesan.jid) || /^biaya\b/.test(t) || t === 'menipis';
     }
-    if (p.jenis === 'pusat') {
-      return /^(?:biaya|menipis|rekap|laporan|setuju|tolak|komplain)\b/.test(t);
-    }
+    if (p.jenis === 'pusat') return PERINTAH_PUSAT_BRIDGE.test(t);
     return false;
   }
 
