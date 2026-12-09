@@ -21,6 +21,7 @@ const agent = require('./agent');
 const perintah = require('./perintah_kasir');
 const bridge = require('./bridge');
 const { buatAntreanBalasan } = require('./antrean_balasan');
+const { buatBatasPesan } = require('./batas_pesan');
 
 let sock;
 
@@ -143,6 +144,32 @@ let nomorBackOffice = (() => {
   const tersimpan = db.getInfoResto('nomor_backoffice');
   return Array.isArray(tersimpan) ? new Set(tersimpan) : null;
 })();
+
+// Satu chat bisa membawa beberapa bentuk alamat pengirim (LID dan nomor HP): semuanya dicocokkan
+const nomorLainPesan = (message) => [message.key?.remoteJid, message.key?.remoteJidAlt, message.key?.senderPn].filter(Boolean);
+const dariNomorBackOffice = (sender, message) => !!nomorBackOffice
+  && [sender, ...nomorLainPesan(message)].some((j) => nomorBackOffice.has(bridge.nomorDigit(j)));
+
+// ========== BATAS PESAN PER NOMOR ==========
+// Satu nomor customer yang membanjiri chat (spam, bot lain) tidak boleh menghabiskan kuota AI. Kasir dan nomor
+// back office tidak dibatasi. Batasnya diatur lewat info_resto.json / .env (lihat config.pengaturan).
+const batasPesan = buatBatasPesan();
+const TEKS_BATAS = {
+  pendek: 'Pesannya banyak banget dalam waktu singkat, aku jeda sebentar ya. Coba kirim lagi beberapa menit lagi 🙏',
+  harian: 'Maaf, chat dari nomor ini hari ini sudah terlalu banyak. Kalau butuh bantuan, langsung ke kasir ya 🙏',
+};
+// true = pesan ini diabaikan (customer cukup diberi tahu sekali)
+function lewatBatasPesan(sender, message) {
+  if (db.isOperator(sender) || dariNomorBackOffice(sender, message)) return false;
+  const atur = config.pengaturan();
+  const hasil = batasPesan.cek(sender, { per5Menit: atur.batasPesan5Menit, harian: atur.batasPesanHarian }, hariOperasional());
+  if (hasil.boleh) return false;
+  if (hasil.kabari) {
+    console.warn(`⚠️  ${sender} melewati batas pesan ${hasil.jenis === 'harian' ? 'harian' : '5 menit'}, pesannya diabaikan dulu`);
+    kirimPesan(sender, TEKS_BATAS[hasil.jenis]).catch((err) => console.error(`❌ Gagal mengabari batas pesan ke ${sender}:`, err.message));
+  }
+  return true;
+}
 
 let galatNomorBackOffice = null; // dicatat ke log hanya saat berubah
 async function segarkanNomorBackOffice() {
@@ -446,6 +473,8 @@ function terimaPesan(message) {
   const sender = normalizeJid(message);
   const isi = bukaPembungkus(message);
   const teksBiasa = (isi.conversation || isi.extendedTextMessage?.text || '').trim();
+  // Banjir pesan dari satu nomor customer diredam sebelum sampai ke AI (reaksi dll tidak ikut dihitung)
+  if ((teksBiasa || deteksiJenisMedia(isi)) && lewatBatasPesan(sender, message)) return undefined;
   const jeda = config.pengaturan().jedaGabungMs;
   if (teksBiasa && jeda > 0 && !db.isOperator(sender)) return tampung(sender, message, teksBiasa, jeda);
 
@@ -534,8 +563,8 @@ async function prosesPesan(sender, message, gabungan = {}) {
 
   // Opsional: teruskan pesan Manager/Owner ke back office (cbos-banjoemas) lewat bridge lokal (1 nomor WA).
   // Kalau daftar nomor back office sudah diketahui, chat customer tidak ikut dikirim ke sana.
-  const nomorLain = [message.key?.remoteJid, message.key?.remoteJidAlt, message.key?.senderPn].filter(Boolean);
-  const dariBackOffice = !!nomorBackOffice && [sender, ...nomorLain].some((j) => nomorBackOffice.has(bridge.nomorDigit(j)));
+  const nomorLain = nomorLainPesan(message);
+  const dariBackOffice = dariNomorBackOffice(sender, message);
   if (bridgeBackOfficeAktif() && !balasTiket && (nomorBackOffice === null || dariBackOffice)) {
     const hasil = await bridge.teruskanKeBackOffice({
       url: process.env.BRIDGE_BACKOFFICE_URL,

@@ -87,6 +87,9 @@ function pengaturan() {
     broadcastJedaMs: angkaPengaturan('BROADCAST_JEDA_MS', 'broadcast_jeda_ms', 3000),
     konfirmasiTiketMenit: angkaPengaturan('KONFIRMASI_TIKET_MENIT', 'konfirmasi_tiket_menit', 3), // 0 = tanpa konfirmasi tiket
     pesanSusulanMenit: angkaPengaturan('PESAN_SUSULAN_MENIT', 'pesan_susulan_menit', 30),         // batas umur chat susulan yang masih dibalas
+    // Batas pesan per nomor customer (kasir dan nomor back office tidak dibatasi). 0 = tanpa batas.
+    batasPesan5Menit: angkaPengaturan('BATAS_PESAN_5_MENIT', 'batas_pesan_5_menit', 20),
+    batasPesanHarian: angkaPengaturan('BATAS_PESAN_HARIAN', 'batas_pesan_harian', 300),
     rekapHarianJam: process.env.REKAP_HARIAN_JAM ?? info().rekap_harian_jam ?? 'otomatis',       // 'otomatis' (jam tutup resto) | 'HH:MM' | 'off'
   };
 }
