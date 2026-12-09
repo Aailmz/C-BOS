@@ -4,7 +4,7 @@ const path = require('path');
 
 const DIR_STIKER = path.join(__dirname, 'images', 'stiker');
 
-// Nama pemakaian -> berkas. "siap" dan "dikirim" sudah disiapkan, belum dipasang ke alur mana pun.
+// Nama pemakaian -> berkas. "pesanan-masuk", "siap", dan "dikirim" sudah disiapkan, belum dipasang ke alur mana pun.
 const BERKAS = {
   sambutan: 'sambutan.webp', // Bisa Order Saiki, Mas!
   menu: 'menu.webp', // Iki Menu-né Mas!

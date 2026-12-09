@@ -2907,7 +2907,6 @@ async function teruskanKeDapur(draft, items, konteks) {
 
   const pesananFinal = db.getPesananById(draft.id);
   const tiketSampai = await kirimTiketPesananKeStaf(konteks, pesananFinal, db.getItemsByPesananId(draft.id), { mode });
-  if (tiketSampai > 0 && !preOrder) stikerSetelahBalasan(konteks.jid, 'pesanan-masuk'); // menyusul setelah balasan AI
   const alur = db.getAlur(konteks.jid);
   db.setAlur(konteks.jid, { ...alur, tutup: true }); // alur 3 fase selesai: pesanan berikutnya diproses biasa
 
@@ -4460,8 +4459,7 @@ async function lunasiPesananMenungguBayar(pesanan, konteks) {
   }
   await konteks.kirimPesan(jid, pesanCustomer);
   db.simpanChatHistory(jid, 'assistant', pesanCustomer);
-  // Pre-order yang menunggu jamnya belum masuk dapur, jadi hanya ucapan terima kasih
-  await stikerBila(konteks, jid, 'terima-kasih', ...(mode === 'MASAK' && tiketSampai > 0 ? ['pesanan-masuk'] : []));
+  await stikerBila(konteks, jid, 'terima-kasih');
 
   if (!preOrder) {
     const kuisMsg = tawaranKuisSekali(jid);
