@@ -22,6 +22,7 @@ const perintah = require('./perintah_kasir');
 const bridge = require('./bridge');
 const { buatAntreanBalasan } = require('./antrean_balasan');
 const { buatBatasPesan } = require('./batas_pesan');
+const stiker = require('./stiker');
 
 let sock;
 
@@ -769,6 +770,12 @@ async function kirimGambarJikaAda(jid, filePathAbsolut, caption) {
   }
 }
 
+// Stiker Kang Bawor sebagai hiasan: tidak pernah melempar error dan tidak diantrekan kalau WA putus.
+async function kirimStiker(jid, nama) {
+  if (!sock) return false;
+  return stiker.kirimStiker((j, konten) => sock.sendMessage(j, konten), jid, nama);
+}
+
 // Kirim kartu 1 menu spesifik (dipakai saat tanya_detail_menu).
 // Fallback: kartu menu -> foto polos menu -> foto kategori -> (tidak ada apa-apa, teks saja).
 async function kirimKartuMenu(jid, menu) {
@@ -808,6 +815,7 @@ async function kirimHalamanMenu(jid, daftarHalaman, batch = null) {
     adaFile = true;
     if (batch && batch.has(n)) { dilewati++; continue; }
     const caption = peta?.caption_halaman?.[String(n)] || undefined;
+    if (terkirim === 0) await kirimStiker(jid, 'menu'); // sekali di depan (ada jeda ulang, jadi tidak dobel antar kategori)
     const ok = await kirimGambarJikaAda(jid, fileHalaman(n), caption);
     if (ok) { terkirim++; if (batch) batch.add(n); await tunggu(400); }
   }
@@ -840,6 +848,7 @@ async function kirimSemuaKartuKategori(jid) {
   const peta = petaHalaman();
   if (peta?.buku_menu?.length) {
     const hasil = await kirimHalamanMenu(jid, peta.buku_menu);
+    if (hasil.terkirim > 0) await kirimStiker(jid, 'sambutan'); // "Bisa Order Saiki" menutup buku menu lengkap
     if (hasil.adaFile) return true;
   }
   console.log('⚠️  Halaman buku menu belum ada, jalankan: python ekspor_menu.py');
@@ -851,6 +860,7 @@ function buatKonteksUntukAgent(jid) {
     jid,
     kirimPesan,
     kirimGambar: kirimGambarJikaAda,
+    kirimStiker,
     kirimQrKeCustomer,
     kirimKartuMenu,
     kirimKartuKategori,
@@ -958,6 +968,7 @@ async function prosesSambutanCustomerBaru(jid, { kirimSapaan = false } = {}) {
     const sapaan = `Sugeng rawuh di The Banjoemas Resto & Cafe, Mas/Mbak. Aku ${config.namaAi()} 🙏 Mau mulai dari mana?\n1. Makan berat\n2. Nyemil`;
     await balasCustomer(jid, sapaan);
     db.simpanChatHistory(jid, 'assistant', sapaan);
+    await kirimStiker(jid, 'sambutan');
   }
 
   console.log(`✅ Customer baru terdaftar: ${jid}`);
@@ -1076,6 +1087,8 @@ async function routeCustomerTerdaftar(jid, text) {
     });
     await balasCustomer(jid, balasan);
     db.simpanChatHistory(jid, 'assistant', balasan);
+    // Sapaan pertama ke customer baru; kalau dia langsung memesan, stiker "ajak order" tidak relevan lagi
+    if (historiChat.length === 0 && !(hasil.toolBerhasil || []).includes('buat_order')) await kirimStiker(jid, 'sambutan');
   } else if (!(hasil.toolBerhasil || []).length) {
     // AI tidak menjawab dan tidak ada tindakan: jangan diam. Tanya balik dengan pilihan bernomor.
     const tanya = 'Maaf, aku kurang nangkep maksudnya. Mau yang mana nih?\n1. Lihat menu\n2. Pesan makanan/minuman\n3. Info resto (jam buka, live music, booking)\n4. Panggil waiter';

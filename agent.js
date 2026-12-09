@@ -48,6 +48,15 @@ function faseBerikutnya(alur) {
   return URUTAN_JALUR[alur.jalur].find((f) => !alur.selesai.includes(f)) || null;
 }
 
+// Stiker Kang Bawor hanya hiasan: konteks tanpa kirimStiker (tes, kasir) atau gagal kirim tidak mengubah apa pun
+// jid = customer tujuan (di jalur kasir, konteks.jid adalah kasir, jadi tidak boleh dipakai)
+async function stikerBila(konteks, jid, ...nama) {
+  if (typeof konteks?.kirimStiker !== 'function') return;
+  for (const n of nama) {
+    try { await konteks.kirimStiker(jid, n); } catch { /* hiasan saja */ }
+  }
+}
+
 async function kirimKartuKelompok(konteks, kelompok) {
   const daftar = db.getKategoriByKelompok(kelompok);
   let terkirim = false;
@@ -2890,6 +2899,7 @@ async function teruskanKeDapur(draft, items, konteks) {
 
   const pesananFinal = db.getPesananById(draft.id);
   const tiketSampai = await kirimTiketPesananKeStaf(konteks, pesananFinal, db.getItemsByPesananId(draft.id), { mode });
+  if (tiketSampai > 0 && !preOrder) await stikerBila(konteks, konteks.jid, 'pesanan-masuk');
   const alur = db.getAlur(konteks.jid);
   db.setAlur(konteks.jid, { ...alur, tutup: true }); // alur 3 fase selesai: pesanan berikutnya diproses biasa
 
@@ -4125,7 +4135,11 @@ async function tangkapRatingDanKuis(jid, teks, konteks) {
     } else {
       // "1" atau "2" untuk daftar pilihan lain tidak boleh terbaca sebagai jawaban rating
       const nilai = /recommended/i.test(pesanBotTerakhir(jid)) ? parseRating(t) : null;
-      if (nilai) return terapkanRating(jid, nilai);
+      if (nilai) {
+        const balasan = terapkanRating(jid, nilai);
+        if (nilai === 'RECOMMENDED') await stikerBila(konteks, jid, 'terima-kasih');
+        return balasan;
+      }
       if (t.length > 80 && !/(rekom|recom|puas|pelayanan|nyaman|kurang|kecewa|bagus|mantap)/i.test(t)) {
         db.updateKunjungan(k.id, { status: 'SELESAI' }); // pesan panjang topik lain -> rating dilewati
       }
@@ -4377,6 +4391,7 @@ async function lunasiOpenBill(daftar, konteks) {
     + (gugur.length > 0 ? `\n${gugur.join(', ')} yang habis tidak ikut ditagih.` : '');
   await konteks.kirimPesan(jid, pesan);
   db.simpanChatHistory(jid, 'assistant', pesan);
+  await stikerBila(konteks, jid, 'terima-kasih');
   await kabariKasirLain(konteks, `LUNAS: pesanan ${pesananList.map((p) => nomorPesanan(p)).join(', ')} (meja ${pesananList[0].nomor_meja || customer.nomor_meja || '-'}), ${rp(total.grandTotal)}`);
   return {
     sukses: true,
@@ -4437,6 +4452,8 @@ async function lunasiPesananMenungguBayar(pesanan, konteks) {
   }
   await konteks.kirimPesan(jid, pesanCustomer);
   db.simpanChatHistory(jid, 'assistant', pesanCustomer);
+  // Pre-order yang menunggu jamnya belum masuk dapur, jadi hanya ucapan terima kasih
+  await stikerBila(konteks, jid, 'terima-kasih', ...(mode === 'MASAK' && tiketSampai > 0 ? ['pesanan-masuk'] : []));
 
   if (!preOrder) {
     const kuisMsg = tawaranKuisSekali(jid);
