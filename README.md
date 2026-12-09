@@ -33,6 +33,7 @@ Contoh di sini memakai folder `~/kang-bawor` dan nama PM2 `kang-bawor`; ganti de
 | `PAIRING_NUMBER` | Nomor bot untuk tautan pakai kode pairing. Kosong = pakai QR |
 | `BRIDGE_PORT`, `BRIDGE_BACKOFFICE_URL`, `BRIDGE_SECRET` | Opsional, lihat [Satu nomor bersama back office](#satu-nomor-bersama-back-office-bridge) |
 | `BATAS_PESAN_5_MENIT`, `BATAS_PESAN_HARIAN` | Opsional, lihat [Batas pesan per nomor](#batas-pesan-per-nomor) |
+| `STIKER_AKTIF` | Opsional. Stiker Kang Bawor (sapaan, menu, pesanan masuk, terima kasih) bawaannya aktif, isi `false` untuk mematikan. Berkasnya di `images/stiker/` |
 
 `.env` berisi kunci AI dan rekening: isi langsung di VPS, jangan lewat git atau chat.
 
