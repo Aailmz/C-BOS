@@ -776,6 +776,14 @@ async function kirimStiker(jid, nama) {
   return stiker.kirimStiker((j, konten) => sock.sendMessage(j, konten), jid, nama);
 }
 
+// Stiker yang dititipkan agent (agent.stikerSetelahBalasan) dikirim SETELAH balasan teks ke customer
+async function kirimStikerTertunda(jid) {
+  const daftar = db.getPendingState(jid, 'stiker_balasan');
+  if (!daftar) return;
+  db.clearPendingState(jid, 'stiker_balasan');
+  for (const nama of daftar) await kirimStiker(jid, nama);
+}
+
 // Kirim kartu 1 menu spesifik (dipakai saat tanya_detail_menu).
 // Fallback: kartu menu -> foto polos menu -> foto kategori -> (tidak ada apa-apa, teks saja).
 async function kirimKartuMenu(jid, menu) {
@@ -815,7 +823,6 @@ async function kirimHalamanMenu(jid, daftarHalaman, batch = null) {
     adaFile = true;
     if (batch && batch.has(n)) { dilewati++; continue; }
     const caption = peta?.caption_halaman?.[String(n)] || undefined;
-    if (terkirim === 0) await kirimStiker(jid, 'menu'); // sekali di depan (ada jeda ulang, jadi tidak dobel antar kategori)
     const ok = await kirimGambarJikaAda(jid, fileHalaman(n), caption);
     if (ok) { terkirim++; if (batch) batch.add(n); await tunggu(400); }
   }
@@ -848,7 +855,7 @@ async function kirimSemuaKartuKategori(jid) {
   const peta = petaHalaman();
   if (peta?.buku_menu?.length) {
     const hasil = await kirimHalamanMenu(jid, peta.buku_menu);
-    if (hasil.terkirim > 0) await kirimStiker(jid, 'sambutan'); // "Bisa Order Saiki" menutup buku menu lengkap
+    if (hasil.terkirim > 0) { await kirimStiker(jid, 'menu'); await kirimStiker(jid, 'sambutan'); } // setelah semua halaman terkirim
     if (hasil.adaFile) return true;
   }
   console.log('⚠️  Halaman buku menu belum ada, jalankan: python ekspor_menu.py');
@@ -1051,6 +1058,7 @@ async function routeCustomerTerdaftar(jid, text) {
     await balasCustomer(jid, cepat);
     db.simpanChatHistory(jid, 'user', text);
     db.simpanChatHistory(jid, 'assistant', cepat);
+    await kirimStikerTertunda(jid);
     return;
   }
 
@@ -1076,6 +1084,7 @@ async function routeCustomerTerdaftar(jid, text) {
     const pengganti = agent.balasanSetelahGangguan(jid, hasil.toolBerhasil) || hasil.jawabanFinal || 'Maaf ya, lagi ada kendala. Boleh diulang?';
     await balasCustomer(jid, pengganti);
     db.simpanChatHistory(jid, 'assistant', pengganti);
+    await kirimStikerTertunda(jid);
     return;
   }
 
@@ -1095,6 +1104,8 @@ async function routeCustomerTerdaftar(jid, text) {
     await balasCustomer(jid, tanya);
     db.simpanChatHistory(jid, 'assistant', tanya);
   }
+
+  await kirimStikerTertunda(jid);
 
   // Pesan tambahan dari sistem (misal tawaran kuis) dikirim SETELAH balasan AI sebagai pesan terpisah
   const tambahan = db.getPendingState(jid, 'tambahan_balasan');

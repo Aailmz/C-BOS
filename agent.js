@@ -57,6 +57,12 @@ async function stikerBila(konteks, jid, ...nama) {
   }
 }
 
+// Dititipkan untuk dikirim index.js SETELAH balasan teks ke customer (stiker mengikuti, bukan mendahului)
+function stikerSetelahBalasan(jid, ...nama) {
+  const ada = db.getPendingState(jid, 'stiker_balasan') || [];
+  db.setPendingState(jid, 'stiker_balasan', [...ada, ...nama]);
+}
+
 async function kirimKartuKelompok(konteks, kelompok) {
   const daftar = db.getKategoriByKelompok(kelompok);
   let terkirim = false;
@@ -65,6 +71,7 @@ async function kirimKartuKelompok(konteks, kelompok) {
     const hasil = await konteks.kirimKartuKategori(konteks.jid, kat, batch);
     if (hasil !== 'tidak_ada') terkirim = true;
   }
+  if (terkirim) await stikerBila(konteks, konteks.jid, 'menu'); // setelah semua kartunya terkirim
   return { kategori: daftar.map((k) => k.nama), terkirim };
 }
 
@@ -1784,6 +1791,7 @@ async function eksekusiLihatMenu(args, konteks) {
 
     tetapkanJalurDariKategori(konteks.jid, katCocok.id);
     const hasilKirim = await konteks.kirimKartuKategori(konteks.jid, katCocok);
+    if (hasilKirim !== 'tidak_ada') await stikerBila(konteks, konteks.jid, 'menu');
 
     return {
       sukses: true,
@@ -2899,7 +2907,7 @@ async function teruskanKeDapur(draft, items, konteks) {
 
   const pesananFinal = db.getPesananById(draft.id);
   const tiketSampai = await kirimTiketPesananKeStaf(konteks, pesananFinal, db.getItemsByPesananId(draft.id), { mode });
-  if (tiketSampai > 0 && !preOrder) await stikerBila(konteks, konteks.jid, 'pesanan-masuk');
+  if (tiketSampai > 0 && !preOrder) stikerSetelahBalasan(konteks.jid, 'pesanan-masuk'); // menyusul setelah balasan AI
   const alur = db.getAlur(konteks.jid);
   db.setAlur(konteks.jid, { ...alur, tutup: true }); // alur 3 fase selesai: pesanan berikutnya diproses biasa
 
@@ -4137,7 +4145,7 @@ async function tangkapRatingDanKuis(jid, teks, konteks) {
       const nilai = /recommended/i.test(pesanBotTerakhir(jid)) ? parseRating(t) : null;
       if (nilai) {
         const balasan = terapkanRating(jid, nilai);
-        if (nilai === 'RECOMMENDED') await stikerBila(konteks, jid, 'terima-kasih');
+        if (nilai === 'RECOMMENDED') stikerSetelahBalasan(jid, 'terima-kasih'); // menyusul setelah balasan teks
         return balasan;
       }
       if (t.length > 80 && !/(rekom|recom|puas|pelayanan|nyaman|kurang|kecewa|bagus|mantap)/i.test(t)) {
@@ -4947,7 +4955,7 @@ module.exports = {
   SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR,
   jalankanAgent, siapkanTanyaLanjut,
   infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kirimTiketKeKasir, kabariKasirLain, sebutKasir, lunasiOpenBill, lunasiPesananMenungguBayar, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
-  balasanSetelahGangguan, nomorWa, jidDariNomor, ringkasBooking,
+  balasanSetelahGangguan, stikerSetelahBalasan, nomorWa, jidDariNomor, ringkasBooking,
   tangkapJawabanSapaan, tangkapJawabanKedatangan, pesanMenyetujuiRincian, pesanMengonfirmasiKedatangan, rapikanBalasanCustomer, klaimTanpaBukti, kategoriDariPesan, praRouterCustomer,
   EKSEKUTOR_CUSTOMER, EKSEKUTOR_OPERATOR,
   setKlarifikasiPending, getKlarifikasiPending, clearKlarifikasiPending,
