@@ -97,7 +97,8 @@ function bacaKasir(teks, outlet) {
   return peta;
 }
 
-// Penjualan dibaca dari database bot pemesanan lain (mis. bot dine-in), tanpa pernah menulis ke sana
+// Penjualan dibaca dari database bot pemesanan lain (mis. bot dine-in). Yang ditulis ke sana hanya daftar kasir
+// dan dapur dari web (sumber.simpanStaf)
 function bacaSumber(env, kantor, outlet) {
   if (!env.SUMBER_PENJUALAN) return null;
   // Kalau bot ini juga mencatat penjualan sendiri, angkanya bisa terhitung dua kali

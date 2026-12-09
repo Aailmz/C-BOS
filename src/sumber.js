@@ -1,6 +1,6 @@
 // Menarik penjualan lunas dari database bot pemesanan dine-in (skema Kang Bawor), supaya stok, laba rugi,
-// dan laporan di sini terisi. Database itu hanya dibaca. Pesanan di tabel kita adalah salinannya:
-// kalau di sumber berubah (item habis, dibatalkan), salinannya mengikuti.
+// dan laporan di sini terisi. Penjualannya hanya dibaca; yang ditulis cuma tabel operators (simpanStaf, dari web).
+// Pesanan di tabel kita adalah salinannya: kalau di sumber berubah (item habis, dibatalkan), salinannya mengikuti.
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const { JID_KASIR } = require('./toko');
