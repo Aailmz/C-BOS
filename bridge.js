@@ -90,6 +90,7 @@ async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetc
     teks: pesan.teks || '',
     media: pesan.media || null,
     hanyaJikaPerintahBackOffice: !!pesan.hanyaJikaPerintahBackOffice,
+    perintahBotPemesanan: !!pesan.perintahBotPemesanan,
   };
 
   try {

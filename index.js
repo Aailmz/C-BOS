@@ -467,9 +467,11 @@ async function prosesPesan(sender, message, gabungan = {}) {
   if (!text && !media) return; // reaksi, protokol, dll: diabaikan diam-diam
 
   const operator = db.isOperator(sender);
+  // Kasir yang me-reply tiket pesanan jelas sedang bicara dengan Kang Bawor, bukan back office
+  const balasTiket = operator && db.getPesananDariPesanTiket(bacaKutipan(isi).id).length > 0;
 
   // Opsional: teruskan pesan Manager/Owner ke back office (cbos-banjoemas) lewat bridge lokal (1 nomor WA)
-  if (process.env.BRIDGE_BACKOFFICE_URL && process.env.BRIDGE_SECRET) {
+  if (process.env.BRIDGE_BACKOFFICE_URL && process.env.BRIDGE_SECRET && !balasTiket) {
     const ditanganiBackOffice = await bridge.teruskanKeBackOffice({
       url: process.env.BRIDGE_BACKOFFICE_URL,
       secret: process.env.BRIDGE_SECRET,
@@ -480,6 +482,8 @@ async function prosesPesan(sender, message, gabungan = {}) {
         teks: text,
         media: isi.imageMessage ? 'gambar' : isi.stickerMessage ? 'stiker' : media,
         hanyaJikaPerintahBackOffice: operator,
+        // Nomor yang merangkap kasir: perintah kasir Kang Bawor tidak boleh diambil back office
+        perintahBotPemesanan: operator && perintah.cocokPerintahKasir(text),
       },
       unduhFoto: isi.imageMessage
         ? () => downloadMediaMessage(message, 'buffer', {}, { logger: LOGGER_DIAM, reuploadRequest: sock.updateMediaMessage })

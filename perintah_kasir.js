@@ -278,6 +278,13 @@ const PERINTAH = [
   [pola('ada (.+)'), (m, k) => (/\b(meja|pesanan)\b|[#?]/i.test(m[1]) ? null : ubahStok(m[1], true, k)), false, true],
 ];
 
+// true = teks ini perintah kasir/dapur yang dikenali bot (bukan obrolan untuk AI).
+// Dipakai bridge supaya back office tidak mengambil perintah seperti "rekap kemarin" atau "mendoan habis".
+function cocokPerintahKasir(teks) {
+  const t = rapikan(teks);
+  return !!t && PERINTAH.some(([re]) => re.test(t));
+}
+
 // Perintah yang tidak perlu menunggu balasan AI sebelumnya. daftarBalasan = pesanan dari tiket yang di-reply.
 function perintahMandiri(teks, daftarBalasan = []) {
   const t = rapikan(teks);
@@ -449,5 +456,5 @@ function teksRekapHarian(tanggal = hariOperasional()) {
 }
 
 module.exports = {
-  BANTUAN_DAPUR, tangkapPerintahKasir, tangkapBalasanTiket, lengkapiBalasan, perintahMandiri, teksBelumDikonfirmasi, teksLaporanPagi, teksRekapHarian,
+  BANTUAN_DAPUR, tangkapPerintahKasir, tangkapBalasanTiket, lengkapiBalasan, perintahMandiri, cocokPerintahKasir, teksBelumDikonfirmasi, teksLaporanPagi, teksRekapHarian,
 };
