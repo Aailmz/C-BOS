@@ -1346,11 +1346,18 @@ async function tangkapJawabanFotoQr(jid, text) {
 }
 
 process.on('unhandledRejection', (err) => {
-  console.error('❌ Unhandled rejection (bot tetap jalan):', err.message);
+  console.error('❌ Unhandled rejection (bot tetap jalan):', err?.stack || err?.message || err);
 });
 
+// Sesudah uncaught exception, keadaan proses tidak bisa dipercaya lagi (Node menyarankan berhenti). Bot keluar supaya
+// PM2 menyalakannya lagi dengan bersih: sesi WhatsApp dan semua data ada di disk, balasan yang tertunda ikut terkirim.
 process.on('uncaughtException', (err) => {
-  console.error('❌ Uncaught exception (bot tetap jalan):', err.message);
+  try {
+    fs.writeSync(2, `❌ Uncaught exception, bot keluar untuk dinyalakan ulang PM2:\n${err?.stack || err}\n`);
+  } catch {
+    // stderr sudah tertutup: tetap keluar
+  }
+  process.exit(1);
 });
 
 function printHelp() {
