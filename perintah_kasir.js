@@ -5,7 +5,7 @@ const config = require('./config');
 const agent = require('./agent');
 const { cariKandidatMenu } = require('./matcher');
 const nota = require('./nota');
-const { rp, tanggalBot, nomorPesanan } = require('./format');
+const { rp, tanggalBot, hariOperasional, nomorPesanan } = require('./format');
 
 const BANTUAN = [
   'Perintah singkat:',
@@ -20,6 +20,7 @@ const BANTUAN = [
   '9. kirim broadcast / batal broadcast',
   '10. ok 12 / ok 12 13 / ok semua (tiket sudah diterima dapur)',
   '11. belum bayar (daftar tagihan) / antrean (tiket belum diterima)',
+  '12. rekap / rekap kemarin (ringkasan harian Kang Bawor)',
   'Bisa juga reply tiketnya lalu balas "ok", "lunas", atau "habis <menu>".',
   'Di luar ini tulis bebas aja seperti biasa.',
 ].join('\n');
@@ -219,6 +220,8 @@ const PERINTAH = [
   [pola('(?:bantuan|perintah|help|menu perintah)'), (m, k) => (db.isDapur(k.jid) ? BANTUAN_DAPUR : BANTUAN), true, true],
 
   [pola('(?:belum bayar|belum lunas|daftar tagihan|tagihan|meja belum bayar)'), () => teksBelumBayar(), true, false],
+  [pola('rekap(?: harian| hari ini)?'), () => teksRekapHarian(hariOperasional()), true, false],
+  [pola('rekap kemarin'), () => teksRekapHarian(tanggalKemarin()), true, false],
   [pola('(?:antrean|antrian|belum diterima|belum dikonfirmasi)'), () => teksBelumDikonfirmasi(), true, true],
   [pola('(?:ok|oke|terima|diterima) semua'), (m, k) => terimaSemua(k), true, true],
   [pola('(?:ok|oke|terima|diterima) (?:pesanan )?(#?\\d{1,4}(?:(?: ?, ?| | dan )#?\\d{1,4})*)'), (m, k) => terimaNomor(m[1], k), true, true],
@@ -303,6 +306,148 @@ async function teksLaporanPagi() {
   return bagian.length ? `☀️ Info buka hari ini\n\n${bagian.join('\n\n')}` : null;
 }
 
+const NAMA_BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function formatTanggalIndo(tanggalYmd) {
+  const d = new Date(`${tanggalYmd}T12:00:00Z`);
+  const hari = config.NAMA_HARI[d.getUTCDay()];
+  const tgl = d.getUTCDate();
+  const bln = NAMA_BULAN_PENDEK[d.getUTCMonth()];
+  const thn = d.getUTCFullYear();
+  return `${hari}, ${tgl} ${bln} ${thn}`;
+}
+
+function tanggalKemarin(dari = hariOperasional()) {
+  const d = new Date(`${dari}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+const angkaId = (n) => String(n).replace('.', ',');
+
+// Ringkasan performa harian Kang Bawor untuk dikirim otomatis ke kasir saat tutup (atau diminta manual via "rekap")
+function teksRekapHarian(tanggal = hariOperasional()) {
+  const r = db.getRekapHarian(tanggal);
+  const namaAi = config.namaAi().toUpperCase();
+  const header = `📊 *REKAP HARIAN ${namaAi}*\n${formatTanggalIndo(r.tanggal)}`;
+
+  if (r.total_transaksi === 0 && r.pelanggan_aktif === 0 && r.booking.total === 0) {
+    return `${header}\n\nBelum ada transaksi atau interaksi pelanggan lewat ${config.namaAi()} di hari ini. Siap bantu lagi besok 🙏`;
+  }
+
+  const blok = [header];
+
+  // 1. Transaksi & Penjualan
+  if (r.total_transaksi > 0) {
+    const rincianLayanan = [
+      r.dine_in > 0 && `${r.dine_in} dine in`,
+      r.take_away > 0 && `${r.take_away} take away`,
+      r.campur > 0 && `${r.campur} campur`,
+    ].filter(Boolean).join(', ');
+
+    let pembanding = '';
+    if (r.kemarin.omzetBersih > 0) {
+      const selisih = Math.round(((r.omzet_bersih - r.kemarin.omzetBersih) / r.kemarin.omzetBersih) * 100);
+      if (selisih > 0) pembanding = ` (+${selisih}% vs kemarin)`;
+      else if (selisih < 0) pembanding = ` (${selisih}% vs kemarin)`;
+    }
+
+    const barisTransaksi = [
+      '💰 *Transaksi & Penjualan*',
+      `• Total transaksi: ${r.total_transaksi} pesanan${rincianLayanan ? ` (${rincianLayanan})` : ''}`,
+      `• Omzet lewat ${config.namaAi()}: ${rp(r.omzet_bersih)}${pembanding}`,
+      `• Rata-rata/transaksi: ${rp(r.rata_rata_transaksi)} (${angkaId(r.rata_rata_item)} item/order)`,
+    ];
+    if (r.jam_tersibuk) {
+      const j1 = String(r.jam_tersibuk.jam).padStart(2, '0');
+      const j2 = String((r.jam_tersibuk.jam + 1) % 24).padStart(2, '0');
+      barisTransaksi.push(`• Jam tersibuk: ${j1}.00–${j2}.00 (${r.jam_tersibuk.jumlah} pesanan)`);
+    }
+    if (r.pre_order > 0 || r.sebelum_buka > 0) {
+      const ekstra = [
+        r.pre_order > 0 && `${r.pre_order} pre-order`,
+        r.sebelum_buka > 0 && `${r.sebelum_buka} pesan sebelum jam buka`,
+      ].filter(Boolean).join(', ');
+      barisTransaksi.push(`• Order di luar jam duduk: ${ekstra}`);
+    }
+    blok.push(barisTransaksi.join('\n'));
+  } else {
+    blok.push(`💰 *Transaksi & Penjualan*\n• Belum ada pesanan masuk lewat ${config.namaAi()} hari ini.`);
+  }
+
+  // 2. Efisiensi & Upsell
+  const barisEfisiensi = [];
+  if (r.rata_durasi_menit !== null) {
+    barisEfisiensi.push(`• Rata-rata durasi pesan: ${angkaId(r.rata_durasi_menit)} menit/transaksi`);
+  }
+  if (r.pelanggan_aktif > 0 && r.persen_otomatis !== null) {
+    barisEfisiensi.push(`• Layanan otomatis: ${r.persen_otomatis}% pelanggan beres tanpa eskalasi staf (${r.pelanggan_aktif - Math.min(r.jumlah_eskalasi, r.pelanggan_aktif)}/${r.pelanggan_aktif})`);
+  }
+  if (r.total_transaksi > 0 && r.jumlah_multi_kategori > 0) {
+    barisEfisiensi.push(`• Upsell multi-kategori: ${r.persen_multi_kategori}% transaksi ambil >1 kategori (${r.jumlah_multi_kategori} pesanan)`);
+  }
+  if (r.jumlah_tambah_order > 0) {
+    barisEfisiensi.push(`• Tambah order mandiri: ${r.jumlah_tambah_order}x langsung dari WA tanpa panggil waiter`);
+  }
+  if (r.menu_margin_qty > 0) {
+    const contoh = r.top_margin.map((m) => `${m.nama} (${m.qty})`).join(', ');
+    barisEfisiensi.push(`• Menu andalan/margin tinggi terjual: ${r.menu_margin_qty} porsi${contoh ? ` (${contoh})` : ''}`);
+  }
+  if (r.top_menu.length > 0) {
+    barisEfisiensi.push(`• Top menu: ${r.top_menu.map((m) => `${m.nama} (${m.qty})`).join(', ')}`);
+  }
+  if (barisEfisiensi.length > 0) {
+    blok.push(['⚡ *Efisiensi & Upsell*', ...barisEfisiensi].join('\n'));
+  }
+
+  // 3. Pelanggan & Kepuasan
+  const barisPelanggan = [];
+  if (r.rating.jumlah > 0) {
+    barisPelanggan.push(`• Rating hari ini: ${angkaId(r.rating.rata_rata)} / 5 (dari ${r.rating.jumlah} tamu)`);
+    for (const m of r.rating.masukan.slice(0, 2)) {
+      barisPelanggan.push(`  ↳ Masukan (${m.rating}/5): "${m.alasan}"`);
+    }
+  }
+  if (r.pelanggan_aktif > 0) {
+    const rincianTamu = [
+      r.tamu_baru > 0 && `${r.tamu_baru} baru`,
+      r.tamu_lama > 0 && `${r.tamu_lama} langganan balik lagi`,
+    ].filter(Boolean).join(', ');
+    barisPelanggan.push(`• Pelanggan dilayani: ${r.pelanggan_aktif} orang${rincianTamu ? ` (${rincianTamu})` : ''}`);
+  }
+  if (r.booking.total > 0) {
+    const rincianBooking = [
+      r.booking.meja > 0 && `${r.booking.meja} meja`,
+      r.booking.cablaka > 0 && `${r.booking.cablaka} Cablaka`,
+    ].filter(Boolean).join(', ');
+    barisPelanggan.push(`• Booking masuk: ${r.booking.total} reservasi${rincianBooking ? ` (${rincianBooking})` : ''}`);
+  }
+  if (barisPelanggan.length > 0) {
+    blok.push(['⭐ *Pelanggan*', ...barisPelanggan].join('\n'));
+  }
+
+  // 4. Catatan Operasional
+  const barisOps = [];
+  const daftarHabis = r.menu_habis_hari_ini.length > 0 ? r.menu_habis_hari_ini : r.menu_habis_saat_ini;
+  if (daftarHabis.length > 0) {
+    const labelHabis = r.menu_habis_hari_ini.length > 0 ? 'Menu sempat habis hari ini' : 'Menu masih ditandai habis';
+    barisOps.push(`• ${labelHabis}: ${daftarHabis.slice(0, 5).join(', ')}${daftarHabis.length > 5 ? ` (+${daftarHabis.length - 5} lainnya)` : ''}`);
+  }
+  if (r.jumlah_refund > 0) {
+    barisOps.push(`• Refund hari ini: ${r.jumlah_refund}x (${rp(r.total_refund)})`);
+  }
+  if (r.belum_bayar.jumlah > 0) {
+    barisOps.push(`• Masih belum ditandai lunas: ${r.belum_bayar.jumlah} pesanan (${rp(r.belum_bayar.nominal)})`);
+  } else if (r.total_transaksi > 0) {
+    barisOps.push('• Semua tagihan hari ini sudah lunas ✅');
+  }
+  if (barisOps.length > 0) {
+    blok.push(['📌 *Catatan Operasional*', ...barisOps].join('\n'));
+  }
+
+  return blok.join('\n\n');
+}
+
 module.exports = {
-  BANTUAN_DAPUR, tangkapPerintahKasir, tangkapBalasanTiket, lengkapiBalasan, perintahMandiri, teksBelumDikonfirmasi, teksLaporanPagi,
+  BANTUAN_DAPUR, tangkapPerintahKasir, tangkapBalasanTiket, lengkapiBalasan, perintahMandiri, teksBelumDikonfirmasi, teksLaporanPagi, teksRekapHarian,
 };

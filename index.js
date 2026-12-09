@@ -173,6 +173,20 @@ async function cekLaporanPagi() {
   if (teks) await agent.kirimKeSemuaKasir({ kirimPesan }, teks);
 }
 
+// Sekali sehari saat resto tutup (atau jam REKAP_HARIAN_JAM): kirim rekap performa harian Kang Bawor ke kasir
+async function cekRekapHarian() {
+  if (!sock?.user) return;
+  const hari = config.waktunyaRekapHarian();
+  if (!hari) return;
+  if (db.getInfoResto('rekap_harian_terkirim') === hari) return;
+  const teks = perintah.teksRekapHarian(hari);
+  const terkirim = await agent.kirimKeSemuaKasir({ kirimPesan }, teks, { peran: 'kasir' });
+  if (terkirim.length > 0) {
+    db.setInfoResto('rekap_harian_terkirim', hari);
+    console.log(`📊 Rekap harian ${hari} terkirim ke ${terkirim.length} kasir.`);
+  }
+}
+
 // File data yang salah ketik: bot tetap memakai isi lama, tapi kasir/pemilik perlu tahu
 async function cekDataRusak() {
   if (!sock?.user) return;
@@ -1331,7 +1345,7 @@ async function cekPengingatBuktiBayar() {
 }
 
 setInterval(() => {
-  for (const tugas of [cekAntreanKasir, cekTiketBelumDikonfirmasi, cekPengingatBuktiBayar, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekDataRusak, cekPesananMenungguBuka]) {
+  for (const tugas of [cekAntreanKasir, cekTiketBelumDikonfirmasi, cekPengingatBuktiBayar, cekEskalasiKedaluwarsa, cekPreOrderBelumDijawab, cekPengingatBooking, cekLaporanPagi, cekRekapHarian, cekDataRusak, cekPesananMenungguBuka]) {
     tugas().catch((err) => console.error(`❌ Error ${tugas.name}:`, err.message));
   }
   cekKunjunganLama().catch((err) => console.error('❌ Error cek kunjungan lama:', err.message));
@@ -1368,6 +1382,6 @@ startBot();
 if (require.main !== module) {
   module.exports = {
     handleOperatorMedia, handleOperatorMessage, tangkapJawabanFotoQr, permintaanDariTeks, kirimQrKeCustomer,
-    cekPengingatQr, cekTimeoutMeja, cekPesananMenungguBuka, cekTiketBelumDikonfirmasi, kirimKartuKategori, kirimSemuaKartuKategori, routeCustomerTerdaftar, captionQr,
+    cekPengingatQr, cekTimeoutMeja, cekPesananMenungguBuka, cekTiketBelumDikonfirmasi, cekRekapHarian, kirimKartuKategori, kirimSemuaKartuKategori, routeCustomerTerdaftar, captionQr,
   };
 }

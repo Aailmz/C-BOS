@@ -3,7 +3,7 @@
 // Nomor official restoran dan rekening DP dibaca dari .env (RESTO_NOMOR_OFFICIAL, BOOKING_DP_BANK, BOOKING_DP_REKENING, BOOKING_DP_ATAS_NAMA).
 const fs = require('fs');
 const path = require('path');
-const { ZONA_BOT, parseJam, formatJam, rp } = require('./format');
+const { ZONA_BOT, parseJam, formatJam, rp, hariOperasional } = require('./format');
 
 // File data dibaca dari data_menu/ (milik pemilik, diedit di VPS). Kalau belum ada di sana, dipakai salinan bawaan
 // di data_default/ (ikut git), jadi fitur tidak diam-diam mati kalau file lupa dikirim ke VPS.
@@ -87,6 +87,7 @@ function pengaturan() {
     broadcastJedaMs: angkaPengaturan('BROADCAST_JEDA_MS', 'broadcast_jeda_ms', 3000),
     konfirmasiTiketMenit: angkaPengaturan('KONFIRMASI_TIKET_MENIT', 'konfirmasi_tiket_menit', 3), // 0 = tanpa konfirmasi tiket
     pesanSusulanMenit: angkaPengaturan('PESAN_SUSULAN_MENIT', 'pesan_susulan_menit', 30),         // batas umur chat susulan yang masih dibalas
+    rekapHarianJam: process.env.REKAP_HARIAN_JAM ?? info().rekap_harian_jam ?? 'otomatis',       // 'otomatis' (jam tutup resto) | 'HH:MM' | 'off'
   };
 }
 
@@ -121,6 +122,32 @@ function menitDariJam(teks) {
 
 function jadwalHari(hari) {
   return (info().jam_operasional || []).find((j) => j.hari.includes(hari)) || null;
+}
+
+// Cek apakah sudah waktunya mengirim rekap harian untuk hari operasional saat ini.
+// Menit dihitung relatif terhadap hari operasional (05:00 = 300 .. 23:59 = 1439, 00:00 = 1440 .. 04:59 = 1739),
+// supaya jam tutup "24:00" di Jumat & Sabtu tetap terbaca tepat pukul 00:00 di hari operasional yang sama.
+function waktunyaRekapHarian(d = new Date()) {
+  const setelan = pengaturan().rekapHarianJam;
+  if (setelan === false || String(setelan).toLowerCase() === 'off' || String(setelan).trim() === '') return null;
+
+  const hariOp = hariOperasional(d);
+  const { menit } = hariDanMenit(d);
+  const menitOp = menit < 5 * 60 ? menit + 1440 : menit;
+
+  let target;
+  if (String(setelan).toLowerCase() === 'otomatis') {
+    const hariIdx = new Date(`${hariOp}T12:00:00Z`).getUTCDay();
+    const j = jadwalHari(hariIdx);
+    if (!j?.tutup) return null;
+    target = menitDariJam(j.tutup);
+  } else {
+    target = menitDariJam(setelan);
+    if (target === null) return null;
+    if (target < 5 * 60) target += 1440;
+  }
+
+  return menitOp >= target ? hariOp : null;
 }
 
 const fmtJam = (teks) => String(teks).replace(':', '.');
@@ -309,5 +336,5 @@ module.exports = {
   statusBuka, belumBuka, teksInfoBelumBuka, teksJamOperasional, teksLiveMusic, teksRuangVip, teksFullBooking, teksInfoLengkap, teksReservasi,
   aturanReservasi, jenisReservasi, estimasiMeja, nomorOfficial, rekeningDp, teksRekeningDp, cekEnvReservasi,
   namaAi, menuMargin, NAMA_HARI, fmtJam, menitDariJam, formatJam,
-  pengaturan, alasanJamDitolak, masalahDataBaru,
+  pengaturan, alasanJamDitolak, masalahDataBaru, waktunyaRekapHarian,
 };

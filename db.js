@@ -1,7 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 require('dotenv').config();
-const { tanggalBot, hariOperasional, waktuDb, menitSekarangBot, parseJam } = require('./format');
+const { tanggalBot, hariOperasional, waktuDb, menitSekarangBot, parseJam, ZONA_BOT } = require('./format');
 const config = require('./config');
 
 // DB_PATH dipakai untuk uji coba supaya database asli tidak tersentuh
@@ -317,6 +317,16 @@ db.exec(`
   )
 `);
 
+// Riwayat eskalasi harian (tetap tercatat walau status_cs sudah balik ke BOT), untuk metrik rekap harian
+db.exec(`
+  CREATE TABLE IF NOT EXISTS log_eskalasi (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_jid TEXT NOT NULL,
+    tanggal TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )
+`);
+
 // Backfill pesanan lama: tanggal (zona bot) dan nomor harian berurutan per tanggal
 {
   const lama = db.prepare('SELECT id, created_at FROM pesanan WHERE tanggal IS NULL ORDER BY id').all();
@@ -618,6 +628,9 @@ function setStatusCs(jid, status) {
   getOrCreateCustomer(jid);
   const eskalasiAt = status === 'ESKALASI' ? new Date().toISOString() : null;
   db.prepare('UPDATE customers SET status_cs = ?, eskalasi_at = ? WHERE jid = ?').run(status, eskalasiAt, jid);
+  if (status === 'ESKALASI') {
+    db.prepare('INSERT INTO log_eskalasi (customer_jid, tanggal, created_at) VALUES (?, ?, ?)').run(jid, hariOperasional(), eskalasiAt);
+  }
 }
 
 function getStatusCs(jid) {
@@ -1543,6 +1556,299 @@ function getStatistikHarian() {
   };
 }
 
+// ---------- REKAP HARIAN UNTUK KASIR / MANAJEMEN ----------
+function geserTanggal(tanggalYmd, selisihHari) {
+  const d = new Date(`${tanggalYmd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + selisihHari);
+  return d.toISOString().slice(0, 10);
+}
+
+function nilaiTagihanPesanan(p, itemsAktif) {
+  if (p.status === 'SELESAI' && Number(p.total_dibayar) > 0) return Number(p.total_dibayar);
+  if (Number(p.grand_total) > 0) return Number(p.grand_total);
+  const sub = itemsAktif.reduce((s, i) => s + (Number(i.harga_satuan_snapshot) || 0) * (Number(i.qty) || 0), 0);
+  return config.hitungTagihan(sub).grandTotal;
+}
+
+function faseKelompok(kelompok) {
+  if (!kelompok) return null;
+  return kelompok === 'kopi' || kelompok === 'non_kopi' ? 'minuman' : kelompok;
+}
+
+function jamLokalBot(date) {
+  const jam = Number(date.toLocaleTimeString('en-GB', { timeZone: ZONA_BOT, hour12: false, hour: '2-digit' }));
+  return Number.isFinite(jam) ? jam % 24 : 0;
+}
+
+// Ringkasan cepat untuk satu hari operasional (dipakai juga untuk pembanding kemarin)
+function ringkasanOmzetHari(tanggal) {
+  const mulai = geserTanggal(tanggal, -1);
+  const akhir = geserTanggal(tanggal, 2);
+  const kandidat = db.prepare(`
+    SELECT * FROM pesanan
+    WHERE created_at >= ? AND created_at < ?
+      AND status IN ('SELESAI', 'OPEN_BILL', 'TERTUNGGAK')
+  `).all(mulai, akhir).filter((p) => hariOperasional(waktuDb(p.created_at)) === tanggal);
+
+  const getItems = db.prepare("SELECT harga_satuan_snapshot, qty FROM pesanan_item WHERE pesanan_id = ? AND status_item = 'AKTIF'");
+  let omzet = 0;
+  for (const p of kandidat) omzet += nilaiTagihanPesanan(p, getItems.all(p.id));
+
+  const refunds = db.prepare('SELECT nominal, created_at FROM refund WHERE created_at >= ? AND created_at < ?').all(mulai, akhir)
+    .filter((r) => hariOperasional(waktuDb(r.created_at)) === tanggal);
+  const totalRefund = refunds.reduce((s, r) => s + (Number(r.nominal) || 0), 0);
+
+  return { jumlah: kandidat.length, omzetBersih: Math.max(0, omzet - totalRefund) };
+}
+
+function getRekapHarian(tanggal = hariOperasional()) {
+  const mulai = geserTanggal(tanggal, -1);
+  const akhir = geserTanggal(tanggal, 2);
+  const marginSet = new Set(config.menuMargin());
+
+  const semuaPesanan = db.prepare(`
+    SELECT * FROM pesanan WHERE created_at >= ? AND created_at < ?
+  `).all(mulai, akhir).filter((p) => hariOperasional(waktuDb(p.created_at)) === tanggal);
+
+  const diproses = semuaPesanan.filter((p) => ['SELESAI', 'OPEN_BILL', 'TERTUNGGAK'].includes(p.status));
+  const belumBayar = semuaPesanan.filter((p) => ['OPEN_BILL', 'MENUNGGU_BAYAR', 'TERTUNGGAK'].includes(p.status));
+
+  const stmtItems = db.prepare(`
+    SELECT pi.*, m.kategori_id, m.andalan, k.kelompok
+    FROM pesanan_item pi
+    LEFT JOIN menu_item m ON m.id = pi.menu_id
+    LEFT JOIN kategori k ON k.id = m.kategori_id
+    WHERE pi.pesanan_id = ?
+  `);
+
+  let omzetLunas = 0;
+  let omzetBelumLunas = 0;
+  let totalItemQty = 0;
+  let dineIn = 0;
+  let takeAway = 0;
+  let campur = 0;
+  let preOrder = 0;
+  let sebelumBuka = 0;
+  let bayarDepan = 0;
+  let bayarBelakang = 0;
+  let multiKategori = 0;
+  let menuMarginQty = 0;
+
+  const perJam = new Map();
+  const perCustomerOrder = new Map();
+  const menuCount = new Map();
+  const menuMarginMap = new Map();
+  const durasiListDetik = [];
+  const itemHabisHariIni = new Set();
+
+  for (const p of diproses) {
+    const allItems = stmtItems.all(p.id);
+    const aktif = allItems.filter((i) => i.status_item === 'AKTIF');
+    const nilai = nilaiTagihanPesanan(p, aktif);
+    if (p.status === 'SELESAI') omzetLunas += nilai;
+    else omzetBelumLunas += nilai;
+
+    // Layanan
+    const adaDineIn = aktif.some((i) => (i.tipe || 'DINE_IN') === 'DINE_IN');
+    const adaTakeAway = aktif.some((i) => i.tipe === 'TAKE_AWAY');
+    if (adaDineIn && adaTakeAway) campur++;
+    else if (adaTakeAway) takeAway++;
+    else dineIn++;
+
+    if (p.jam_datang) preOrder++;
+    if (p.tahan_buka) sebelumBuka++;
+    if (p.metode_bayar === 'BAYAR_BELAKANG') bayarBelakang++;
+    else bayarDepan++;
+
+    // Jam tersibuk
+    const jam = jamLokalBot(waktuDb(p.created_at));
+    perJam.set(jam, (perJam.get(jam) || 0) + 1);
+
+    // Repeat order per customer
+    perCustomerOrder.set(p.customer_jid, (perCustomerOrder.get(p.customer_jid) || 0) + 1);
+
+    // Durasi pesan (dari draft dibuat -> konfirmasi/kirim tiket atau tunggu bayar), kecualikan tahan_buka
+    const akhirProses = [p.menunggu_bayar_at, p.tiket_dikirim_at]
+      .filter(Boolean)
+      .map((t) => waktuDb(t).getTime())
+      .filter((ms) => !Number.isNaN(ms))
+      .sort((a, b) => a - b)[0];
+    if (!p.tahan_buka && akhirProses) {
+      const detik = (akhirProses - waktuDb(p.created_at).getTime()) / 1000;
+      if (detik >= 5 && detik <= 3600) durasiListDetik.push(detik);
+    }
+
+    // Upsell & top menu
+    const faseSet = new Set();
+    for (const i of aktif) {
+      const qty = Number(i.qty) || 0;
+      totalItemQty += qty;
+      const fase = faseKelompok(i.kelompok);
+      if (fase) faseSet.add(fase);
+
+      menuCount.set(i.nama_snapshot, (menuCount.get(i.nama_snapshot) || 0) + qty);
+      if (marginSet.has(i.menu_id) || i.andalan) {
+        menuMarginQty += qty;
+        menuMarginMap.set(i.nama_snapshot, (menuMarginMap.get(i.nama_snapshot) || 0) + qty);
+      }
+    }
+    if (faseSet.size >= 2) multiKategori++;
+
+    for (const i of allItems) {
+      if (i.habis_dilaporkan_at && hariOperasional(waktuDb(i.habis_dilaporkan_at)) === tanggal) {
+        itemHabisHariIni.add(i.nama_snapshot);
+      }
+    }
+  }
+
+  // Refund hari ini
+  const refunds = db.prepare('SELECT nominal, created_at FROM refund WHERE created_at >= ? AND created_at < ?').all(mulai, akhir)
+    .filter((r) => hariOperasional(waktuDb(r.created_at)) === tanggal);
+  const totalRefund = refunds.reduce((s, r) => s + (Number(r.nominal) || 0), 0);
+
+  // Jam tersibuk
+  let jamTersibuk = null;
+  for (const [jam, jumlah] of perJam.entries()) {
+    if (!jamTersibuk || jumlah > jamTersibuk.jumlah) jamTersibuk = { jam, jumlah };
+  }
+
+  // Tambah order di meja yang sama
+  let jumlahTambahOrder = 0;
+  for (const c of perCustomerOrder.values()) {
+    if (c > 1) jumlahTambahOrder += c - 1;
+  }
+
+  // Top 3 menu & top menu margin
+  const topMenu = [...menuCount.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([nama, qty]) => ({ nama, qty }));
+
+  const topMargin = [...menuMarginMap.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([nama, qty]) => ({ nama, qty }));
+
+  // Rating & kunjungan hari ini
+  const kunjunganHariIni = db.prepare(`
+    SELECT * FROM kunjungan WHERE mulai_at >= ? AND mulai_at < ?
+  `).all(mulai, akhir).filter((k) => hariOperasional(waktuDb(k.mulai_at)) === tanggal);
+
+  const berRating = kunjunganHariIni.filter((k) => k.rating !== null && k.rating !== undefined);
+  const rataRating = berRating.length > 0
+    ? Number((berRating.reduce((s, k) => s + Number(k.rating), 0) / berRating.length).toFixed(1))
+    : null;
+  const masukanRating = berRating
+    .filter((k) => k.alasan && String(k.alasan).trim())
+    .map((k) => ({ rating: k.rating, alasan: String(k.alasan).trim() }));
+
+  // Booking masuk hari ini (dibuat hari ini, tidak ditolak/batal)
+  const bookingMasuk = db.prepare(`
+    SELECT * FROM booking WHERE created_at >= ? AND created_at < ?
+      AND status NOT IN ('DITOLAK', 'BATAL')
+  `).all(mulai, akhir).filter((b) => hariOperasional(waktuDb(b.created_at)) === tanggal);
+  const bookingMeja = bookingMasuk.filter((b) => b.jenis === 'MEJA').length;
+  const bookingCablaka = bookingMasuk.filter((b) => b.jenis === 'CABLAKA').length;
+
+  // Pelanggan aktif hari ini (transaksi, kunjungan, booking, atau chat user)
+  const operatorJids = new Set(db.prepare('SELECT jid FROM operators').all().map((o) => o.jid));
+  const pelangganAktifSet = new Set();
+  for (const p of semuaPesanan) pelangganAktifSet.add(p.customer_jid);
+  for (const k of kunjunganHariIni) pelangganAktifSet.add(k.customer_jid);
+  for (const b of bookingMasuk) pelangganAktifSet.add(b.customer_jid);
+  const chatUserHariIni = db.prepare(`
+    SELECT DISTINCT jid, created_at FROM chat_history
+    WHERE role = 'user' AND created_at >= ? AND created_at < ?
+  `).all(mulai, akhir).filter((r) => hariOperasional(waktuDb(r.created_at)) === tanggal);
+  for (const r of chatUserHariIni) {
+    if (!operatorJids.has(r.jid)) pelangganAktifSet.add(r.jid);
+  }
+
+  // Tamu baru vs langganan balik lagi
+  let tamuBaru = 0;
+  let tamuLama = 0;
+  const stmtCust = db.prepare('SELECT created_at FROM customers WHERE jid = ?');
+  for (const jid of pelangganAktifSet) {
+    const c = stmtCust.get(jid);
+    if (!c || hariOperasional(waktuDb(c.created_at)) === tanggal) tamuBaru++;
+    else tamuLama++;
+  }
+
+  // Eskalasi hari ini
+  const eskalasiRows = db.prepare('SELECT DISTINCT customer_jid FROM log_eskalasi WHERE tanggal = ?').all(tanggal);
+  const jumlahEskalasi = eskalasiRows.length;
+  const totalPelangganAktif = pelangganAktifSet.size;
+  const persenOtomatis = totalPelangganAktif > 0
+    ? Math.max(0, Math.round(((totalPelangganAktif - Math.min(jumlahEskalasi, totalPelangganAktif)) / totalPelangganAktif) * 100))
+    : null;
+
+  // Menu habis saat ini (fallback operasional)
+  const menuHabisSaatIni = db.prepare('SELECT nama FROM menu_item WHERE tersedia = 0 AND COALESCE(diarsipkan, 0) = 0').all().map((m) => m.nama);
+
+  // Total nominal pesanan belum lunas (termasuk MENUNGGU_BAYAR)
+  let nominalBelumBayar = 0;
+  for (const p of belumBayar) {
+    const aktif = stmtItems.all(p.id).filter((i) => i.status_item === 'AKTIF');
+    nominalBelumBayar += nilaiTagihanPesanan(p, aktif);
+  }
+
+  const totalTransaksi = diproses.length;
+  const omzetKotor = omzetLunas + omzetBelumLunas;
+  const omzetBersih = Math.max(0, omzetKotor - totalRefund);
+  const kemarin = ringkasanOmzetHari(geserTanggal(tanggal, -1));
+
+  return {
+    tanggal,
+    total_transaksi: totalTransaksi,
+    dine_in: dineIn,
+    take_away: takeAway,
+    campur,
+    pre_order: preOrder,
+    sebelum_buka: sebelumBuka,
+    bayar_depan: bayarDepan,
+    bayar_belakang: bayarBelakang,
+    omzet_lunas: omzetLunas,
+    omzet_belum_lunas: omzetBelumLunas,
+    total_refund: totalRefund,
+    jumlah_refund: refunds.length,
+    omzet_bersih: omzetBersih,
+    kemarin,
+    rata_rata_transaksi: totalTransaksi > 0 ? Math.round(omzetKotor / totalTransaksi) : 0,
+    rata_rata_item: totalTransaksi > 0 ? Number((totalItemQty / totalTransaksi).toFixed(1)) : 0,
+    jam_tersibuk: jamTersibuk,
+    rata_durasi_menit: durasiListDetik.length > 0
+      ? Number((durasiListDetik.reduce((a, b) => a + b, 0) / durasiListDetik.length / 60).toFixed(1))
+      : null,
+    persen_multi_kategori: totalTransaksi > 0 ? Math.round((multiKategori / totalTransaksi) * 100) : 0,
+    jumlah_multi_kategori: multiKategori,
+    jumlah_tambah_order: jumlahTambahOrder,
+    menu_margin_qty: menuMarginQty,
+    top_margin: topMargin,
+    top_menu: topMenu,
+    pelanggan_aktif: totalPelangganAktif,
+    tamu_baru: tamuBaru,
+    tamu_lama: tamuLama,
+    jumlah_eskalasi: jumlahEskalasi,
+    persen_otomatis: persenOtomatis,
+    rating: {
+      rata_rata: rataRating,
+      jumlah: berRating.length,
+      masukan: masukanRating,
+    },
+    booking: {
+      total: bookingMasuk.length,
+      meja: bookingMeja,
+      cablaka: bookingCablaka,
+    },
+    belum_bayar: {
+      jumlah: belumBayar.length,
+      nominal: nominalBelumBayar,
+    },
+    menu_habis_hari_ini: [...itemHabisHariIni],
+    menu_habis_saat_ini: menuHabisSaatIni,
+  };
+}
+
 // ========== INFO RESTO ==========
 function setInfoResto(kunci, nilai) {
   db.prepare(`
@@ -1640,7 +1946,7 @@ module.exports = {
   buatPesananBaru, tambahItemPesanan, getPesananById, getItemsByPesananId,
   getDraftAtauMenungguBayarByCustomer, hapusItemPesanan, setStatusPesanan, setHargaFixPesanan,
   setNominalTransfer, getPesananAktifByCustomer,
-  getPesananMenungguBayar, getPesananAktifSemua, getStatistikHarian,
+  getPesananMenungguBayar, getPesananAktifSemua, getStatistikHarian, getRekapHarian,
   hapusPesanan, hapusSemuaPesanan,
   setStatusItemPesanan, getItemPesananById, getItemMenungguKeputusanHabis,
   getItemMenungguKeputusanHabisByCustomer, catatRefund, getRefundByPesanan,
