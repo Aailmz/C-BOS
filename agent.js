@@ -279,8 +279,8 @@ function buatKonteksDinamisCustomer(jid) {
   const rat = db.getKunjunganRating(jid);
   if (rat) {
     baris.push(rat.status === 'MENUNGGU_RATING'
-      ? '- Bot SUDAH menanyakan rating pelayanan (1 sampai 5) dan menunggu jawaban. Kalau customer menjawab nilai dengan kata (misal "bagus banget", "lima bintang"), panggil catat_rating; kalau tidak jelas angkanya, tanya ulang 1 kalimat "1 sampai 5, berapa nilainya?".'
-      : '- Rating customer rendah, bot sudah menanyakan kendalanya dan menunggu cerita customer.');
+      ? '- Bot SUDAH menanyakan apakah The Banjoemas recommended atau tidak, dan menunggu jawaban. Kalau maksud customer jelas (recommended / tidak recommended), panggil catat_rating (isi alasan sekalian kalau customer sudah menyebut kendalanya); kalau belum jelas, tanya ulang 1 kalimat "Jadi recommended atau tidak recommended ya?".'
+      : '- Customer menilai tidak recommended, bot sudah menanyakan kendalanya dan menunggu cerita customer.');
   }
 
   // Kedatangan & layanan: default sudah di resto + dine in. Tidak ada yang ditanyakan.
@@ -902,11 +902,14 @@ const TOOLS_CUSTOMER_SEMUA = [
     type: 'function',
     function: {
       name: 'catat_rating',
-      description: 'Catat rating pelayanan 1 sampai 5 dari customer, HANYA kalau bot sudah menanyakan rating (lihat STATE) dan customer menjawabnya dengan kata/kalimat (misal "lima bintang", "bagus banget" = tidak jelas angkanya, jangan ditebak: tanya ulang). Jawaban angka biasa ditangkap sistem otomatis.',
+      description: 'Catat penilaian customer (recommended atau tidak), HANYA kalau bot sudah menanyakan rating (lihat STATE) dan customer menjawabnya dengan kalimat yang tidak tertangkap otomatis. Jika jawaban customer belum jelas, jangan ditebak: tanya ulang.',
       parameters: {
         type: 'object',
-        properties: { nilai: { type: 'integer', description: 'Angka 1 sampai 5 yang JELAS disebut customer.' } },
-        required: ['nilai'],
+        properties: {
+          recommended: { type: 'boolean', description: 'true jika customer merekomendasikan The Banjoemas, false jika tidak.' },
+          alasan: { type: 'string', description: 'Opsional: kendala/alasan jika customer sudah langsung menyebutkannya saat menjawab tidak recommended.' },
+        },
+        required: ['recommended'],
       },
     },
   },
@@ -1310,7 +1313,7 @@ INFO RESTO, BOOKING, WAITER, KUIS, RATING:
 - Pesan singkat seperti "minta bill" atau "panggil waiter" HANYA memicu tool-nya sendiri (minta_bill / panggil_waiter). Jangan ikut mengirim ulang info resto atau menawarkan hal lain.
 - Customer minta dipanggilkan waiter / butuh bantuan di meja -> panggil_waiter (butuh nomor meja; kalau belum ada, tanyakan).
 - Kuis Banyumasan: setelah pesanan masuk dapur, sistem menawari kuis. Customer mau main -> mulai_kuis. Selama kuis berjalan, sistem yang memproses jawabannya.
-- Rating: setelah meja dikosongkan, sistem menanyakan rating 1-5. Kalau customer menjawab dengan kata dan bukan angka yang jelas, tanya ulang "1 sampai 5, berapa nilainya?" (catat_rating hanya untuk angka yang jelas).
+- Rating: setelah meja dikosongkan, sistem menanyakan apakah The Banjoemas recommended atau tidak. Kalau customer menjawab dengan kalimat yang maksudnya jelas, panggil catat_rating; kalau belum jelas, tanya ulang "Jadi recommended atau tidak recommended ya?".
 - Jam: ikuti baris JAM di STATE. Sebelum jam buka pesanan tetap dicatat tapi baru dilanjutkan ke pembayaran setelah resto buka. Setelah last order atau tutup, sampaikan ramah dan jangan mencatat pesanan.
 
 CARA KERJA:
@@ -4016,13 +4019,27 @@ async function eksekusiMintaBill(_, konteks) {
   };
 }
 
-const KATA_ANGKA = { satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5 };
-
 function parseRating(teks) {
-  const t = atribut.norm(teks).replace(/\b(bintang|star|stars|nilai|rating|kasih|kak|kang|bawor|dong|deh|ya|yaa|aja|saja|dari|untuk|sih|nih|poin|point)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  const m = t.match(/^([1-5])(?: ?5)?$/) || t.match(/^(satu|dua|tiga|empat|lima)$/);
-  if (!m) return null;
-  return KATA_ANGKA[m[1]] ?? Number(m[1]);
+  const mentah = String(teks || '').trim();
+  if (/👎/.test(mentah) && !/👍/.test(mentah)) return 'TIDAK';
+  if (/👍/.test(mentah) && !/👎/.test(mentah)) return 'RECOMMENDED';
+
+  const t = atribut.norm(mentah)
+    .replace(/\b(nomor|no|pilih|pilihan|kak|kang|bawor|dong|deh|aja|saja|sih|nih|min|bang|mas|mbak|gan)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!t) return null;
+
+  // Cek "tidak recommended" dulu supaya tidak tertangkap sebagai "recommended"
+  if (/^(2|dua)( (tidak|tdk|nggak|ngga|gak|ga|engga|enggak|not)( (recommended|rekomended|rekomend|rekomen|rekom|recommend|rec))?)?$/.test(t)) return 'TIDAK';
+  if (/^(tidak|tdk|nggak|ngga|gak|ga|engga|enggak|bukan|kurang|belum|blm|no|nope|not)( (recommended|rekomended|rekomend|rekomen|rekom|recommend|rec|worthed|worth it|puas|ok|oke|bagus|enak|banget|bgt|sekali|dulu|ya|yaa))?$/.test(t)) return 'TIDAK';
+
+  // Cek "recommended"
+  if (/^(1|satu)( (recommended|rekomended|rekomend|rekomen|rekom|recommend|rec)( (banget|bgt|sekali|parah|pol|poll|pisan|ya|yaa))?)?$/.test(t)) return 'RECOMMENDED';
+  if (/^((ya|iya|iyaa|yes|yep|yup|yoi|sangat|pasti|jelas|tentu) )?(recommended|rekomended|rekomend|rekomen|rekom|recommend|rec)( (banget|bgt|sekali|parah|pol|poll|pisan|ya|yaa))?$/.test(t)) return 'RECOMMENDED';
+  if (/^(ya|iya|iyaa|yes|yep|yup|yoi|jelas|pasti|tentu|banget|bgt|mantap|mantul|puas|puas banget|worth it|worthed|bagus|bagus banget|enak|enak banget|oke|ok)( (banget|bgt|sekali|ya|yaa))?$/.test(t)) return 'RECOMMENDED';
+
+  return null;
 }
 
 function terapkanRating(jid, nilai) {
@@ -4030,11 +4047,11 @@ function terapkanRating(jid, nilai) {
   if (!k) return null;
   const c = db.getCustomer(jid);
   const sapa = sebutCustomer(c, jid);
-  if (nilai >= 3) {
-    db.updateKunjungan(k.id, { rating: nilai, status: 'SELESAI' });
+  if (nilai === 'RECOMMENDED') {
+    db.updateKunjungan(k.id, { rating: 'RECOMMENDED', status: 'SELESAI' });
     return `Makasih banyak ${sapa} 🙏 Sampai ketemu lagi di The Banjoemas ya!`;
   }
-  db.updateKunjungan(k.id, { rating: nilai, status: 'MENUNGGU_ALASAN' });
+  db.updateKunjungan(k.id, { rating: 'TIDAK', status: 'MENUNGGU_ALASAN' });
   return `Maaf banget ya ${sapa}, kami belum bisa bikin kunjunganmu nyaman 🙏 Boleh cerita singkat, kendalanya apa tadi?`;
 }
 
@@ -4043,17 +4060,20 @@ async function terapkanAlasanRating(jid, teks, konteks) {
   if (!k) return null;
   db.updateKunjungan(k.id, { alasan: String(teks).slice(0, 500), status: 'SELESAI' });
   const c = db.getCustomer(jid);
-  await kirimKeSemuaKasir(konteks, `⚠️ RATING RENDAH ${k.rating}/5 | ${sebutCustomer(c, jid)} | Meja ${k.nomor_meja || '-'} | WA ${jid.split('@')[0]}\nKendala: ${String(teks).slice(0, 500)}`);
+  await kirimKeSemuaKasir(konteks, `⚠️ TIDAK RECOMMENDED | ${sebutCustomer(c, jid)} | Meja ${k.nomor_meja || '-'} | WA ${jid.split('@')[0]}\nKendala: ${String(teks).slice(0, 500)}`);
   return 'Makasih masukannya ya, udah kami sampaikan ke tim. Sekali lagi maaf, semoga lain kali lebih nyaman 🙏';
 }
 
-async function eksekusiCatatRating({ nilai }, konteks) {
-  const n = Number(nilai);
-  if (!(n >= 1 && n <= 5)) return { sukses: false, pesan: 'Nilai harus 1 sampai 5.' };
+async function eksekusiCatatRating({ recommended, alasan }, konteks) {
+  if (typeof recommended !== 'boolean') return { sukses: false, pesan: 'Parameter recommended harus boolean (true/false).' };
   const k = db.getKunjunganRating(konteks.jid);
   if (!k || k.status !== 'MENUNGGU_RATING') return { sukses: false, pesan: 'Tidak sedang menunggu rating.' };
-  const balasan = terapkanRating(konteks.jid, Math.round(n));
-  return { sukses: true, nilai: n, catatan_untuk_ai: `Balas persis dengan kalimat ini (jangan diubah): ${balasan}` };
+  const nilai = recommended ? 'RECOMMENDED' : 'TIDAK';
+  let balasan = terapkanRating(konteks.jid, nilai);
+  if (!recommended && alasan && String(alasan).trim()) {
+    balasan = await terapkanAlasanRating(konteks.jid, String(alasan).trim(), konteks);
+  }
+  return { sukses: true, rating: nilai, catatan_untuk_ai: `Balas persis dengan kalimat ini (jangan diubah): ${balasan}` };
 }
 
 // ---------- KUIS BANYUMASAN ----------
@@ -4103,10 +4123,12 @@ async function tangkapRatingDanKuis(jid, teks, konteks) {
       // Hanya ditangkap kalau memang menjawab pertanyaan kendala, bukan balasan untuk pesan lain
       if (t.length >= 2 && /kendala/i.test(pesanBotTerakhir(jid))) return terapkanAlasanRating(jid, t, konteks);
     } else {
-      // "1" atau "2" untuk daftar pilihan lain tidak boleh terbaca sebagai nilai rating
-      const nilai = /\b1\s*(sampai|-)\s*5\b/i.test(pesanBotTerakhir(jid)) ? parseRating(t) : null;
+      // "1" atau "2" untuk daftar pilihan lain tidak boleh terbaca sebagai jawaban rating
+      const nilai = /recommended/i.test(pesanBotTerakhir(jid)) ? parseRating(t) : null;
       if (nilai) return terapkanRating(jid, nilai);
-      if (t.length > 30) db.updateKunjungan(k.id, { status: 'SELESAI' }); // pesan panjang = topik lain, rating dilewati
+      if (t.length > 80 && !/(rekom|recom|puas|pelayanan|nyaman|kurang|kecewa|bagus|mantap)/i.test(t)) {
+        db.updateKunjungan(k.id, { status: 'SELESAI' }); // pesan panjang topik lain -> rating dilewati
+      }
     }
   }
 
@@ -4776,13 +4798,13 @@ async function eksekusiHapusOperator({ nomor }, konteks) {
   return { sukses: berhasil, pesan: berhasil ? `${nomorBersih} dihapus dari daftar operator.` : `${nomorBersih} tidak ditemukan sebagai operator.` };
 }
 
-// Setelah meja kosong: tanya SATU pertanyaan rating (1-5). Rating di bawah 3 -> ditanya kendalanya (lihat tangkapRatingDanKuis).
+// Setelah meja kosong: tanya SATU pertanyaan rating (recommended / tidak). Tidak recommended -> ditanya kendalanya (lihat tangkapRatingDanKuis).
 async function mintaRating(konteks, jid) {
   const k = db.getKunjunganAktif(jid);
   if (!k) return false;
   db.updateKunjungan(k.id, { status: 'MENUNGGU_RATING', selesai_at: new Date().toISOString() });
   const c = db.getCustomer(jid);
-  const pesan = `Makasih udah mampir ke The Banjoemas${c.nama ? `, ${sebutCustomer(c, jid)}` : ''} 🙏 Boleh kasih nilai pelayanan kami dari 1 sampai 5? (5 = puas banget)`;
+  const pesan = `Makasih udah mampir ke The Banjoemas${c.nama ? `, ${sebutCustomer(c, jid)}` : ''} 🙏 Menurutmu, The Banjoemas recommended nggak buat dikunjungi lagi?\n1. Recommended\n2. Tidak recommended`;
   await konteks.kirimPesan(jid, pesan);
   db.simpanChatHistory(jid, 'assistant', pesan);
   return true;

@@ -922,7 +922,7 @@ async function routeCustomerTerdaftar(jid, text) {
   const meja = text.split('\n').map((baris) => baris.trim().match(POLA_MEJA)).find(Boolean);
   if (meja) await agent.EKSEKUTOR_CUSTOMER.konfirmasi_kedatangan({ nomor_meja: meja[1] }, konteks);
 
-  // Rating pelayanan dan kuis dijawab KODE (angka "1-5" / nomor pilihan kuis), tanpa AI
+  // Rating pelayanan dan kuis dijawab KODE (recommended/tidak / nomor pilihan kuis), tanpa AI
   const cepat = await agent.tangkapRatingDanKuis(jid, text, konteks) || await tangkapKlaimBayar(jid, text, konteks);
   if (cepat) {
     await kirimPesan(jid, cepat);
