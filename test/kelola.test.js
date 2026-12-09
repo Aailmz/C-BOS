@@ -44,7 +44,7 @@ async function siapkan(t, opsi = {}) {
     return minta('/kelola/qr', { method: 'POST', body: form });
   };
   const semuaKe = (tujuan) => w.db.prepare('SELECT teks, gambar FROM outbox WHERE tujuan = ? ORDER BY id').all(tujuan);
-  return { ...w, minta, halaman, simpan, unggah, semuaKe };
+  return { ...w, csrf, minta, halaman, simpan, unggah, semuaKe };
 }
 
 test('halaman kelola terkunci tanpa login', async (t) => {
@@ -154,4 +154,63 @@ test('isian outlet di-escape di halaman', async (t) => {
     assert.doesNotMatch(html, /<script>/, url);
     assert.match(html, /&lt;script&gt;/, url);
   }
+});
+
+test('pengaturan operasional (nomor owner, jam, laporan otomatis) langsung berlaku dan bertahan sesudah restart', async (t) => {
+  const w = await siapkan(t);
+  const htmlAwal = await w.halaman('/pengaturan');
+  assert.match(htmlAwal, /Pengaturan operasional/);
+
+  const body = new URLSearchParams();
+  body.set('csrf', w.csrf);
+  body.set('pusat', '08190000001\n628190000002');
+  body.set('jam_buka', '09:00');
+  body.set('last_order', '22:30');
+  body.set('jam_tutup', '23:00');
+  body.append('laporan', 'harian');
+  body.append('laporan', 'bulanan');
+
+  const res = await w.minta('/pengaturan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/pengaturan?ok=simpan');
+
+  // Langsung berlaku tanpa restart
+  assert.equal(w.config.pusat.has('628190000001'), true);
+  assert.equal(w.config.pusat.has('628190000002'), true);
+  assert.equal(w.app.peran({ jid: '628190000001@s.whatsapp.net' }).jenis, 'pusat');
+  assert.equal(w.config.jam.buka, 9 * 60);
+  assert.equal(w.config.jam.lastOrder, 22 * 60 + 30);
+  assert.equal(w.config.jam.tutup, 23 * 60);
+  assert.deepEqual([...w.config.laporanOtomatis].sort(), ['bulanan', 'harian']);
+
+  // Bertahan sesudah restart, mengalahkan .env
+  const configUlang = muatConfig({ KASIR: 'CTH1:08222000001', PUSAT: '08111111111' }, path.join(__dirname, 'data'));
+  const ulang = buatApp({ db: w.db, config: configUlang, ai: null, llm: null });
+  assert.equal(ulang.peran({ jid: '628190000001@s.whatsapp.net' }).jenis, 'pusat');
+  assert.equal(configUlang.pusat.has('62811111111'), false);
+  assert.equal(configUlang.jam.buka, 9 * 60);
+  assert.deepEqual([...configUlang.laporanOtomatis].sort(), ['bulanan', 'harian']);
+});
+
+test('pengaturan operasional menolak nomor bentrok manager atau jam salah', async (t) => {
+  const w = await siapkan(t);
+  const res = await w.minta('/pengaturan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      csrf: w.csrf,
+      pusat: '08222000001',
+      jam_buka: '22:00',
+      last_order: '21:00',
+      jam_tutup: '23:00',
+    }).toString(),
+  });
+  assert.equal(res.status, 400);
+  const html = await res.text();
+  assert.match(html, /sudah dipakai sebagai manager/);
+  assert.match(html, /Urutan jam harus/);
 });
