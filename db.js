@@ -339,6 +339,20 @@ db.exec(`
   )
 `);
 
+// Komplain customer: isi pesan urgent yang diteruskan ke kasir, supaya bisa dibaca lagi (misalnya dari back office).
+// log_eskalasi hanya mencatat bahwa eskalasi terjadi. selesai_at terisi saat bot melayani customer itu lagi.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS komplain_customer (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_jid TEXT NOT NULL,
+    nomor_meja TEXT,
+    pesanan_id INTEGER,
+    teks TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    selesai_at TEXT
+  )
+`);
+
 // Backfill pesanan lama: tanggal (zona bot) dan nomor harian berurutan per tanggal
 {
   const lama = db.prepare('SELECT id, created_at FROM pesanan WHERE tanggal IS NULL ORDER BY id').all();
@@ -656,7 +670,17 @@ function setStatusCs(jid, status) {
   db.prepare('UPDATE customers SET status_cs = ?, eskalasi_at = ? WHERE jid = ?').run(status, eskalasiAt, jid);
   if (status === 'ESKALASI') {
     db.prepare('INSERT INTO log_eskalasi (customer_jid, tanggal, created_at) VALUES (?, ?, ?)').run(jid, hariOperasional(), eskalasiAt);
+  } else if (status === 'BOT') {
+    db.prepare('UPDATE komplain_customer SET selesai_at = ? WHERE customer_jid = ? AND selesai_at IS NULL').run(new Date().toISOString(), jid);
   }
+}
+
+// Simpan isi komplain yang baru diteruskan ke kasir. Mengembalikan id-nya.
+function catatKomplain(jid, { teks, nomorMeja = null, pesananId = null }) {
+  const isi = String(teks || '').trim().slice(0, 1000);
+  if (!isi) return null;
+  return Number(db.prepare('INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(jid, nomorMeja || null, pesananId || null, isi, new Date().toISOString()).lastInsertRowid);
 }
 
 function getStatusCs(jid) {
@@ -1989,7 +2013,7 @@ module.exports = {
   tutupKunjunganLama, getTunggakanBelumDilaporkan, tandaiTunggakanDilaporkan,
   pilihanTampil, setTipeItemPesanan, setTipeSemuaItemAktif, getPesananLunasHariIni, setNomorMejaPesanan, tambahCatatanPesanan,
   setSapaan, setLayanan, getPesananByNomorHarian, setJadwalPesanan, getPreOrderAktifByCustomer, getPreOrderPerluDitanya,
-  setStatusCs, getStatusCs, getAllCustomerEskalasi,
+  setStatusCs, catatKomplain, getStatusCs, getAllCustomerEskalasi,
   sedangEskalasi, sentuhEskalasi, getEskalasiKedaluwarsa, setTolakPromo, getPenerimaBroadcast, cariJid,
   getPreOrderBelumDijawab, tandaiPreOrderDilaporkan, getBookingAktif, getBookingPerluDiingatkan, tandaiBookingDiingatkan,
   tambahAntreanKasir, getAntreanKasir, hapusAntreanKasir, tambahAntreanBalasan, getAntreanBalasan, adaAntreanBalasan, hapusAntreanBalasan, getStokTersimpan, arsipkanMenu, pangkasVarianPilihan,

@@ -3878,6 +3878,7 @@ async function eksekusiForwardPesanKeKasir({ ringkasan, urgent, pesanan_id }, ko
   await kirimKeSemuaKasir(konteks, pesanKeKasir);
 
   if (urgent) {
+    db.catatKomplain(konteks.jid, { teks: ringkasan, nomorMeja: customer.nomor_meja, pesananId: pTerkait?.id });
     db.setStatusCs(konteks.jid, 'ESKALASI');
   }
 
