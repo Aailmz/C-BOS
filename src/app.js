@@ -18,8 +18,9 @@ const { rapikan } = require('./parse');
 const { normalisasiNomor } = require('./config');
 
 const JEDA_SAPAAN_MS = 6 * 3600 * 1000;
-// Obrolan owner dengan AI di WhatsApp dilupakan sesudah selama ini tidak ada pertanyaan
-const UMUR_OBROLAN_MS = 3600 * 1000;
+// Obrolan owner dengan AI di WhatsApp dilupakan sesudah selama ini tidak ada pertanyaan.
+// Cukup lama supaya owner bisa melanjutkan obrolan tadi pagi di siang atau sore hari.
+const UMUR_OBROLAN_MS = 12 * 3600 * 1000;
 const BANTUAN_MANAGER_KANTOR = '*Perintah manager*\nbiaya : lapor pengeluaran (foto nota)\nmenipis : bahan yang hampir habis';
 // Perintah nomor pusat yang diambil back office kalau nomornya juga dipakai di bot pemesanan
 const PERINTAH_PUSAT_BRIDGE = /^(?:biaya|menipis|omzet|rekap|laporan|setuju|tolak|komplain|bantuan kantor)\b/;
