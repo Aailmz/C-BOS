@@ -158,7 +158,7 @@ function tambahKolomJikaBelum(tabel, kolom, definisi) {
   const ada = db.prepare(`PRAGMA table_info(${tabel})`).all().some((c) => c.name === kolom);
   if (!ada) db.exec(`ALTER TABLE ${tabel} ADD COLUMN ${kolom} ${definisi}`);
 }
-tambahKolomJikaBelum('operators', 'role', "TEXT DEFAULT 'kasir'"); // 'kasir' | 'dapur'
+tambahKolomJikaBelum('operators', 'role', "TEXT DEFAULT 'kasir'"); // 'kasir' | 'dapur' | 'manager' (kepala cabang: komplain saja)
 db.exec("UPDATE operators SET role = 'kasir' WHERE role IS NULL OR role = ''");
 tambahKolomJikaBelum('pesanan', 'total_dibayar', 'INTEGER DEFAULT 0'); // nominal riil yang diterima (tanpa kode unik)
 tambahKolomJikaBelum('pesanan', 'paid_at', 'TEXT');
@@ -352,6 +352,7 @@ db.exec(`
     selesai_at TEXT
   )
 `);
+tambahKolomJikaBelum('komplain_customer', 'catatan_manager', 'TEXT'); // laporan manager ke owner: apa yang sudah dilakukan
 
 // Backfill pesanan lama: tanggal (zona bot) dan nomor harian berurutan per tanggal
 {
@@ -441,9 +442,12 @@ function isOperator(jid) {
   return !!db.prepare('SELECT jid FROM operators WHERE jid = ?').get(jid);
 }
 
+const ROLE_OPERATOR = ['kasir', 'dapur', 'manager'];
+const bersihkanRole = (role) => (ROLE_OPERATOR.includes(role) ? role : 'kasir');
+
 function getOperatorRole(jid) {
   const row = db.prepare('SELECT role FROM operators WHERE jid = ?').get(jid);
-  return row ? (row.role === 'dapur' ? 'dapur' : 'kasir') : null;
+  return row ? bersihkanRole(row.role) : null;
 }
 
 function isKasir(jid) {
@@ -454,13 +458,18 @@ function isDapur(jid) {
   return getOperatorRole(jid) === 'dapur';
 }
 
+// Kepala cabang: menerima dan menangani komplain, tanpa tiket pesanan dan tanpa perintah kasir
+function isManager(jid) {
+  return getOperatorRole(jid) === 'manager';
+}
+
 function isOperatorUtama(jid) {
   const row = db.prepare('SELECT is_utama FROM operators WHERE jid = ?').get(jid);
   return !!row && row.is_utama === 1;
 }
 
 function tambahOperator(jid, nama = null, role = 'kasir') {
-  const roleBersih = role === 'dapur' ? 'dapur' : 'kasir';
+  const roleBersih = bersihkanRole(role);
   const sudahAda = db.prepare('SELECT jid FROM operators WHERE jid = ?').get(jid);
   if (sudahAda) return false;
   db.prepare('INSERT INTO operators (jid, nama, is_utama, role) VALUES (?, ?, 0, ?)').run(jid, nama, roleBersih);
@@ -474,17 +483,19 @@ function hapusOperator(jid) {
   return true;
 }
 
-// role: null (semua) | 'kasir' | 'dapur'
+// role: null (semua) | 'kasir' | 'dapur' | 'manager'
 function getAllOperators(role = null) {
-  if (role === 'kasir' || role === 'dapur') {
+  if (ROLE_OPERATOR.includes(role)) {
     return db.prepare("SELECT * FROM operators WHERE COALESCE(role, 'kasir') = ? ORDER BY is_utama DESC, created_at ASC").all(role);
   }
   return db.prepare('SELECT * FROM operators ORDER BY is_utama DESC, created_at ASC').all();
 }
 
-// Target kirim pesan staf: 'kasir' (hanya kasir), 'dapur' (dapur; fallback ke kasir jika dapur kosong), 'semua' (kasir + dapur)
+// Target kirim pesan staf: 'kasir' (hanya kasir), 'dapur' (dapur; fallback ke kasir jika dapur kosong),
+// 'semua' (kasir + dapur), 'manager' (kepala cabang, tidak ikut di yang lain)
 function getOperatorsUntuk(peran = 'kasir') {
-  if (peran === 'semua') return getAllOperators();
+  if (peran === 'manager') return getAllOperators('manager');
+  if (peran === 'semua') return getAllOperators().filter((o) => bersihkanRole(o.role) !== 'manager');
   if (peran === 'dapur') {
     const dapur = getAllOperators('dapur');
     return dapur.length > 0 ? dapur : getAllOperators('kasir');
@@ -673,6 +684,21 @@ function setStatusCs(jid, status) {
   } else if (status === 'BOT') {
     db.prepare('UPDATE komplain_customer SET selesai_at = ? WHERE customer_jid = ? AND selesai_at IS NULL').run(new Date().toISOString(), jid);
   }
+}
+
+// Komplain terbuka dulu, lalu yang terbaru. Dipakai manager untuk melihat apa yang sedang berjalan.
+function getKomplainUntukManager(limit = 10) {
+  return db.prepare(`SELECT k.*, c.nama AS nama_customer FROM komplain_customer k LEFT JOIN customers c ON c.jid = k.customer_jid
+    ORDER BY (k.selesai_at IS NULL) DESC, k.id DESC LIMIT ?`).all(limit);
+}
+
+// Laporan manager menempel di komplain terbuka milik customer itu (atau yang terakhir kalau sudah ditutup)
+function catatLaporanKomplain(jid, laporan) {
+  const isi = String(laporan || '').trim().slice(0, 1000);
+  const k = db.prepare('SELECT id FROM komplain_customer WHERE customer_jid = ? ORDER BY (selesai_at IS NULL) DESC, id DESC LIMIT 1').get(jid);
+  if (!isi || !k) return null;
+  db.prepare('UPDATE komplain_customer SET catatan_manager = ? WHERE id = ?').run(isi, k.id);
+  return k.id;
 }
 
 // Simpan isi komplain yang baru diteruskan ke kasir. Mengembalikan id-nya.
@@ -2005,7 +2031,7 @@ function getChatHistory(jid, limit = MAX_HISTORI_PER_JID) {
 
 module.exports = {
   db,
-  isOperator, getOperatorRole, isKasir, isDapur, isOperatorUtama, tambahOperator, hapusOperator, getAllOperators, getOperatorsUntuk,
+  isOperator, getOperatorRole, isKasir, isDapur, isManager, isOperatorUtama, tambahOperator, hapusOperator, getAllOperators, getOperatorsUntuk,
   getOrCreateCustomer, getCustomer, isCustomerRegistered, registerCustomer,
   setCustomerNama, setNomorMeja, getAllRegisteredCustomers, cariCustomer,
   normalisasiMeja, getPemakaiMeja, getCustomerDiMeja, kosongkanMejaCustomer,
@@ -2013,7 +2039,7 @@ module.exports = {
   tutupKunjunganLama, getTunggakanBelumDilaporkan, tandaiTunggakanDilaporkan,
   pilihanTampil, setTipeItemPesanan, setTipeSemuaItemAktif, getPesananLunasHariIni, setNomorMejaPesanan, tambahCatatanPesanan,
   setSapaan, setLayanan, getPesananByNomorHarian, setJadwalPesanan, getPreOrderAktifByCustomer, getPreOrderPerluDitanya,
-  setStatusCs, catatKomplain, getStatusCs, getAllCustomerEskalasi,
+  setStatusCs, catatKomplain, getKomplainUntukManager, catatLaporanKomplain, getStatusCs, getAllCustomerEskalasi,
   sedangEskalasi, sentuhEskalasi, getEskalasiKedaluwarsa, setTolakPromo, getPenerimaBroadcast, cariJid,
   getPreOrderBelumDijawab, tandaiPreOrderDilaporkan, getBookingAktif, getBookingPerluDiingatkan, tandaiBookingDiingatkan,
   tambahAntreanKasir, getAntreanKasir, hapusAntreanKasir, tambahAntreanBalasan, getAntreanBalasan, adaAntreanBalasan, hapusAntreanBalasan, getStokTersimpan, arsipkanMenu, pangkasVarianPilihan,

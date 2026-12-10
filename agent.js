@@ -241,7 +241,7 @@ function mintaKonfirmasiTiket(pesanan) {
 
 function sebutKasir(jid) {
   const op = db.getAllOperators().find((o) => o.jid === jid);
-  const label = op?.role === 'dapur' ? 'dapur' : 'kasir';
+  const label = op?.role === 'dapur' ? 'dapur' : op?.role === 'manager' ? 'manager' : 'kasir';
   return op?.nama || `${label} ...${String(jid || '').split('@')[0].slice(-4)}`;
 }
 
@@ -1205,12 +1205,12 @@ const TOOLS_OPERATOR = [
     type: 'function',
     function: {
       name: 'tambah_operator',
-      description: 'Tambahkan nomor WA baru sebagai kasir atau dapur. HANYA operator utama yang bisa.',
+      description: 'Tambahkan nomor WA baru sebagai kasir, dapur, atau manager (kepala cabang). HANYA operator utama yang bisa.',
       parameters: {
         type: 'object',
         properties: {
           nomor: { type: 'string', description: 'Nomor WA, format angka saja.' },
-          role: { type: 'string', enum: ['kasir', 'dapur'], description: 'Peran: "kasir" (default) atau "dapur" (hanya terima tiket masak & stok).' },
+          role: { type: 'string', enum: ['kasir', 'dapur', 'manager'], description: 'Peran: "kasir" (default), "dapur" (hanya terima tiket masak & stok), atau "manager" (kepala cabang, menangani komplain).' },
         },
         required: ['nomor'],
       },
@@ -1362,6 +1362,53 @@ ATURAN PENULISAN WAJIB (PELANGGARAN = FATAL):
 - Kalau ada daftar, SETELAH daftar boleh tambah maksimal 1 kalimat pendek (misal pertanyaan lanjutan), bukan paragraf.
 - JANGAN PERNAH pakai tanda strip panjang (—) atau double dash (--). Pakai koma, titik, atau kalimat baru.
 - Selesaikan kalimat dengan lengkap, jangan terpotong.`;
+
+// Manager = kepala cabang. Hanya menangani komplain: melihat, bicara dengan tamu, menutup, dan melapor ke owner.
+const NAMA_TOOL_MANAGER = ['cari_customer', 'lihat_histori_chat_customer', 'cek_status_order', 'kirim_pesan_ke_customer', 'selesaikan_eskalasi', 'lihat_eskalasi_aktif'];
+const TOOLS_MANAGER = [
+  ...TOOLS_OPERATOR.filter((t) => NAMA_TOOL_MANAGER.includes(t.function.name)),
+  {
+    type: 'function',
+    function: {
+      name: 'lihat_komplain',
+      description: 'Daftar komplain yang diteruskan bot: yang masih terbuka dulu, lalu yang terbaru. Isinya meja, nomor WA tamu, teks komplain, status, dan laporan yang sudah dibuat.',
+      parameters: { type: 'object', properties: { jumlah: { type: 'integer', description: 'Maksimal berapa komplain (default 8).' } }, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lapor_ke_owner',
+      description: 'Catat laporan penanganan komplain dan kirim ke owner: apa kejadiannya, apa yang sudah dilakukan, dan apa yang diminta tamu. Pakai juga kalau tamu minta ganti rugi, diskon, atau gratis, karena itu hanya owner yang memutuskan.',
+      parameters: {
+        type: 'object',
+        properties: {
+          laporan: { type: 'string', description: 'Isi laporan, ringkas dan jelas, tanpa basa-basi.' },
+          nomor: { type: 'string', description: 'Nomor WA tamu yang dikomplain, format angka saja. Kosongkan kalau laporannya umum.' },
+        },
+        required: ['laporan'],
+      },
+    },
+  },
+];
+
+const SYSTEM_PROMPT_MANAGER = `Kamu adalah tangan kanan kepala cabang "The Banjoemas Resto & Cafe" di WhatsApp. Lawan bicaramu manager (kepala cabang) yang menangani komplain tamu. Kamu seperti rekan kerja yang tenang, sigap, dan paham cara menenangkan tamu.
+
+CARA NGOBROL:
+- Ngobrol biasa seperti rekan kerja, bukan menu perintah. Boleh santai, boleh sedikit bahasa Jawa kalau pas (nggih, monggo). Tidak perlu format kaku.
+- Dua arah: tanggapi dulu apa yang manager bilang, baru lanjut. Kalau ada yang perlu dipastikan, tanya SATU hal saja.
+- Panjang balasan menyesuaikan: pendek untuk konfirmasi, agak panjang kalau diminta pendapat. Jangan menulis esai.
+- Kapitalisasi normal bahasa Indonesia. Jangan menyebut dirimu "AI", "bot", atau "sistem". Jangan pakai tanda strip panjang atau double dash.
+
+KERJAMU:
+- Komplain urgent dari tamu masuk ke manager sebagai "🔴 KOMPLAIN". Sejak itu bot berhenti membalas tamu itu dan tamu menunggu orang resto. Pakai lihat_komplain untuk melihat yang terbuka, dan lihat_histori_chat_customer kalau perlu tahu persisnya apa yang tamu tulis. cek_status_order untuk melihat pesanan yang terkait.
+- Kalau manager minta kamu menghubungi tamu ("minta maaf dulu", "tanyain kronologinya"), tulis pesannya sebagai kepala cabang The Banjoemas lalu kirim dengan kirim_pesan_ke_customer. Nadanya hangat, mengaku salah kalau memang salah, tidak defensif, tidak berbelit, satu sampai tiga kalimat. Sapa pakai nama tamu kalau ada. Kalau arahan manager belum jelas, usulkan satu draf pendek dan tanya ok atau tidak sebelum mengirim.
+- Tamu membalas? Chat tamu itu diteruskan ke manager otomatis. Bantu manager menimbang jawabannya, dan kirim kalau manager setuju.
+- Tidak boleh menjanjikan ganti rugi, diskon, gratis menu, atau pengembalian uang. Itu keputusan owner. Kalau tamu memintanya, bilang ke tamu "aku sampaikan ke pemilik dulu ya" dan segera panggil lapor_ke_owner. Kalau komplainnya serius (keracunan, alergi, kejadian dengan staf, tamu marah besar), lapor ke owner juga walaupun tamu tidak meminta apa-apa.
+- Setelah komplain beres atau manager bilang tutup, panggil selesaikan_eskalasi supaya bot melayani tamu itu lagi, dan tawarkan laporan singkat ke owner kalau belum dibuat.
+- Tamu dipanggil berdasarkan nomor WA. Kalau manager hanya sebut meja atau nama, cari dulu dengan cari_customer atau lihat_komplain. Kalau ada beberapa kemungkinan, tanya singkat siapa yang dimaksud.
+- Di luar komplain (konfirmasi bayar, menu, broadcast, dll) itu urusan kasir. Bilang halus bahwa itu lewat kasir.
+- Jangan pernah mengarang hasil. Kalau tool gagal atau tamu tidak ditemukan, bilang apa adanya.`;
 
 const SYSTEM_PROMPT_OPERATOR = `Kamu adalah asisten kerja untuk kasir "The Banjoemas Resto & Cafe". Operator ini rekan kerja yang kamu bantu urus operasional: konfirmasi bayar, kelola menu, broadcast promo, handle eskalasi.
 
@@ -3859,7 +3906,7 @@ async function eksekusiForwardPesanKeKasir({ ringkasan, urgent, pesanan_id }, ko
 
   const customer = db.getCustomer(konteks.jid);
 
-  if (db.getAllOperators().length === 0) {
+  if (db.getOperatorsUntuk('semua').length === 0) {
     return { sukses: false, pesan: 'Tidak ada kasir yang terdaftar.' };
   }
 
@@ -3876,6 +3923,12 @@ async function eksekusiForwardPesanKeKasir({ ringkasan, urgent, pesanan_id }, ko
       : 'Info saja, bot tetap melayani customer ini. Kalau mau balas customer, bilang aja ke aku isinya.');
 
   await kirimKeSemuaKasir(konteks, pesanKeKasir);
+
+  // Komplain urgent juga ke kepala cabang, yang menanganinya lewat chat dengan asisten ini
+  if (urgent) {
+    await kirimKeSemuaKasir(konteks, `🔴 KOMPLAIN | Dari ${customer.nama || nomorBersih}${infoMeja}${infoPesanan} (WA ${nomorBersih}):\n\n${ringkasan}\n\nBot sudah berhenti membalas tamu ini. Kasih arahan ke aku di sini, misalnya "minta maaf dan tanya kronologinya", atau "tutup, sudah beres".`,
+      { peran: 'manager' });
+  }
 
   if (urgent) {
     db.catatKomplain(konteks.jid, { teks: ringkasan, nomorMeja: customer.nomor_meja, pesananId: pTerkait?.id });
@@ -4891,6 +4944,51 @@ async function eksekusiLihatEskalasiAktif() {
   };
 }
 
+const jidOwner = () => String(process.env.OWNER_NOMOR || '').split(/[,\s]+/).map((n) => n.replace(/\D/g, '')).filter((n) => n.length >= 9)
+  .map((n) => `${nomorWa(n)}@s.whatsapp.net`);
+
+async function eksekusiLihatKomplain({ jumlah }) {
+  const daftar = db.getKomplainUntukManager(Math.max(1, Math.min(20, Number(jumlah) || 8)));
+  if (!daftar.length) return { sukses: true, jumlah: 0, pesan: 'Belum ada komplain tercatat.' };
+  return {
+    sukses: true,
+    jumlah: daftar.length,
+    daftar: daftar.map((k) => ({
+      meja: k.nomor_meja, nomor: k.customer_jid.split('@')[0], nama: k.nama_customer, status: k.selesai_at ? 'sudah ditutup' : 'TERBUKA',
+      masuk: k.created_at, komplain: k.teks, laporan_manager: k.catatan_manager || undefined,
+    })),
+  };
+}
+
+async function eksekusiLaporKeOwner({ laporan, nomor }, konteks) {
+  const isi = String(laporan || '').trim();
+  if (!isi) return { sukses: false, pesan: 'Isi laporannya kosong.' };
+  const jid = nomor ? jidDariNomor(nomor) : null;
+  const customer = jid ? db.getCustomer(jid) : null;
+  const idKomplain = jid ? db.catatLaporanKomplain(jid, isi) : null;
+  const owner = jidOwner();
+  const tentang = customer ? ` tentang ${customer.nama || jid.split('@')[0]}${customer.nomor_meja ? ` (meja ${customer.nomor_meja})` : ''}` : '';
+  let terkirim = 0;
+  for (const o of owner) {
+    try {
+      await konteks.kirimPesan(o, `📋 LAPORAN KOMPLAIN dari ${sebutKasir(konteks.jid)}${tentang}:\n\n${isi}`);
+      terkirim += 1;
+    } catch (err) {
+      console.error(`❌ Gagal kirim laporan ke owner ${o}:`, err.message);
+    }
+  }
+  return {
+    sukses: true,
+    tercatat_di_komplain: !!idKomplain,
+    terkirim_ke_owner: terkirim,
+    catatan_untuk_ai: terkirim
+      ? 'Laporan sudah terkirim ke owner dan tercatat. Kabari manager singkat.'
+      : owner.length
+        ? 'Laporan tercatat, tapi pengiriman WA ke owner gagal. Bilang apa adanya ke manager.'
+        : 'Laporan tercatat di komplain dan bisa dibaca owner di back office, tapi nomor WA owner belum diatur (OWNER_NOMOR), jadi tidak ada pesan yang dikirim. Bilang apa adanya ke manager.',
+  };
+}
+
 async function eksekusiLihatStatistikHarian() {
   const stat = db.getStatistikHarian();
   return {
@@ -4906,7 +5004,7 @@ async function eksekusiLihatStatistikHarian() {
 async function eksekusiTambahOperator({ nomor, role }, konteks) {
   if (!db.isOperatorUtama(konteks.jid)) return { sukses: false, pesan: 'Hanya operator utama yang bisa menambah operator.' };
   const nomorBersih = nomorWa(nomor);
-  const roleBersih = role === 'dapur' ? 'dapur' : 'kasir';
+  const roleBersih = role === 'dapur' || role === 'manager' ? role : 'kasir';
   const berhasil = db.tambahOperator(`${nomorBersih}@s.whatsapp.net`, null, roleBersih);
   return { sukses: berhasil, pesan: berhasil ? `${nomorBersih} berhasil ditambah sebagai ${roleBersih}.` : `${nomorBersih} sudah terdaftar sebagai operator.` };
 }
@@ -5035,15 +5133,22 @@ const EKSEKUTOR_OPERATOR = {
   konfirmasi_bayar_kekurangan: eksekusiKonfirmasiBayarKekurangan,
 };
 
+// Manager hanya memakai sebagian tool operator, ditambah dua yang khusus komplain
+const EKSEKUTOR_MANAGER = {
+  ...Object.fromEntries(NAMA_TOOL_MANAGER.map((n) => [n, EKSEKUTOR_OPERATOR[n]])),
+  lihat_komplain: eksekusiLihatKomplain,
+  lapor_ke_owner: eksekusiLaporKeOwner,
+};
+
 module.exports = {
   client, MODEL,
-  TOOLS_CUSTOMER, TOOLS_OPERATOR,
-  SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR,
+  TOOLS_CUSTOMER, TOOLS_OPERATOR, TOOLS_MANAGER,
+  SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR, SYSTEM_PROMPT_MANAGER,
   jalankanAgent, siapkanTanyaLanjut, kirimTiketPesananKeStaf,
   infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kirimTiketKeKasir, kabariKasirLain, sebutKasir, lunasiOpenBill, lunasiPesananMenungguBayar, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
   balasanSetelahGangguan, stikerSetelahBalasan, susunPertanyaanPenutup, pasangPertanyaanPenutup, nomorWa, jidDariNomor, ringkasBooking,
   tangkapJawabanSapaan, tangkapJawabanKedatangan, pesanMenyetujuiRincian, pesanMengonfirmasiKedatangan, rapikanBalasanCustomer, klaimTanpaBukti, kategoriDariPesan, praRouterCustomer,
-  EKSEKUTOR_CUSTOMER, EKSEKUTOR_OPERATOR,
+  EKSEKUTOR_CUSTOMER, EKSEKUTOR_OPERATOR, EKSEKUTOR_MANAGER,
   setKlarifikasiPending, getKlarifikasiPending, clearKlarifikasiPending,
   setPilihanPending, getPilihanPending, clearPilihanPending,
   buatKonteksDinamisCustomer,

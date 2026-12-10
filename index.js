@@ -734,6 +734,12 @@ async function teruskanChatEskalasi(jid, isiChat) {
     { kirimPesan },
     `💬 ${agent.sebutCustomer(c, jid)}${c.nomor_meja ? ` (meja ${c.nomor_meja})` : ''}, bot nonaktif:\n"${isiChat}"\nBalas dari HP resto, atau balas "selesai ${jid.split('@')[0]}" kalau sudah beres.`
   );
+  // Kepala cabang ikut membaca, dan membalasnya lewat asistennya
+  await agent.kirimKeSemuaKasir(
+    { kirimPesan },
+    `💬 ${agent.sebutCustomer(c, jid)}${c.nomor_meja ? ` (meja ${c.nomor_meja})` : ''} membalas (WA ${jid.split('@')[0]}):\n"${isiChat}"\nMau dibalas apa? Kasih arahan ke aku, atau bilang "tutup" kalau sudah beres.`,
+    { peran: 'manager' }
+  );
 }
 
 function normalizeJid(message) {
@@ -1118,7 +1124,33 @@ async function routeCustomerTerdaftar(jid, text) {
   }
 }
 
+// Kepala cabang: ngobrol bebas dengan asisten khusus komplain, tanpa perintah kasir
+async function handleManagerMessage(jid, text) {
+  const hasil = await agent.jalankanAgent({
+    systemPrompt: agent.SYSTEM_PROMPT_MANAGER,
+    tools: agent.TOOLS_MANAGER,
+    historiChat: db.getChatHistory(jid),
+    pesanBaru: text,
+    eksekutorTools: agent.EKSEKUTOR_MANAGER,
+    konteks: buatKonteksUntukAgent(jid),
+  });
+  db.simpanChatHistory(jid, 'user', text);
+  if (hasil.error) {
+    console.error('❌ Agent error (manager):', hasil.error);
+    const sudah = hasil.toolBerhasil || [];
+    await kirimPesan(jid, sudah.length > 0
+      ? `Tindakannya sudah jalan (${sudah.join(', ')}), tapi balasanku gagal dibuat. Jangan diulang dulu, cek hasilnya ya.`
+      : hasil.jawabanFinal || 'Maaf, ada kendala. Coba lagi ya.');
+    return;
+  }
+  if (hasil.jawabanFinal) {
+    await kirimPesan(jid, hasil.jawabanFinal);
+    db.simpanChatHistory(jid, 'assistant', hasil.jawabanFinal);
+  }
+}
+
 async function handleOperatorMessage(jid, teksAsli, kutipan = {}) {
+  if (db.isManager(jid)) return handleManagerMessage(jid, teksAsli);
   let text = teksAsli;
   // Kasir menjawab "foto QR ini untuk yang mana?" -> kode yang meneruskan, tanpa AI
   if (await tangkapJawabanFotoQr(jid, text)) {
