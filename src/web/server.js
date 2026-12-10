@@ -721,7 +721,7 @@ function buatWeb({
   // bukan dari customer walau back office sedang mati
   function kirimStafBridge(req, res) {
     if (!bolehBridge(req, res)) return undefined;
-    return kirimJson(res, 200, { nomor: app.nomorBackOffice() });
+    return kirimJson(res, 200, { nomor: app.nomorBackOffice(), owner: [...config.pusat] });
   }
 
   async function layani(req, res) {
