@@ -61,11 +61,46 @@ test('pertanyaan owner di WhatsApp dijawab AI dengan angka keuangan, perintah te
   await w.kirim(PUSAT, 'kenapa?');
   assert.deepEqual(diterima[1].slice(1).map((m) => m.role), ['user', 'assistant', 'user']);
   w.maju(120);
+  await w.kirim(PUSAT, 'terus gimana?');
+  assert.deepEqual(diterima[2].slice(1).map((m) => m.role), ['user', 'assistant', 'user', 'assistant', 'user'], 'dua jam kemudian obrolan masih nyambung');
+  w.maju(13 * 60);
   await w.kirim(PUSAT, 'halo');
-  assert.equal(diterima[2].length, 2, 'obrolan lama dilupakan');
+  assert.equal(diterima[3].length, 2, 'obrolan semalam dilupakan');
 
   gagal = true;
   assert.match(await w.kirim(PUSAT, 'gimana?'), /sedang tidak bisa dihubungi/);
+});
+
+test('pertanyaan bebas owner yang diawali kata perintah tetap dijawab AI, perintah salah ketik tidak', async () => {
+  const diterima = [];
+  const w = await siapkan({ llmKonsul: async (pesan) => { diterima.push(pesan); return { content: 'Oke.' }; } });
+  w.jual();
+
+  assert.equal(await w.kirim(PUSAT, 'menu apa yang paling untung?'), 'Oke.');
+  assert.equal(await w.kirim(PUSAT, 'laporan minggu lalu kok turun ya?'), 'Oke.');
+  assert.equal(diterima.length, 2);
+
+  assert.match(await w.kirim(PUSAT, 'menu'), /Perintah pusat/);
+  assert.match(await w.kirim(PUSAT, 'laporan kemarin'), /Perintah pusat/);
+  assert.match(await w.kirim(PUSAT, 'setuju yang tadi'), /Perintah pusat/);
+  assert.equal(diterima.length, 2, 'perintah salah ketik tidak diteruskan ke AI');
+});
+
+test('konsultan AI: persona konsultan dan manager, obrolan dua arah, dan tren bulanan untuk membahas masa lalu', async () => {
+  const diterima = [];
+  const w = await siapkan({ llmKonsul: async (pesan) => { diterima.push(pesan); return { content: 'Oke.' }; } });
+  w.jual();
+  await w.kirim(PUSAT, 'gimana bulan ini?');
+
+  const sistem = diterima[0][0].content;
+  assert.match(sistem, /konsultan sekaligus manager restoran kelas dunia/);
+  assert.match(sistem, /dua arah/);
+  assert.match(sistem, /Masa lalu[\s\S]*Sekarang[\s\S]*Ke depan/);
+  const bulanan = JSON.parse(/"omzetBulanan6Bulan":(\[[^\]]*\])/.exec(sistem)[1]);
+  assert.equal(bulanan.length, 1);
+  assert.equal(bulanan[0].bulan, '2026-12');
+  assert.equal(bulanan[0].berjalan, true);
+  assert.ok(bulanan[0].omzet > 0 && bulanan[0].pesananLunas > 0);
 });
 
 test('customer yang bertanya tidak pernah sampai ke Tanya AI', async () => {
