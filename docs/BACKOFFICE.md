@@ -36,6 +36,11 @@ Dua halaman ini isinya salinan dari bot pemesanan, jadi hanya untuk dibaca:
   dan pesanannya. Terbuka sampai kasir menutupnya di bot pemesanan (`selesai <nomor>`). Balas dan tutup dari sini
   sengaja tidak ada: nomor customer tidak disalin, dan yang bicara dengan tamu adalah kasir.
 
+**Manager (kepala cabang) menangani komplain lewat WhatsApp**, di bot pemesanan, bukan di sini. Daftarkan nomornya di
+Data outlet > kotak Manager. Laporan penanganannya (apa yang sudah dilakukan, atau permintaan tamu yang menunggu
+keputusan owner) tampil di kartu komplain sebagai "Laporan manager". Isi `OWNER_NOMOR` di `.env` bot pemesanan supaya
+laporan itu juga dikirim ke WhatsApp owner.
+
 Komplain hanya tercatat isinya oleh bot pemesanan versi yang menyimpan tabel `komplain_customer`; komplain sebelum
 versi itu dipasang tidak muncul. Bot pemesanan yang lebih lama tetap bisa dipakai, hanya halaman komplainnya kosong.
 
