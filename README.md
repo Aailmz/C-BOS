@@ -98,14 +98,18 @@ rekomendasi customer, stok bahan dan resep, kiriman dapur pusat, biaya cabang, l
 (`PUSAT`): `rekap`, `rekap <outlet>`, `komplain`, `balas <no> <pesan>`, `selesai <no>`, `menipis`, `laporan`, dan perintah biaya di atas.
 
 **Tanya AI (web dan WhatsApp pusat):** di web lewat tombol pojok kanan bawah; di WhatsApp, nomor `PUSAT` cukup
-menulis pertanyaan biasa (yang bukan perintah). Soal penjualan, cabang, menu, komplain, biaya, stok, dan laba. Isi
+menulis pertanyaan biasa (yang bukan perintah; kata seperti "menu" atau "laporan" hanya dianggap perintah kalau
+berdiri sendiri). AI berperan sebagai konsultan sekaligus manager restoran: diajak membahas masa lalu (tren bulanan,
+penyebab naik turun), kondisi sekarang, dan rencana ke depan, dengan bahasa sehari-hari dan obrolan dua arah (AI
+menanggapi, bertanya balik, dan ingat 12 tanya jawab terakhir). Soal penjualan, cabang, menu, komplain, biaya, stok, dan laba. Isi
 `AI_KONSUL_API_KEY` di `.env` (DeepSeek); kalau kosong dipakai `AI_*`, kalau dua-duanya kosong fitur ini mati.
-Yang dikirim ke penyedia AI di setiap pertanyaan: ringkasan angka per cabang, daftar menu terjual, **angka keuangan
+Yang dikirim ke penyedia AI di setiap pertanyaan: ringkasan angka per cabang, daftar menu terjual, omzet per bulan
+(enam bulan terakhir), **angka keuangan
 bulan ini dan bulan lalu** (laba rugi, biaya beserta keterangannya, bahan terbuang dan alasannya, selisih stok dan
 kiriman), bahan yang menipis dan kiriman yang belum diterima, serta isi komplain dan ulasan 30 hari terakhir. Nama dan nomor customer tidak dikirim (deretan nomor di dalam teks
 disamarkan), tetapi nama yang ditulis orang di komplain, ulasan, atau keterangan biaya tetap ikut. AI hanya menjawab,
 tidak bisa mengubah data; menyetujui biaya tetap lewat perintah. Riwayat web hilang saat keluar; di WhatsApp dilupakan
-sesudah sejam diam. Keduanya hilang saat bot direstart.
+sesudah 12 jam diam. Keduanya hilang saat bot direstart.
 
 **Laporan untuk NotebookLM:** file Markdown berisi ringkasan keuangan, cabang, menu, biaya, bahan, dan komplain.
 Unduh di web (menu Laporan, ada contoh perintah NotebookLM) atau ketik `laporan [harian|mingguan|bulan ini|bulanan|
