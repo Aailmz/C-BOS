@@ -1,7 +1,12 @@
 // Simulator terminal: mencoba semua alur tanpa WhatsApp. Database di memori, jam operasional dibuka 24 jam.
 // Jalankan: npm run sim
+// Opsi: --web (dashboard di komputer ini), --env=<berkas> (pengaturan tambahan, mengalahkan .env),
+//       --db (simpan di berkas DB_PATH, bukan di memori; dipakai demo Banjoemas: npm run banjoemas-web)
 const readline = require('readline');
 const path = require('path');
+// Berkas --env dibaca lebih dulu; dotenv tidak menimpa yang sudah ada, jadi kunci AI dan sisanya tetap dari .env
+const berkasEnv = process.argv.find((a) => a.startsWith('--env='))?.slice('--env='.length);
+if (berkasEnv) require('dotenv').config({ path: path.resolve(path.join(__dirname, '..'), berkasEnv), quiet: true });
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 
 const { muatConfig } = require('./config');
@@ -24,7 +29,7 @@ const config = muatConfig({
   // npm run sim -- --web : dashboard pusat atas data simulasi, hanya di komputer ini
   ...(process.argv.includes('--web') ? { WEB_PASSWORD: 'demo-roscik-123', WEB_HOST: '127.0.0.1' } : { WEB_PASSWORD: '' }),
 });
-const db = bukaDb(':memory:');
+const db = bukaDb(process.argv.includes('--db') ? config.dbPath : ':memory:');
 const app = buatApp({ db, config });
 
 const jid = (n) => `${n}@s.whatsapp.net`;
