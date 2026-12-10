@@ -29,8 +29,9 @@ const metode = (m) => ({ TUNAI: 'Cash', WAITER: 'Waiter' }[m] || 'QR');
 
 const MENU = [['/', 'Dashboard'], ['/cabang', 'Cabang'], ['/transaksi', 'Transaksi'], ['/chat', 'Chat customer'], ['/analitik', 'Analitik'],
   ['/komplain', 'Komplain'], ['/rating', 'Rekomendasi'], ['/stok', 'Stok bahan'], ['/kiriman', 'Kiriman'], ['/biaya', 'Biaya'], ['/laba', 'Laba rugi'], ['/laporan', 'Laporan'], ['/kelola', 'Data outlet'], ['/pengaturan', 'Pengaturan']];
-// Halaman yang isinya datang dari chat customer atau dapur pusat, disembunyikan di mode kantor
-const BUKAN_KANTOR = new Set(['/chat', '/komplain', '/rating', '/kiriman']);
+// Halaman yang isinya datang dari chat customer atau dapur pusat, disembunyikan di mode kantor.
+// Komplain dan rekomendasi tetap ada: di sana isinya salinan dari bot pemesanan, hanya untuk dibaca.
+const BUKAN_KANTOR = new Set(['/chat', '/kiriman']);
 const LENCANA = { '/komplain': 'komplainTerbuka', '/biaya': 'biayaMenunggu' };
 
 const SARAN_KONSUL = ['Cabang mana yang paling perlu diperhatikan?', 'Apa keluhan yang paling sering muncul?', 'Bagaimana cara menaikkan omzet minggu depan?'];
@@ -136,6 +137,8 @@ ${angka([
     ['Pesanan lunas', angkaId(kini.lunas), banding(kini.lunas, dulu.lunas)],
     ['Rata-rata per pesanan', rp(kini.rata)],
     ['Biaya menunggu persetujuan', info.biayaMenunggu, info.biayaMenunggu ? '<a href="/biaya">Lihat &rarr;</a>' : ''],
+    ['Recommended', persenSuka(kini.persenRekomendasi), kini.ratingN ? `${angkaId(kini.ratingN)} penilaian · <a href="/rating?hari=${r.hari}">Lihat &rarr;</a>` : 'Belum ada penilaian'],
+    ['Komplain terbuka', info.komplainTerbuka, `${angkaId(kini.komplain)} masuk periode ini · <a href="/komplain">Lihat &rarr;</a>`],
   ])}
 <div class="kisi-kartu">
 ${kotak('Omzet per hari', grafikOmzet(harian), 'k8')}
@@ -207,6 +210,7 @@ ${kartuManajer(o, nomor)}<br>
 ${angka(info.kantor ? [
     ['Omzet', rp(a.omzet), `${a.lunas} pesanan lunas`],
     ['Rata-rata per pesanan', rp(a.rata)],
+    ['Recommended', persenSuka(a.persenRekomendasi), `${a.ratingN} penilaian, ${a.komplain} komplain`],
   ] : [
     ['Omzet pre-order', rp(a.omzet), `${a.lunas} pesanan lunas`],
     ['Rata-rata per pesanan', rp(a.rata), `${a.pelanggan} pelanggan`],
@@ -232,9 +236,11 @@ ${kotak(info.kantor ? 'Pesanan lunas hari ini' : 'Pesanan hari ini dan mendatang
 ${info.kantor ? '' : `<div class="kisi-kartu">
 ${kotak('Penyebab tidak jadi', grafikAlasan(alasan), 'k6')}
 ${kotak('Stok', `<p>${live.habis.length ? `Ditandai habis: ${esc(live.habis.join(', '))}` : 'Semua menu tersedia.'}</p>`, 'k6')}
+</div>`}
+<div class="kisi-kartu">
 ${kotak('Komplain terakhir', tabel(['Waktu', 'Isi', 'Status'], komplain.map((k) => [waktu(k.dibuat_at), esc(k.teks), k.selesai_at ? '<span class="cip baik">selesai</span>' : '<span class="cip awas">terbuka</span>']), 'Tidak ada komplain.'), 'k6')}
 ${kotak('Penilaian terakhir', tabel(['Waktu', 'Penilaian', 'Ulasan'], rating.map((x) => [waktu(x.dibuat_at), cipSuka(x.rekomendasi), esc(x.ulasan || '')]), 'Belum ada.'), 'k6')}
-</div>`}`,
+</div>`,
   });
 }
 
@@ -355,26 +361,34 @@ ${cabang ? kotak('Perbandingan cabang', tabelCabang(cabang, r.hari, info.kantor)
   });
 }
 
-function komplain({ terbuka, selesai, namaOutlet, csrf, pesan, info }) {
+// Mode kantor: salinan dari bot pemesanan, jadi tanpa nomor customer, tanpa balas dan tutup (itu urusan kasir di sana)
+function komplain({ terbuka, selesai, ringkas, namaOutlet, csrf, pesan, info }) {
+  const kantor = info.kantor;
   const kartu = (k, bisaBalas) => `<section class="kartu">
-<b>#${k.id} · ${esc(k.outlet ? namaOutlet(k.outlet) : 'outlet tidak diketahui')}</b>
-<div class="redup">${waktu(k.dibuat_at)} · ${esc(k.nama || 'Customer')} (${esc(telp(k.jid))})${k.selesai_at ? ` · ditutup ${waktu(k.selesai_at)}` : ''}${k.pesanan_id ? ` · <a href="/transaksi/detail?id=${k.pesanan_id}">lihat pesanan</a>` : ''}</div>
+<b>#${k.id} · ${esc(k.outlet ? namaOutlet(k.outlet) : 'outlet tidak diketahui')}${kantor ? ` · ${esc(k.nama || 'Tanpa meja')}` : ''}</b>
+<div class="redup">${waktu(k.dibuat_at)}${kantor ? '' : ` · ${esc(k.nama || 'Customer')} (${esc(telp(k.jid))})`}${k.selesai_at ? ` · ditutup ${waktu(k.selesai_at)}` : ''}${k.pesanan_id ? ` · <a href="/transaksi/detail?id=${k.pesanan_id}">lihat pesanan</a>` : ''}</div>
 <pre>${esc(k.teks)}</pre>
 ${k.gambar ? `<a href="/komplain/foto?id=${k.id}"><img class="bukti" src="/komplain/foto?id=${k.id}" alt="Foto komplain ${k.id}"></a>` : ''}
 ${k.balasan.map((b) => `<div class="redup">Dibalas ${waktu(b.waktu)}: ${esc(b.detail)}</div>`).join('')}
-${bisaBalas ? `<form method="post" action="/komplain/balas"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="id" value="${k.id}">
+${bisaBalas && !kantor ? `<form method="post" action="/komplain/balas"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="id" value="${k.id}">
 <textarea name="pesan" required maxlength="500" placeholder="Balasan, dikirim ke WhatsApp customer"></textarea><div class="baris"><button>Kirim balasan</button></div></form>
 ${tombol('/komplain/selesai', csrf, 'Tutup komplain', `<input type="hidden" name="id" value="${k.id}">`)}` : ''}
 </section>`;
   return halaman({
     judul: 'Komplain', aktif: '/komplain', csrf, info,
-    isi: `${judulHalaman(`Komplain terbuka (${terbuka.length})`)}${pesan ? `<p class="buka">${esc(pesan)}</p>` : ''}
+    isi: `${judulHalaman(`Komplain terbuka (${terbuka.length})`, kantor ? 'Salinan dari bot pemesanan, hanya untuk dibaca. Kasir yang membalas customer dan menutupnya di sana.' : '')}${pesan ? `<p class="buka">${esc(pesan)}</p>` : ''}
+${ringkas ? angka([
+    ['Terbuka', ringkas.terbuka, ringkas.terbuka ? 'belum ditutup kasir' : 'semua sudah ditutup'],
+    ['Masuk 7 hari', ringkas.tujuhHari],
+    ['Masuk 30 hari', ringkas.tigaPuluhHari],
+    ['Waktu sampai ditutup', ringkas.tengahMenit === null ? '-' : menit(ringkas.tengahMenit), 'nilai tengah, 30 hari'],
+  ]) : ''}
 ${terbuka.length ? terbuka.map((k) => kartu(k, true)).join('') : '<p class="redup">Tidak ada komplain terbuka.</p>'}
-<h2 style="margin-top:24px">Sudah ditutup (20 terakhir)</h2>${selesai.length ? selesai.map((k) => kartu(k, false)).join('') : '<p class="redup">Belum ada.</p>'}`,
+<h2 style="margin-top:24px">Sudah ditutup (${selesai.length} terakhir)</h2>${selesai.length ? selesai.map((k) => kartu(k, false)).join('') : '<p class="redup">Belum ada.</p>'}`,
   });
 }
 
-function rating({ r, sebaran, perOutlet, terbaru, namaOutlet, csrf, info }) {
+function rating({ r, sebaran, perOutlet, alasan = [], terbaru, namaOutlet, csrf, info }) {
   return halaman({
     judul: 'Rekomendasi', aktif: '/rating', csrf, info,
     isi: `${judulHalaman('Rekomendasi customer', rentangTeks(r), tabHari('/rating', r.hari))}
@@ -382,6 +396,7 @@ function rating({ r, sebaran, perOutlet, terbaru, namaOutlet, csrf, info }) {
 ${kotak('Sebaran penilaian', peringkat(sebaran.map((s) => ({ label: labelSuka(s.suka), nilai: s.n, teks: angkaId(s.n) }))), 'k4')}
 ${kotak('Per cabang', tabel(['Cabang', '>Recommended', '>Jumlah', '>Tidak recommended'], perOutlet.map((x) => [esc(namaOutlet(x.outlet)), persenSuka(x.persen), x.n, x.tidak ? `<span class="awas">${x.tidak}</span>` : '0']), 'Belum ada penilaian.'), 'k8')}
 </div>
+${alasan.length ? kotak('Alasan tidak recommended', tabel(['Alasan', '>Jumlah'], alasan.map((x) => [esc(x.alasan), x.n]), 'Tidak ada.')) : ''}
 ${kotak('Terbaru', tabel(['Waktu', 'Cabang', 'Penilaian', 'Ulasan'], terbaru.map((x) => [`<a href="/transaksi/detail?id=${x.pesanan_id}">${waktu(x.dibuat_at)}</a>`, esc(namaOutlet(x.outlet)), cipSuka(x.rekomendasi), esc(x.ulasan || '')]), 'Belum ada penilaian.'))}`,
   });
 }

@@ -9,7 +9,7 @@ const tampilanLaba = require('./tampilan_laba');
 const { buatLaba, gabung } = require('../laba');
 const { buatStok } = require('../stok');
 const { buatLaporan, periode, JENIS } = require('../laporan');
-const { labelTanggal } = require('../waktu');
+const { labelTanggal, tambahHari } = require('../waktu');
 const { buatStaf } = require('./staf');
 const { buatRuteStok } = require('./rute_stok');
 const { buatAnalitik } = require('../analitik');
@@ -233,6 +233,19 @@ function buatWeb({
     kantor: config.kantor,
     sumber: sumber && { terakhir: sumber.terakhir(), galat: sumber.galat() },
   });
+  // Angka di atas halaman komplain (mode kantor). Tanggal dibandingkan sebagai teks "YYYY-MM-DD".
+  function ringkasKomplain() {
+    const hari = toko.hariIni();
+    const dari = (n) => tambahHari(hari, -(n - 1));
+    const masuk = (n) => db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE tanggal >= ?').get(dari(n)).n;
+    const lama = db.prepare('SELECT dibuat_at, selesai_at FROM komplain WHERE selesai_at IS NOT NULL AND tanggal >= ?').all(dari(30))
+      .map((k) => (new Date(k.selesai_at) - new Date(k.dibuat_at)) / 60000).filter((x) => x >= 0).sort((a, b) => a - b);
+    const tengah = lama.length ? (lama[Math.floor((lama.length - 1) / 2)] + lama[Math.ceil((lama.length - 1) / 2)]) / 2 : null;
+    return {
+      terbuka: db.prepare('SELECT COUNT(*) AS n FROM komplain WHERE selesai_at IS NULL').get().n,
+      tujuhHari: masuk(7), tigaPuluhHari: masuk(30), tengahMenit: tengah,
+    };
+  }
   const hariDari = (url, bawaan = 30) => ([1, 7, 30].includes(Number(url.searchParams.get('hari'))) ? Number(url.searchParams.get('hari')) : bawaan);
   const halamanKe = (url) => Math.max(1, Math.min(1000, Number(url.searchParams.get('hal')) || 1));
   const adaOutlet = (k) => (petaOutlet.has(k) ? k : null);
@@ -452,7 +465,8 @@ function buatWeb({
 
     '/komplain': (res, url, csrf) => kirim(res, 200, tampilan.komplain({
       terbuka: komplainDenganBalasan(db.prepare('SELECT * FROM komplain WHERE selesai_at IS NULL ORDER BY id').all()),
-      selesai: komplainDenganBalasan(db.prepare('SELECT * FROM komplain WHERE selesai_at IS NOT NULL ORDER BY selesai_at DESC LIMIT 20').all()),
+      selesai: komplainDenganBalasan(db.prepare(`SELECT * FROM komplain WHERE selesai_at IS NOT NULL ORDER BY selesai_at DESC LIMIT ${config.kantor ? 50 : 20}`).all()),
+      ringkas: config.kantor ? ringkasKomplain() : null,
       namaOutlet,
       csrf,
       info: info(),
@@ -509,6 +523,8 @@ function buatWeb({
         sebaran: [1, 0].map((suka) => ({ suka, n: hitung.get(suka) || 0 })),
         perOutlet: db.prepare(`SELECT outlet, 100.0 * AVG(rekomendasi) AS persen, COUNT(*) AS n, SUM(rekomendasi = 0) AS tidak FROM rating
           WHERE tanggal BETWEEN ? AND ? GROUP BY outlet ORDER BY persen, n DESC`).all(...nilai),
+        alasan: db.prepare(`SELECT MIN(TRIM(ulasan)) AS alasan, COUNT(*) AS n FROM rating
+          WHERE rekomendasi = 0 AND TRIM(COALESCE(ulasan, '')) != '' AND tanggal BETWEEN ? AND ? GROUP BY LOWER(TRIM(ulasan)) ORDER BY n DESC, alasan LIMIT 10`).all(...nilai),
         terbaru: db.prepare('SELECT * FROM rating ORDER BY dibuat_at DESC LIMIT 50').all(),
         namaOutlet,
         csrf,

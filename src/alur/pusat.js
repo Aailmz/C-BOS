@@ -98,7 +98,7 @@ function buatAlurPusat(toko) {
 
   function balasKomplain(id, pesan, aktor) {
     const k = db.prepare('SELECT * FROM komplain WHERE id = ?').get(id);
-    if (!k || !pesan) return false;
+    if (!k || !pesan || config.kantor) return false;
     toko.kirim(k.jid, `💬 Kantor pusat ${config.menu.merek}: ${pesan}`);
     toko.catat(aktor, 'BALAS_KOMPLAIN', k.pesanan_id, `${k.id}: ${pesan}`);
     return true;
@@ -106,7 +106,7 @@ function buatAlurPusat(toko) {
 
   function tutupKomplain(id, aktor) {
     const k = db.prepare('SELECT * FROM komplain WHERE id = ?').get(id);
-    if (!k) return false;
+    if (!k || config.kantor) return false;
     db.prepare('UPDATE komplain SET selesai_at = ? WHERE id = ? AND selesai_at IS NULL').run(toko.iso(), k.id);
     toko.catat(aktor, 'KOMPLAIN_SELESAI', k.pesanan_id, String(k.id));
     return true;
@@ -160,6 +160,8 @@ function buatAlurPusat(toko) {
     if (m) {
       const k = db.prepare('SELECT * FROM komplain WHERE id = ?').get(Number(m[2]));
       if (!k) return balas(`Komplain ${m[2]} tidak ada.`);
+      // Komplain di mode kantor salinan dari bot pemesanan: tidak ada nomor customer di sini, dan penutupnya kasir di sana
+      if (config.kantor) return balas('Komplain di sini hanya untuk dibaca. Balas customer dan tutup komplainnya lewat kasir di bot pemesanan.');
       if (m[1].toLowerCase() === 'balas') {
         if (!m[3]) return balas(`Tulis pesannya: balas ${k.id} <pesan>`);
         balasKomplain(k.id, m[3], jid);
