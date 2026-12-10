@@ -28,6 +28,7 @@ Contoh di sini memakai folder `~/kang-bawor` dan nama PM2 `kang-bawor`; ganti de
 | --- | --- |
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | Model AI yang membaca chat |
 | `OPERATOR_JID` | JID WhatsApp kasir pertama. Hanya dipakai selama belum ada kasir sama sekali; sesudah itu daftar kasir dan dapur diatur dari WhatsApp atau back office |
+| `OWNER_NOMOR` | Nomor owner (62..., pisahkan koma). Dikirimi laporan penanganan komplain dari manager. Kosong = laporan hanya tercatat dan terbaca di back office |
 | `RESTO_NOMOR_OFFICIAL` | Nomor resto untuk reservasi di atas 30 pax |
 | `BOOKING_DP_BANK`, `BOOKING_DP_REKENING`, `BOOKING_DP_ATAS_NAMA` | Rekening DP reservasi 11-30 pax |
 | `PAIRING_NUMBER` | Nomor bot untuk tautan pakai kode pairing. Kosong = pakai QR |
@@ -56,6 +57,20 @@ BRIDGE_SECRET=token_acak_minimal_10_karakter
   dijawab back office.
 
 Penjelasan lengkap ada di `docs/BACKOFFICE.md` repo back office.
+
+## Manager (kepala cabang)
+
+Peran ketiga selain kasir dan dapur. Didaftarkan dari Data outlet di back office (kotak Manager) atau lewat operator
+utama (`tambah_operator`, peran `manager`). Manager:
+
+- menerima **komplain urgent** (bukan tiket pesanan, bukan perintah kasir); kasir tetap menerimanya juga;
+- ngobrol bebas dengan asisten khusus komplain: melihat komplain, membaca chat tamu, menulis dan mengirim pesan ke
+  tamu sebagai kepala cabang, lalu menutup komplain;
+- tidak boleh menjanjikan ganti rugi, diskon, atau gratis. Permintaan seperti itu dilaporkan ke owner
+  (`OWNER_NOMOR`), dan laporannya menempel di komplain yang terbaca di back office;
+- dibalas lewat chat yang sama saat tamu menjawab, selama bot dinonaktifkan untuk tamu itu.
+
+Nomor yang merangkap manager di back office tetap bisa mengetik `biaya` dan `menipis` seperti biasa.
 
 ## Batas pesan per nomor
 

@@ -86,6 +86,14 @@ const KOMPLAIN = [
   ['Meja {m} minta mejanya dibersihkan, masih ada sisa makanan tamu sebelumnya.', 1.5],
 ];
 
+// Laporan kepala cabang untuk sebagian komplain yang sudah ditutup
+const LAPORAN_MANAGER = [
+  'Sudah minta maaf ke tamu dan dicek ke dapur, tamu menerima dan lanjut makan.',
+  'Pesanan diantar ulang oleh waiter, tamu puas. Dapur diingatkan soal urutan antar.',
+  'Tamu minta digratiskan. Sudah dijelaskan baik-baik, keputusan diserahkan ke owner.',
+  'Salah catat di waiter, sudah diganti sesuai pesanan tanpa tambahan biaya dari tamu.',
+];
+
 function muatMenu() {
   const { item: daftar } = JSON.parse(fs.readFileSync(path.join(AKAR, 'data_menu', 'menu.json'), 'utf8'));
   // Tiap item punya "kegemaran" sendiri yang tetap selama sebulan, supaya peringkat menu terlaris stabil
@@ -250,7 +258,7 @@ function tulis(file, { pesanan }) {
 
     // Komplain dibuat dengan pengacak sendiri, jadi pesanan dan penilaian di atas tidak ikut berubah
     const acakKomplain = pengacak(BENIH + 101);
-    const buatKomplain = db.prepare('INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at, selesai_at) VALUES (?, ?, ?, ?, ?, ?)');
+    const buatKomplain = db.prepare('INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at, selesai_at, catatan_manager) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const batasBuka = new Date(Date.now() - 20 * 60 * MENIT);
     const diisi = [];
     for (const p of pesanan) {
@@ -263,12 +271,12 @@ function tulis(file, { pesanan }) {
       // Yang masuk dalam 20 jam terakhir, separuhnya masih terbuka (kasir belum menutup)
       const terbuka = masuk > batasBuka && acakKomplain() < 0.5;
       const tutup = new Date(masuk.getTime() + (3 + Math.floor(acakKomplain() * 23)) * MENIT);
-      diisi.push({ p, teks, masuk, tutup: terbuka ? null : tutup });
+      diisi.push({ p, teks, masuk, tutup: terbuka ? null : tutup, laporan: !terbuka && acakKomplain() < 0.4 ? LAPORAN_MANAGER[Math.floor(acakKomplain() * LAPORAN_MANAGER.length)] : null });
     }
     // Supaya halamannya tidak kosong saat dicoba: paling sedikit satu komplain terbuka
     if (diisi.length && !diisi.some((k) => !k.tutup)) diisi[diisi.length - 1].tutup = null;
     for (const k of diisi) {
-      buatKomplain.run(k.p.c.jid, k.p.meja, idPesanan.get(k.p), k.teks, keDb(k.masuk), k.tutup ? keDb(k.tutup) : null);
+      buatKomplain.run(k.p.c.jid, k.p.meja, idPesanan.get(k.p), k.teks, keDb(k.masuk), k.tutup ? keDb(k.tutup) : null, k.laporan);
       rating.komplain += 1;
       if (!k.tutup) rating.terbuka += 1;
     }
