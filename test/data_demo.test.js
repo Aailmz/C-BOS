@@ -37,6 +37,12 @@ test('data_demo.js membuat database terpisah berisi pesanan lunas, item, dan pen
   assert.ok(item.every((i) => sku.has(i.varian_sku)));
 
   assert.ok(db.prepare('SELECT COUNT(*) AS n FROM kunjungan WHERE rating IS NOT NULL').get().n > 0);
+  // Komplain contoh: ada yang sudah ditutup, ada yang masih terbuka, dan tiap komplain menunjuk ke pesanan lunas yang ada
+  const komplain = db.prepare('SELECT * FROM komplain_customer').all();
+  assert.ok(komplain.length > 0, 'ada komplain contoh');
+  assert.ok(komplain.some((k) => k.selesai_at) && komplain.some((k) => !k.selesai_at));
+  const idLunas = new Set(lunas.map((p) => p.id));
+  assert.ok(komplain.every((k) => idLunas.has(k.pesanan_id) && k.nomor_meja && k.teks.includes(`Meja ${k.nomor_meja}`)));
   assert.ok(db.prepare("SELECT COUNT(*) AS n FROM customers WHERE jid NOT LIKE '62800%'").get().n === 0, 'semua nomor pelanggan contoh berawalan 62800');
 
   // Benih sama, hasil sama

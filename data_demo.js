@@ -1,4 +1,4 @@
-// Data contoh 30 hari untuk The Banjoemas: pesanan, item, pelanggan, penilaian, refund, tunggakan.
+// Data contoh 30 hari untuk The Banjoemas: pesanan, item, pelanggan, penilaian, komplain, refund, tunggakan.
 // Hasilnya database SENDIRI (resto-bot-demo.db), jadi resto-bot.db yang asli tidak tersentuh.
 //
 //   node data_demo.js                         buat resto-bot-demo.db, 30 hari terakhir sampai sekarang
@@ -74,6 +74,16 @@ const NAMA = ('Budi Sari Dodi Rina Agus Wulan Fajar Nabila Rudi Intan Bayu Putri
 const ALASAN_TIDAK = [
   ['Makanannya lama keluar', 5], ['Kopinya kurang panas', 2], ['Meja kurang bersih', 1.5],
   ['Porsinya kecil untuk harganya', 2], ['Pelayanannya kurang ramah', 1.5], ['Pesanan ada yang kelewat', 1.5],
+];
+
+// Komplain yang diteruskan bot ke kasir. {m} = nomor meja, {i} = nama item, {n} = menit.
+const KOMPLAIN = [
+  ['Meja {m} bilang makanannya belum datang, sudah sekitar {n} menit sejak pesan.', 5],
+  ['Meja {m}: {i} belum datang padahal menu lain sudah diantar.', 3],
+  ['Meja {m} bilang yang datang bukan pesanannya, {i} salah antar.', 2],
+  ['Meja {m} minta {i} diganti, rasanya kurang pas di lidahnya.', 2],
+  ['Meja {m} merasa tagihannya tidak sesuai dan minta dicek ulang.', 1],
+  ['Meja {m} minta mejanya dibersihkan, masih ada sisa makanan tamu sebelumnya.', 1.5],
 ];
 
 function muatMenu() {
@@ -203,7 +213,8 @@ function tulis(file, { pesanan }) {
   const buatKunjungan = db.prepare(`INSERT INTO kunjungan (customer_jid, nomor_meja, mulai_at, status, ditanya_kasir_at, jumlah_ditanya, rating, alasan, selesai_at)
     VALUES (?, ?, ?, 'SELESAI', ?, 1, ?, ?, ?)`);
 
-  let rating = { suka: 0, tidak: 0 };
+  const idPesanan = new Map();
+  let rating = { suka: 0, tidak: 0, komplain: 0, terbuka: 0 };
   db.transaction(() => {
     for (const p of pesanan) {
       customer.run(p.c.jid, p.c.nama, p.meja, keDb(p.c.pertama));
@@ -216,6 +227,7 @@ function tulis(file, { pesanan }) {
         ppn, grand: subtotal + ppn, metode: p.metode, menungguAt: p.status === 'MENUNGGU_BAYAR' ? keDb(p.dibuat) : null,
         tunggakLapor: p.status === 'TERTUNGGAK' ? 1 : 0, tunggakAsal: p.status === 'TERTUNGGAK' ? 'OPEN_BILL' : null,
       }).lastInsertRowid);
+      idPesanan.set(p, id);
       let idDibatal = null;
       if (p.refund) {
         const b = p.refund.item;
@@ -234,6 +246,31 @@ function tulis(file, { pesanan }) {
         buatKunjungan.run(p.c.jid, p.meja, keDb(p.dibuat), keDb(tanya), buruk ? 'TIDAK' : 'RECOMMENDED', alasan, keDb(new Date(tanya.getTime() + antara(1, 20) * MENIT)));
         if (buruk) rating.tidak += 1; else rating.suka += 1;
       }
+    }
+
+    // Komplain dibuat dengan pengacak sendiri, jadi pesanan dan penilaian di atas tidak ikut berubah
+    const acakKomplain = pengacak(BENIH + 101);
+    const buatKomplain = db.prepare('INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at, selesai_at) VALUES (?, ?, ?, ?, ?, ?)');
+    const batasBuka = new Date(Date.now() - 20 * 60 * MENIT);
+    const diisi = [];
+    for (const p of pesanan) {
+      if (p.status !== 'SELESAI' || acakKomplain() >= (p.dapurKewalahan ? 0.1 : 0.02)) continue;
+      let x = acakKomplain() * KOMPLAIN.reduce((n, k) => n + (p.dapurKewalahan && k[0].includes('belum datang') ? k[1] * 3 : k[1]), 0);
+      const pola = KOMPLAIN.find((k) => (x -= p.dapurKewalahan && k[0].includes('belum datang') ? k[1] * 3 : k[1]) <= 0) || KOMPLAIN[0];
+      const itemDipilih = p.item[Math.floor(acakKomplain() * p.item.length)];
+      const teks = pola[0].replace('{m}', p.meja).replace('{i}', itemDipilih ? itemDipilih.nama_snapshot : 'pesanannya').replace('{n}', 35 + Math.floor(acakKomplain() * 26));
+      const masuk = new Date(p.dibuat.getTime() + (20 + Math.floor(acakKomplain() * 56)) * MENIT);
+      // Yang masuk dalam 20 jam terakhir, separuhnya masih terbuka (kasir belum menutup)
+      const terbuka = masuk > batasBuka && acakKomplain() < 0.5;
+      const tutup = new Date(masuk.getTime() + (3 + Math.floor(acakKomplain() * 23)) * MENIT);
+      diisi.push({ p, teks, masuk, tutup: terbuka ? null : tutup });
+    }
+    // Supaya halamannya tidak kosong saat dicoba: paling sedikit satu komplain terbuka
+    if (diisi.length && !diisi.some((k) => !k.tutup)) diisi[diisi.length - 1].tutup = null;
+    for (const k of diisi) {
+      buatKomplain.run(k.p.c.jid, k.p.meja, idPesanan.get(k.p), k.teks, keDb(k.masuk), k.tutup ? keDb(k.tutup) : null);
+      rating.komplain += 1;
+      if (!k.tutup) rating.terbuka += 1;
     }
   })();
   db.close();
@@ -272,6 +309,7 @@ function utama() {
   console.log(`Pesanan lunas: ${lunas.length} | omzet ${rp(omzet)} (termasuk PPN) | rata-rata ${rp(omzet / Math.max(1, lunas.length))} per pesanan`);
   console.log(`Lain-lain    : ${hitung('DIBATALKAN')} dibatalkan, ${hitung('TERTUNGGAK')} tunggakan, ${hitung('OPEN_BILL') + hitung('MENUNGGU_BAYAR')} masih berjalan, ${lunas.filter((p) => p.refund).length} refund`);
   console.log(`Penilaian    : ${rating.suka + rating.tidak} terisi, ${rating.suka} recommended, ${rating.tidak} tidak`);
+  console.log(`Komplain     : ${rating.komplain} masuk, ${rating.terbuka} belum ditutup`);
   console.log(`Menu terlaris: ${teratas}`);
   console.log('\nLanjut ke back office:  cd ..\\roscik-bot ; npm run demo-banjoemas   (lihat docs/DEMO-BANJOEMAS.md di sana)');
 }

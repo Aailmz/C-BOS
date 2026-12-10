@@ -132,7 +132,7 @@ Untuk mencoba back office atau presentasi tanpa menunggu pesanan sungguhan:
 npm run demo-isi            # sama dengan: node data_demo.js
 ```
 
-Hasilnya `resto-bot-demo.db`, database terpisah berisi 30 hari terakhir (sekitar 1.300 pesanan lunas, pelanggan, penilaian,
+Hasilnya `resto-bot-demo.db`, database terpisah berisi 30 hari terakhir (sekitar 1.300 pesanan lunas, pelanggan, penilaian, komplain,
 refund, dan beberapa tunggakan). `resto-bot.db` yang asli tidak tersentuh, dan skrip menolak menimpanya. Pilihan:
 `--hari=45`, `--benih=3` (pola acak lain), `--keluaran=D:\demo.db`. Nomor pelanggan contoh berawalan `62800`.
 
