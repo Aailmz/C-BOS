@@ -110,6 +110,14 @@ CREATE TABLE IF NOT EXISTS impor_pesanan (
   sidik TEXT NOT NULL,
   PRIMARY KEY (sumber_id, sumber_dibuat)
 );
+-- Komplain yang disalin dari database bot pemesanan lain (nomor dan nama customer tidak ikut disalin)
+CREATE TABLE IF NOT EXISTS impor_komplain (
+  sumber_id INTEGER NOT NULL,
+  sumber_dibuat TEXT NOT NULL,
+  komplain_id INTEGER NOT NULL REFERENCES komplain(id),
+  sidik TEXT NOT NULL,
+  PRIMARY KEY (sumber_id, sumber_dibuat)
+);
 CREATE TABLE IF NOT EXISTS pengaturan (
   kunci TEXT PRIMARY KEY,
   nilai TEXT NOT NULL

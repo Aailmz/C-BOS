@@ -14,6 +14,15 @@ const HARI_PERIKSA = 7;
 // Waktu di sumber: "YYYY-MM-DD HH:MM:SS" dalam UTC
 const dariSumber = (s) => new Date(`${String(s).replace(' ', 'T')}Z`);
 const keSumber = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
+// Kunjungan dan komplain di sumber memakai dua bentuk waktu: "YYYY-MM-DD HH:MM:SS" (UTC) dan ISO dengan akhiran Z
+const waktuSumber = (s) => new Date(/(?:Z|[+-]\d\d:?\d\d)$/i.test(String(s)) ? String(s) : `${String(s).replace(' ', 'T')}Z`);
+// Penilaian di sumber: 'RECOMMENDED' | 'TIDAK', atau angka 1-5 dari data lama (3 ke atas = recommended)
+function rekomendasiDari(nilai) {
+  const t = String(nilai ?? '').trim().toUpperCase();
+  if (t === 'RECOMMENDED') return 1;
+  if (t === 'TIDAK') return 0;
+  return /^[1-5]$/.test(t) ? Number(t >= 3) : null;
+}
 
 function buatSumber(toko) {
   const { db, config } = toko;
@@ -49,6 +58,89 @@ function buatSumber(toko) {
     } finally {
       asal.close();
     }
+  }
+
+  // Penilaian (kunjungan) dan komplain dari sumber. Tabelnya tidak ada di bot pemesanan lama: dianggap kosong.
+  // Penilaian ditempelkan ke pesanan lunas milik customer yang sama di kunjungan itu (yang terakhir dibayar);
+  // tanpa pesanan lunas yang cocok, penilaian dilewati. Nomor dan nama customer tidak dibawa keluar.
+  function ambilUlasan(sejak, batasAwal) {
+    const asal = new Database(config.sumber.db, { readonly: true, fileMustExist: true });
+    try {
+      return asal.transaction(() => {
+        const ada = (tabel) => !!asal.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(tabel);
+        const hasil = { rating: [], komplain: [] };
+        const kolomPesanan = new Set(asal.prepare('PRAGMA table_info(pesanan)').all().map((c) => c.name));
+        if (!kolomPesanan.has('customer_jid')) return hasil;
+        const lunas = asal.prepare("SELECT id, created_at, paid_at FROM pesanan WHERE customer_jid = ? AND status = 'SELESAI' AND paid_at IS NOT NULL");
+        const dibuat = asal.prepare('SELECT id, created_at FROM pesanan WHERE id = ?');
+
+        if (ada('kunjungan')) {
+          const mundur = keSumber(new Date(dariSumber(sejak) - 86400000));
+          const baris = asal.prepare("SELECT * FROM kunjungan WHERE rating IS NOT NULL AND TRIM(rating) != '' AND mulai_at >= ? ORDER BY id").all(mundur);
+          for (const k of baris) {
+            const rekomendasi = rekomendasiDari(k.rating);
+            if (rekomendasi === null) continue;
+            const mulaiMs = waktuSumber(k.mulai_at).getTime();
+            const akhirMs = k.selesai_at ? waktuSumber(k.selesai_at).getTime() : mulaiMs + 12 * 3600000;
+            const cocok = lunas.all(k.customer_jid)
+              .map((p) => ({ ...p, ms: waktuSumber(p.paid_at).getTime() }))
+              .filter((p) => p.ms >= mulaiMs - 5 * 60000 && p.ms <= akhirMs)
+              .sort((a, b) => b.ms - a.ms || b.id - a.id)[0];
+            if (!cocok) continue;
+            const ulasan = String(k.alasan || '').trim().slice(0, 500);
+            hasil.rating.push({ pesanan: { id: cocok.id, dibuat: cocok.created_at || '' }, rekomendasi, ulasan: ulasan || null, waktu: waktuSumber(k.selesai_at || k.mulai_at) });
+          }
+        }
+
+        if (ada('komplain_customer')) {
+          for (const k of asal.prepare('SELECT * FROM komplain_customer WHERE created_at >= ? ORDER BY id').all(batasAwal)) {
+            const p = k.pesanan_id ? dibuat.get(k.pesanan_id) : null;
+            hasil.komplain.push({
+              id: k.id, dibuat: k.created_at, meja: k.nomor_meja, teks: String(k.teks).slice(0, 1000),
+              pesanan: p ? { id: p.id, dibuat: p.created_at || '' } : null,
+              masuk: waktuSumber(k.created_at), selesai: k.selesai_at ? waktuSumber(k.selesai_at) : null,
+            });
+          }
+        }
+        return hasil;
+      })();
+    } finally {
+      asal.close();
+    }
+  }
+
+  const pesananKita = (p) => (p ? db.prepare('SELECT pesanan_id FROM impor_pesanan WHERE sumber_id = ? AND sumber_dibuat = ?').get(p.id, p.dibuat)?.pesanan_id || null : null);
+
+  // Dijalankan sesudah pesanannya ditarik, di transaksi yang sama
+  function tulisUlasan({ rating, komplain }) {
+    const hasil = { rating: 0, komplain: 0 };
+    for (const r of rating) {
+      const id = pesananKita(r.pesanan);
+      if (!id) continue;
+      const dibuat = r.waktu.toISOString();
+      const ubah = db.prepare(`INSERT INTO rating (pesanan_id, outlet, jid, rekomendasi, ulasan, dibuat_at, tanggal) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (pesanan_id) DO UPDATE SET rekomendasi = excluded.rekomendasi, ulasan = excluded.ulasan
+        WHERE rating.rekomendasi != excluded.rekomendasi OR COALESCE(rating.ulasan, '') != COALESCE(excluded.ulasan, '')`)
+        .run(id, outlet, JID_KASIR, r.rekomendasi, r.ulasan, dibuat, tanggal(r.waktu));
+      hasil.rating += ubah.changes;
+    }
+    for (const k of komplain) {
+      const pesananId = pesananKita(k.pesanan);
+      const selesai = k.selesai ? k.selesai.toISOString() : null;
+      const sidik = JSON.stringify([k.teks, selesai, pesananId]);
+      const lama = db.prepare('SELECT komplain_id, sidik FROM impor_komplain WHERE sumber_id = ? AND sumber_dibuat = ?').get(k.id, k.dibuat);
+      if (!lama) {
+        const id = db.prepare('INSERT INTO komplain (jid, nama, outlet, pesanan_id, teks, dibuat_at, tanggal, selesai_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(JID_KASIR, k.meja ? `Meja ${k.meja}` : 'Tanpa meja', outlet, pesananId, k.teks, k.masuk.toISOString(), tanggal(k.masuk), selesai).lastInsertRowid;
+        db.prepare('INSERT INTO impor_komplain (sumber_id, sumber_dibuat, komplain_id, sidik) VALUES (?, ?, ?, ?)').run(k.id, k.dibuat, id, sidik);
+        hasil.komplain += 1;
+      } else if (lama.sidik !== sidik) {
+        db.prepare('UPDATE komplain SET teks = ?, selesai_at = ?, pesanan_id = ? WHERE id = ?').run(k.teks, selesai, pesananId, lama.komplain_id);
+        db.prepare('UPDATE impor_komplain SET sidik = ? WHERE sumber_id = ? AND sumber_dibuat = ?').run(sidik, k.id, k.dibuat);
+        hasil.komplain += 1;
+      }
+    }
+    return hasil;
   }
 
   // Bentuk salinan dari satu pesanan sumber. null = tidak dihitung sebagai penjualan (belum/tidak lunas, kosong).
@@ -116,7 +208,8 @@ function buatSumber(toko) {
     const dilacak = db.prepare('SELECT sumber_id FROM impor_pesanan WHERE dibayar >= ?').all(sejak).map((x) => x.sumber_id);
 
     const data = ambil(sejak, dilacak);
-    const hasil = { baru: 0, berubah: 0, asing: new Set() };
+    const ulasan = ambilUlasan(sejak, batasAwal);
+    const hasil = { baru: 0, berubah: 0, rating: 0, komplain: 0, asing: new Set() };
     db.transaction(() => {
       for (const d of data) {
         // created_at ikut jadi kunci: database sumber yang dibuat ulang memakai id yang sama dari awal
@@ -136,6 +229,9 @@ function buatSumber(toko) {
         } else continue;
         for (const b of s?.baris || []) if (b.asing) hasil.asing.add(b.asing);
       }
+      const u = tulisUlasan(ulasan);
+      hasil.rating = u.rating;
+      hasil.komplain = u.komplain;
       simpan('sumber_terakhir', toko.iso());
     })();
     return hasil;
