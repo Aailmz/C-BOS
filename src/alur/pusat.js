@@ -170,8 +170,11 @@ function buatAlurPusat(toko) {
       return balas(`✅ Komplain ${k.id} ditutup.`);
     }
 
-    // Perintah yang salah ketik dijawab daftar perintah, supaya tidak dikira sudah dijalankan oleh AI
-    if (bolehTanya && t && !media && !/^(setuju|tolak|balas|selesai|laporan|bantuan|help|menu)\b/.test(t)) return { tanya: asli };
+    // Perintah yang salah ketik dijawab daftar perintah, supaya tidak dikira sudah dijalankan oleh AI.
+    // Kata seperti "menu" atau "laporan" hanya dianggap perintah kalau berdiri sendiri (atau nyaris), jadi
+    // "menu apa yang paling untung?" dan "laporan minggu lalu kok turun?" tetap dijawab AI seperti di web.
+    const perintahSalahKetik = /^(setuju|tolak|balas|selesai)\b/.test(t) || /^(bantuan|help|menu)$/.test(t) || /^laporan( \S+)?$/.test(t);
+    if (bolehTanya && t && !media && !perintahSalahKetik) return { tanya: asli };
     const daftarPerintah = bantuan(config.kantor);
     return balas(bolehTanya ? `${daftarPerintah}\n\nPertanyaan lain boleh langsung ditulis, dijawab AI.` : daftarPerintah);
   }
