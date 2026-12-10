@@ -124,6 +124,21 @@ menolak menimpanya: pindahkan dulu (`mv package-lock.json ~/package-lock.lama.js
 Bot sengaja keluar kalau ada galat yang tidak tertangani, supaya PM2 menyalakannya lagi dalam keadaan bersih. Jadi
 jalankan selalu lewat PM2, dan lihat sebabnya di `pm2 logs kang-bawor`.
 
+## Data contoh 30 hari (demo)
+
+Untuk mencoba back office atau presentasi tanpa menunggu pesanan sungguhan:
+
+```bash
+npm run demo-isi            # sama dengan: node data_demo.js
+```
+
+Hasilnya `resto-bot-demo.db`, database terpisah berisi 30 hari terakhir (sekitar 1.300 pesanan lunas, pelanggan, penilaian,
+refund, dan beberapa tunggakan). `resto-bot.db` yang asli tidak tersentuh, dan skrip menolak menimpanya. Pilihan:
+`--hari=45`, `--benih=3` (pola acak lain), `--keluaran=D:\demo.db`. Nomor pelanggan contoh berawalan `62800`.
+
+Database ini dibaca back office Banjoemas (roscik-bot, `docs/DEMO-BANJOEMAS.md`). **Jangan menjalankan bot yang tersambung
+ke WhatsApp asli di atasnya**: pengingat dan laporannya bisa terkirim ke nomor sungguhan.
+
 ## Tes
 
 ```bash
