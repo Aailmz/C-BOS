@@ -251,7 +251,7 @@ function buatWeb({
   const adaOutlet = (k) => (petaOutlet.has(k) ? k : null);
   const tanggalSah = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : '');
   const isiPesanan = (daftar) => daftar.map((p) => ({ ...p, items: toko.itemPesanan(p.id) }));
-  // Grafik harian tetap sebulan walau angka yang dipilih cuma hari ini
+  // Rata-rata menurut hari butuh lebih dari satu hari, jadi "hari ini" memakai sebulan. Grafik omzet di dashboard memakai per jam.
   const rentangGrafik = (r) => (r.hari === 1 ? analitik.rentang(30) : r);
   const chatHari = (jid, tgl) => db.prepare("SELECT peran, isi, waktu FROM riwayat WHERE jid = ? AND date(waktu, '+7 hours') = ? ORDER BY id LIMIT 300").all(jid, tgl);
 
@@ -282,7 +282,8 @@ function buatWeb({
         r,
         kini: analitik.angka(r),
         dulu: analitik.angka({ dari: r.sebelumDari, sampai: r.sebelumSampai }),
-        harian: analitik.harian(rentangGrafik(r)),
+        harian: r.hari === 1 ? null : analitik.harian(r),
+        omzetJam: r.hari === 1 ? analitik.omzetPerJam(r) : null,
         cabang,
         sorotan: analitik.sorotan(r, cabang),
         menu: analitik.menuTerlaris(r, 6),
@@ -317,7 +318,8 @@ function buatWeb({
         a: analitik.angka(opsi),
         live: ringkas(o.kode),
         nomor: dataOutlet.nomorKasir(o.kode),
-        harian: analitik.harian({ ...rentangGrafik(r), outlet: o.kode }),
+        harian: r.hari === 1 ? null : analitik.harian({ ...r, outlet: o.kode }),
+        omzetJam: r.hari === 1 ? analitik.omzetPerJam({ ...r, outlet: o.kode }) : null,
         perJam: analitik.perJam(opsi),
         menu: analitik.menuTerlaris(opsi, 6),
         bayar: analitik.bayar(opsi),

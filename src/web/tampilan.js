@@ -96,6 +96,11 @@ function banding(kini, dulu) {
 const grafikOmzet = (harian) => `${batang(harian.map((h) => ({ label: tgl(h.tanggal), nilai: h.omzet, judul: `${tgl(h.tanggal)}: ${rp(h.omzet)}, ${h.pesanan} pesanan` })), { format: ringkasRp, namaGrafik: 'Omzet per hari' })}
 <details><summary>Lihat angkanya</summary>${tabel(['Tanggal', '>Pesanan lunas', '>Omzet'], [...harian].reverse().map((h) => [tgl(h.tanggal), h.pesanan, rp(h.omzet)]))}</details>`;
 
+// Hari ini: per jam. 7 dan 30 hari: per hari.
+const grafikOmzetJam = (jam) => `${batang(jam.map((j) => ({ label: `${j.jam}`, nilai: j.omzet, judul: `Jam ${j.jam}.00: ${rp(j.omzet)}, ${j.pesanan} pesanan` })), { format: ringkasRp, namaGrafik: 'Omzet per jam' })}
+<details><summary>Lihat angkanya</summary>${tabel(['Jam', '>Pesanan lunas', '>Omzet'], jam.filter((j) => j.pesanan).map((j) => [`${j.jam}.00`, j.pesanan, rp(j.omzet)]), 'Belum ada pesanan lunas hari ini.')}</details>`;
+const kotakOmzet = (harian, jam, lebar = '') => (jam ? kotak('Omzet per jam hari ini', grafikOmzetJam(jam), lebar) : kotak('Omzet per hari', grafikOmzet(harian), lebar));
+
 const grafikCorong = (corong) => `${peringkat(corong.map((c) => ({ label: c.tahap, nilai: c.n, teks: `${angkaId(c.n)} (${persen(c.n, corong[0].n)})` })))}<p class="redup">Satu chat = satu customer pada satu hari.</p>`;
 const grafikMenu = (menu) => peringkat(menu.map((m) => ({ label: m.nama, nilai: m.omzet, teks: `${rp(m.omzet)} · ${m.qty} porsi` })));
 const grafikBayar = (bayar) => bagi(bayar.map((b) => ({ label: metode(b.metode), nilai: b.n, teks: `${angkaId(b.n)} pesanan, ${rp(b.omzet)}` })));
@@ -126,7 +131,7 @@ function statusSumber(sumber) {
   return `<p class="redup">Penjualan ditarik dari bot pemesanan, terakhir ${sumber.terakhir ? waktu(sumber.terakhir) : 'belum pernah'}.</p>`;
 }
 
-function dashboardKantor({ r, kini, dulu, harian, cabang, sorotan, menu, peringatan, csrf, terhubung, info }) {
+function dashboardKantor({ r, kini, dulu, harian, omzetJam, cabang, sorotan, menu, peringatan, csrf, terhubung, info }) {
   return halaman({
     judul: 'Dashboard', aktif: '/', csrf, info, segarkan: true,
     isi: `${judulHalaman('Dashboard owner', rentangTeks(r), tabHari('/', r.hari))}
@@ -141,7 +146,7 @@ ${angka([
     ['Komplain terbuka', info.komplainTerbuka, `${angkaId(kini.komplain)} masuk periode ini · <a href="/komplain">Lihat &rarr;</a>`],
   ])}
 <div class="kisi-kartu">
-${kotak('Omzet per hari', grafikOmzet(harian), 'k8')}
+${kotakOmzet(harian, omzetJam, 'k8')}
 ${kotak('Sorotan', daftarSorotan(sorotan, r.hari), 'k4')}
 </div>
 ${cabang.length > 1 ? kotak('Peringkat cabang', tabelCabang(cabang, r.hari, true)) : ''}
@@ -153,7 +158,7 @@ ${kotak('Menu terlaris', grafikMenu(menu))}
 
 function dashboard(data) {
   if (data.info.kantor) return dashboardKantor(data);
-  const { r, kini, dulu, harian, cabang, sorotan, menu, bayar, corong, peringatan, buka, jumlahOutlet, csrf, terhubung, info } = data;
+  const { r, kini, dulu, harian, omzetJam, cabang, sorotan, menu, bayar, corong, peringatan, buka, jumlahOutlet, csrf, terhubung, info } = data;
   const chat = corong[0].n;
   return halaman({
     judul: 'Dashboard', aktif: '/', csrf, info, segarkan: true,
@@ -168,7 +173,7 @@ ${angka([
     ['Komplain terbuka', info.komplainTerbuka, `${kini.komplain} masuk periode ini`],
   ])}
 <div class="kisi-kartu">
-${kotak('Omzet per hari', grafikOmzet(harian), 'k8')}
+${kotakOmzet(harian, omzetJam, 'k8')}
 ${kotak('Sorotan', daftarSorotan(sorotan, r.hari), 'k4')}
 </div>
 ${kotak('Peringkat cabang', tabelCabang(cabang, r.hari))}
@@ -199,7 +204,7 @@ ${info.kantor ? '' : `<div><span>Recommended</span><b>${persenSuka(c.persenRekom
   });
 }
 
-function outlet({ o, r, a, live, nomor, harian, perJam, menu, bayar, kecepatan, alasan, pesanan, komplain, rating, csrf, info }) {
+function outlet({ o, r, a, live, nomor, harian, omzetJam, perJam, menu, bayar, kecepatan, alasan, pesanan, komplain, rating, csrf, info }) {
   return halaman({
     judul: o.nama, aktif: '/cabang', csrf, info,
     isi: `<p><a href="/cabang">&larr; Semua cabang</a></p>
@@ -220,7 +225,7 @@ ${angka(info.kantor ? [
     ['Recommended', persenSuka(a.persenRekomendasi), `${a.ratingN} penilaian, ${a.komplain} komplain`],
   ])}
 <div class="kisi-kartu">
-${kotak('Omzet per hari', grafikOmzet(harian), info.kantor ? '' : 'k8')}
+${kotakOmzet(harian, omzetJam, info.kantor ? '' : 'k8')}
 ${info.kantor ? '' : kotak('Cara bayar', grafikBayar(bayar), 'k4')}
 ${kotak('Jam pesanan masuk', grafikJam(perJam, 200), 'k6')}
 ${kotak('Menu terlaris', grafikMenu(menu), 'k6')}

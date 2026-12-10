@@ -63,6 +63,15 @@ function buatAnalitik(toko) {
     return hasil;
   }
 
+  // Omzet per jam dibayar (WIB), untuk grafik "hari ini"
+  function omzetPerJam({ dari, sampai, outlet = null }) {
+    const baris = new Map(semua(`SELECT CAST(strftime('%H', lunas_at, '+7 hours') AS INTEGER) AS jam, COUNT(*) AS pesanan, COALESCE(SUM(total), 0) AS omzet FROM pesanan
+      WHERE tanggal BETWEEN @dari AND @sampai AND ${LUNAS}${saring(outlet)} GROUP BY jam`, { dari, sampai, outlet }).map((b) => [b.jam, b]));
+    const buka = Math.floor(config.jam.buka / 60);
+    const tutup = Math.ceil(config.jam.tutup / 60);
+    return Array.from({ length: tutup - buka }, (_, i) => baris.get(buka + i) || { jam: buka + i, pesanan: 0, omzet: 0 }).map((b, i) => ({ ...b, jam: buka + i }));
+  }
+
   function perJam({ dari, sampai, outlet = null }) {
     const baris = new Map(semua(`SELECT CAST(strftime('%H', dibuat_at, '+7 hours') AS INTEGER) AS jam, COUNT(*) AS n FROM pesanan
       WHERE tanggal BETWEEN @dari AND @sampai AND ${NYATA}${saring(outlet)} GROUP BY jam`, { dari, sampai, outlet }).map((b) => [b.jam, b.n]));
@@ -152,7 +161,7 @@ function buatAnalitik(toko) {
 
   const adaDataContoh = () => !!db.prepare('SELECT 1 FROM pesanan WHERE jid LIKE ? LIMIT 1').get(`${AWALAN_CONTOH}%`);
 
-  return { rentang, angka, harian, perJam, perHari, menuTerlaris, bayar, alasanGagal, kecepatan, corong, perOutlet, sorotan, adaDataContoh };
+  return { rentang, angka, harian, omzetPerJam, perJam, perHari, menuTerlaris, bayar, alasanGagal, kecepatan, corong, perOutlet, sorotan, adaDataContoh };
 }
 
 module.exports = { buatAnalitik };
