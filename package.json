@@ -13,6 +13,8 @@
     "cek-ai": "node src/cek_ai.js",
     "backup": "node alat/backup.js",
     "demo-isi": "node alat/data_demo.js",
+    "demo-banjoemas": "node alat/data_demo_banjoemas.js",
+    "banjoemas-web": "node src/sim.js --web --env=runtime/banjoemas-demo.env --db",
     "test": "node --test"
   },
   "dependencies": {
