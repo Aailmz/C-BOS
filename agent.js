@@ -2660,8 +2660,8 @@ async function laporGantiMenuKeKasir(konteks, pesanan, itemLama, menuBaru, infoS
   );
 }
 
-// Tiket pesanan ke staf (semua operator). Dipakai untuk OPEN_BILL (bayar belakang, langsung masak) dan untuk
-// pesanan QRIS bayar di depan SETELAH kasir konfirmasi lunas (lunas=true -> kirim ke semua operator termasuk pengirim).
+// Tiket pesanan ke staf. Dipakai untuk OPEN_BILL (bayar belakang, langsung masak: dapur dapat tiket masak, kasir tiket lengkap)
+// dan untuk pesanan QRIS bayar di depan SETELAH kasir konfirmasi lunas (lunas=true -> hanya tiket masak ke dapur, termasuk pengirim).
 async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK', lunas = false } = {}) {
   try {
     const customer = db.getCustomer(pesanan.customer_jid);
@@ -2670,31 +2670,61 @@ async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK'
     const nomor = nomorPesanan(pesanan);
     const nama = [customer.sapaan, customer.nama].filter(Boolean).join(' ') || pesanan.customer_jid.split('@')[0];
 
+    // Dapur cukup tahu apa yang dimasak (tanpa status bayar dan harga). Kasir dapat versi lengkap: status bayar, harga, total.
     const labelBayar = lunas ? 'LUNAS (QRIS)' : `${LABEL_CARA_BAYAR[pesanan.metode_bayar] || 'OPEN BILL'} (belum bayar)`;
-    let judul = `PESANAN ${nomor} | Meja ${meja || '-'} | ${labelBayar} | MASAK SEKARANG`;
-    if (preOrder) {
-      judul = `PRE-ORDER ${nomor} | ${labelBayar} | datang jam ${pesanan.jam_datang} | ${mode === 'TUNGGU' ? 'BELUM DIMASAK' : 'MASAK SEKARANG'}`;
-    }
+    const statusMasak = preOrder && mode === 'TUNGGU' ? 'BELUM DIMASAK' : 'MASAK SEKARANG';
+    const judulDapur = preOrder
+      ? `PRE-ORDER ${nomor} | datang jam ${pesanan.jam_datang} | ${statusMasak}`
+      : `PESANAN ${nomor} | Meja ${meja || '-'} | ${statusMasak}`;
+    const judulKasir = preOrder
+      ? `PRE-ORDER ${nomor} | ${labelBayar} | datang jam ${pesanan.jam_datang} | ${statusMasak}`
+      : `PESANAN ${nomor} | Meja ${meja || '-'} | ${labelBayar} | ${statusMasak}`;
 
-    const baris = [
-      judul,
+    const acuan = meja && !preOrder ? `meja ${meja}` : `pesanan ${pesanan.no_harian}`;
+    const tahan = preOrder && mode === 'TUNGGU'
+      ? ['Jangan dimasak dulu. 30 menit sebelum jam datang Kang Bawor menanyakan ke customer, kamu dapat "MULAI MASAK" kalau customer konfirmasi.']
+      : [];
+    const konfirmasi = mode === 'MASAK' ? mintaKonfirmasiTiket(pesanan) : [];
+    const barisHabis = `Kalau ada menu kosong, balas: "habis <menu> ${acuan}"`;
+
+    const pesanDapur = [
+      judulDapur,
       `Customer: ${nama}`,
       ...barisItemUntukStaf(items),
       ...barisCatatanPesanan(pesanan),
+      '',
+      ...tahan,
+      ...konfirmasi,
+      barisHabis,
+    ].join('\n');
+
+    // Sudah lunas: hanya dapur yang perlu tahu (kalau tidak ada dapur, otomatis ke kasir).
+    if (lunas) {
+      const terkirim = await kirimTiketKeKasir(konteks, pesanDapur, [pesanan.id], { kecuali: null, peran: 'dapur' });
+      return terkirim.length;
+    }
+
+    // Belum dibayar: dapur dapat versi masak, kasir versi lengkap. Tanpa operator dapur, kasir merangkap menerima tiket.
+    const dapurAda = db.getAllOperators('dapur').length > 0;
+    const pesanKasir = [
+      judulKasir,
+      `Customer: ${nama}`,
+      ...barisItemUntukStaf(items, { harga: true }),
+      ...barisCatatanPesanan(pesanan),
       ...nota.barisTotal(nota.hitungDariItem(items)),
       '',
-    ];
-    if (preOrder && mode === 'TUNGGU') {
-      baris.push('Jangan dimasak dulu. 30 menit sebelum jam datang Kang Bawor menanyakan ke customer, kamu dapat "MULAI MASAK" kalau customer konfirmasi.');
-    }
-    const acuan = meja && !preOrder ? `meja ${meja}` : `pesanan ${pesanan.no_harian}`;
-    if (mode === 'MASAK') baris.push(...mintaKonfirmasiTiket(pesanan));
-    baris.push(`Kalau ada menu kosong, balas: "habis <menu> ${acuan}"`);
-    if (!lunas) baris.push(`Kalau sudah dibayar, balas: "${acuan} udah bayar"`);
+      ...tahan,
+      ...(dapurAda ? [] : konfirmasi),
+      barisHabis,
+      `Kalau sudah dibayar, balas: "${acuan} udah bayar"`,
+    ].join('\n');
 
-    const peran = lunas ? 'dapur' : 'semua';
-    const terkirim = await kirimTiketKeKasir(konteks, baris.join('\n'), [pesanan.id], { kecuali: lunas ? null : konteks.jid, peran });
-    return terkirim.length;
+    const terkirimDapur = dapurAda
+      ? await kirimTiketKeKasir(konteks, pesanDapur, [pesanan.id], { kecuali: konteks.jid, peran: 'dapur' })
+      : [];
+    const terkirimKasir = await kirimTiketKeKasir(konteks, pesanKasir, [pesanan.id], { kecuali: konteks.jid, peran: 'kasir' });
+    // Yang dihitung hanya tiket masak: pemanggil memakainya untuk tahu apakah dapur sudah diberi tahu
+    return dapurAda ? terkirimDapur.length : terkirimKasir.length;
   } catch (err) {
     console.error('❌ Gagal kirim tiket ke staf:', err.message);
     return 0;
@@ -2703,15 +2733,17 @@ async function kirimTiketPesananKeStaf(konteks, pesanan, items, { mode = 'MASAK'
 
 const rupiahId = (n) => Number(n).toLocaleString('id-ID');
 
-// Baris item untuk pesan ke staf: "2x Mendoan (ket)  30.000". Hanya item AKTIF.
-function barisItemUntukStaf(items) {
+// Baris item untuk pesan ke staf: "2x Mendoan (ket)". Hanya item AKTIF.
+// Dapur cukup tahu apa yang dimasak, jadi harga hanya ikut kalau diminta (pesan untuk kasir): "2x Mendoan (ket)  30.000".
+function barisItemUntukStaf(items, { harga = false } = {}) {
   return items
     .filter((i) => i.status_item === 'AKTIF')
     .map((i) => {
       const pilihan = Object.values(db.pilihanTampil(i)).join(', ');
       const ket = [pilihan, i.catatan].filter(Boolean).join('; ');
       const ta = i.tipe === 'TAKE_AWAY' ? ' [TAKE AWAY]' : '';
-      return `${i.qty}x ${i.nama_snapshot}${ta}${ket ? ` (${ket})` : ''}  ${rupiahId(i.harga_satuan_snapshot * i.qty)}`;
+      const hargaTeks = harga ? `  ${rupiahId(i.harga_satuan_snapshot * i.qty)}` : '';
+      return `${i.qty}x ${i.nama_snapshot}${ta}${ket ? ` (${ket})` : ''}${hargaTeks}`;
     });
 }
 
@@ -2789,7 +2821,7 @@ async function kirimQrBayarDepan(draft, items, konteks, { kirimUlang = false } =
     await kirimTiketKeKasir(konteks, [
       header,
       `Customer: ${nama}`,
-      ...barisItemUntukStaf(items),
+      ...barisItemUntukStaf(items, { harga: true }),
       ...barisCatatanPesanan(pesananFinal),
       ...nota.barisTotal(tagihan),
       '',
@@ -5006,7 +5038,7 @@ module.exports = {
   client, MODEL,
   TOOLS_CUSTOMER, TOOLS_OPERATOR,
   SYSTEM_PROMPT_CUSTOMER, SYSTEM_PROMPT_OPERATOR,
-  jalankanAgent, siapkanTanyaLanjut,
+  jalankanAgent, siapkanTanyaLanjut, kirimTiketPesananKeStaf,
   infoTambahanSetelahOrder, tangkapRatingDanKuis, kirimKeSemuaKasir, kirimTiketKeKasir, kabariKasirLain, sebutKasir, lunasiOpenBill, lunasiPesananMenungguBayar, kelompokDariPesan, mintaMenuLengkap, kelompokDariFrasa, mintaRating, sebutCustomer,
   balasanSetelahGangguan, stikerSetelahBalasan, susunPertanyaanPenutup, pasangPertanyaanPenutup, nomorWa, jidDariNomor, ringkasBooking,
   tangkapJawabanSapaan, tangkapJawabanKedatangan, pesanMenyetujuiRincian, pesanMengonfirmasiKedatangan, rapikanBalasanCustomer, klaimTanpaBukti, kategoriDariPesan, praRouterCustomer,
