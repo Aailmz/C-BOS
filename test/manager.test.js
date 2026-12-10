@@ -9,7 +9,6 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kang-bawor-manager-'));
 process.env.DB_PATH = path.join(dir, 'uji.db');
 process.env.OPERATOR_JID = '6281200000001@s.whatsapp.net'; // kasir utama
 process.env.BOT_PAKSA_BUKA = '1';
-process.env.OWNER_NOMOR = '081200000009';
 const db = require('../db');
 const agent = require('../agent');
 
@@ -24,6 +23,7 @@ const MANAGER = '6281200000003@s.whatsapp.net';
 const OWNER = '6281200000009@s.whatsapp.net';
 const CUST = '6281300000021@s.whatsapp.net';
 
+db.setInfoResto('nomor_owner', ['6281200000009']); // dibawa bridge dari nomor pusat di back office
 const kotak = [];
 const konteks = (jid) => ({ jid, kirimPesan: async (tujuan, teks) => { kotak.push({ tujuan, teks }); return { key: { id: `m${kotak.length}` } }; } });
 const ke = (tujuan) => kotak.filter((k) => k.tujuan === tujuan).map((k) => k.teks);
@@ -87,10 +87,8 @@ test('manager tidak punya tool kasir, dan setiap tool punya pelaksananya', () =>
 });
 
 test('laporan tanpa nomor owner tetap tercatat dan dijelaskan', async () => {
-  const lama = process.env.OWNER_NOMOR;
-  process.env.OWNER_NOMOR = '';
+  db.setInfoResto('nomor_owner', []);
   const lapor = await agent.EKSEKUTOR_MANAGER.lapor_ke_owner({ laporan: 'Catatan umum' }, konteks(MANAGER));
-  process.env.OWNER_NOMOR = lama;
   assert.equal(lapor.terkirim_ke_owner, 0);
-  assert.match(lapor.catatan_untuk_ai, /OWNER_NOMOR/);
+  assert.match(lapor.catatan_untuk_ai, /nomor owner belum diketahui/);
 });

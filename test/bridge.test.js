@@ -1,7 +1,7 @@
 // Bridge lokal Kang Bawor <-> back office (cbos-banjoemas). Tidak menyentuh database maupun WhatsApp.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buatServerBridge, kontenMedia, teruskanKeBackOffice, ambilNomorBackOffice, nomorDigit } = require('../bridge');
+const { buatServerBridge, kontenMedia, teruskanKeBackOffice, ambilNomorBackOffice, ambilStafBackOffice, nomorDigit } = require('../bridge');
 
 const SECRET = 'rahasia-bridge-uji-123';
 const TUJUAN = '628333000001@s.whatsapp.net';
@@ -83,6 +83,13 @@ test('ambilNomorBackOffice: daftar dirapikan; back office versi lama atau mati =
   // Versi lama belum punya endpoint ini: dialihkan ke halaman login
   await assert.rejects(ambilNomorBackOffice({ url: URL_BO, secret: SECRET, fetchImpl: fetchTiruan(() => ({ status: 302 })) }), /versi lama/);
   await assert.rejects(ambilNomorBackOffice({ url: URL_BO, secret: SECRET, fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }));
+});
+
+test('ambilStafBackOffice: nomor owner (pusat) ikut dibawa, kosong kalau back office belum mengirimnya', async () => {
+  const baru = await ambilStafBackOffice({ url: URL_BO, secret: SECRET, fetchImpl: fetchTiruan(() => ({ status: 200, json: { nomor: ['08222000001', '08333000001'], owner: ['08333000001'] } })) });
+  assert.deepEqual(baru, { nomor: ['628222000001', '628333000001'], owner: ['628333000001'] });
+  const lama = await ambilStafBackOffice({ url: URL_BO, secret: SECRET, fetchImpl: fetchTiruan(() => ({ status: 200, json: { nomor: ['08222000001'] } })) });
+  assert.deepEqual(lama.owner, []);
 });
 
 test('teruskanKeBackOffice: bedakan "bukan untuk back office" dari "back office tidak terjangkau"', async () => {

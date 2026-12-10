@@ -176,8 +176,9 @@ let galatNomorBackOffice = null; // dicatat ke log hanya saat berubah
 async function segarkanNomorBackOffice() {
   if (!bridgeBackOfficeAktif()) return;
   let daftar;
+  let owner;
   try {
-    daftar = await bridge.ambilNomorBackOffice({ url: process.env.BRIDGE_BACKOFFICE_URL, secret: process.env.BRIDGE_SECRET });
+    ({ nomor: daftar, owner } = await bridge.ambilStafBackOffice({ url: process.env.BRIDGE_BACKOFFICE_URL, secret: process.env.BRIDGE_SECRET }));
   } catch (err) {
     // Back office mati atau versi lama: daftar terakhir tetap dipakai
     if (err.message !== galatNomorBackOffice) {
@@ -187,6 +188,8 @@ async function segarkanNomorBackOffice() {
     return;
   }
   galatNomorBackOffice = null;
+  // Nomor owner (pusat) dipakai untuk laporan komplain dari manager; diatur di web back office
+  if (JSON.stringify(db.getInfoResto('nomor_owner') || []) !== JSON.stringify(owner)) db.setInfoResto('nomor_owner', owner);
   const lama = nomorBackOffice ? [...nomorBackOffice].sort().join(',') : null;
   if (lama === daftar.join(',')) return;
   nomorBackOffice = new Set(daftar);

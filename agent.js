@@ -4944,8 +4944,8 @@ async function eksekusiLihatEskalasiAktif() {
   };
 }
 
-const jidOwner = () => String(process.env.OWNER_NOMOR || '').split(/[,\s]+/).map((n) => n.replace(/\D/g, '')).filter((n) => n.length >= 9)
-  .map((n) => `${nomorWa(n)}@s.whatsapp.net`);
+// Nomor owner = nomor pusat di back office, dibawa lewat bridge (diatur dari web back office)
+const jidOwner = () => (db.getInfoResto('nomor_owner') || []).map((n) => `${nomorWa(n)}@s.whatsapp.net`);
 
 async function eksekusiLihatKomplain({ jumlah }) {
   const daftar = db.getKomplainUntukManager(Math.max(1, Math.min(20, Number(jumlah) || 8)));
@@ -4985,7 +4985,7 @@ async function eksekusiLaporKeOwner({ laporan, nomor }, konteks) {
       ? 'Laporan sudah terkirim ke owner dan tercatat. Kabari manager singkat.'
       : owner.length
         ? 'Laporan tercatat, tapi pengiriman WA ke owner gagal. Bilang apa adanya ke manager.'
-        : 'Laporan tercatat di komplain dan bisa dibaca owner di back office, tapi nomor WA owner belum diatur (OWNER_NOMOR), jadi tidak ada pesan yang dikirim. Bilang apa adanya ke manager.',
+        : 'Laporan tercatat di komplain dan bisa dibaca owner di back office, tapi nomor owner belum diketahui (back office belum tersambung atau belum punya nomor pusat), jadi tidak ada pesan yang dikirim. Bilang apa adanya ke manager.',
   };
 }
 

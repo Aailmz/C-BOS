@@ -124,7 +124,7 @@ function nomorDigit(x) {
 
 // Daftar nomor manager & pusat di back office. Melempar error kalau tidak bisa diambil
 // (back office mati, secret beda, atau back office versi lama yang belum punya endpoint ini).
-async function ambilNomorBackOffice({ url, secret, fetchImpl = fetch }) {
+async function ambilStafBackOffice({ url, secret, fetchImpl = fetch }) {
   const res = await fetchImpl(`${String(url).replace(/\/+$/, '')}/_bridge/staf`, {
     headers: { 'x-bridge-secret': secret },
     redirect: 'manual',
@@ -133,7 +133,13 @@ async function ambilNomorBackOffice({ url, secret, fetchImpl = fetch }) {
   if (!res.ok) throw new Error(alasanStatus(res.status));
   const data = await res.json();
   if (!Array.isArray(data?.nomor)) throw new Error('jawaban tidak dikenal');
-  return [...new Set(data.nomor.map(nomorDigit).filter(Boolean))].sort();
+  const bersih = (daftar) => [...new Set((Array.isArray(daftar) ? daftar : []).map(nomorDigit).filter(Boolean))].sort();
+  // owner: nomor pusat saja (back office versi lama belum mengirimnya)
+  return { nomor: bersih(data.nomor), owner: bersih(data.owner) };
+}
+
+async function ambilNomorBackOffice(opsi) {
+  return (await ambilStafBackOffice(opsi)).nomor;
 }
 
 // Meneruskan pesan masuk dari Manager/Owner ke cbos-banjoemas (localhost).
@@ -194,4 +200,4 @@ async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetc
   }
 }
 
-module.exports = { buatServerBridge, mulaiBridge, teruskanKeBackOffice, ambilNomorBackOffice, nomorDigit, kontenMedia };
+module.exports = { buatServerBridge, mulaiBridge, teruskanKeBackOffice, ambilNomorBackOffice, ambilStafBackOffice, nomorDigit, kontenMedia };
