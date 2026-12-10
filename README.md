@@ -118,7 +118,7 @@ triwulan awal triwulan; atur dengan `LAPORAN_OTOMATIS` (kosong = mati). Periode 
 ke NotebookLM dan membuat videonya tetap dikerjakan manual.
 
 Orang di outlet yang sekarang disebut **manager** (sementara); nama internal di kode masih `kasir`.
-Data contoh untuk presentasi: `docs/DEMO.md`.
+Data contoh untuk presentasi: `docs/DEMO.md`. Data sebulan untuk back office Banjoemas di laptop: `docs/DEMO-BANJOEMAS.md`.
 
 ## Pengingat otomatis
 
