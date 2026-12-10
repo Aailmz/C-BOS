@@ -150,7 +150,7 @@ function buatWeb({
     let dataStafBot = stafBot;
     if (!dataStafBot && !baru && sumber && config.sumber && isian.kode === config.sumber.outlet) {
       const b = sumber.bacaStaf();
-      dataStafBot = { kasir: b.kasir.join('\n'), dapur: b.dapur.join('\n'), galatBaca: b.galat || null, versi: b.versi || null };
+      dataStafBot = { kasir: b.kasir.join('\n'), dapur: b.dapur.join('\n'), manager: (b.manager || []).join('\n'), galatBaca: b.galat || null, versi: b.versi || null };
     }
     return kirim(res, status, tampilan.isianOutlet({ isian, baru, galat, pesan, qr, stafBot: dataStafBot, adaPin: !baru && staf.punyaPin(isian.kode), csrf, info: info() }));
   }
@@ -596,13 +596,15 @@ function buatWeb({
       if (!o || !sumber || !config.sumber || o.kode !== config.sumber.outlet) return kirim(res, 404, 'Outlet tidak mendukung pengaturan ini.');
       const kasirTeks = String(form.get('kasir_bot') || '');
       const dapurTeks = String(form.get('dapur_bot') || '');
+      // Form lama tanpa kotak manager: daftar manager dibiarkan
+      const managerTeks = form.has('manager_bot') ? String(form.get('manager_bot') || '') : null;
       const versi = String(form.get('versi_staf') || '') || null;
-      const hasil = sumber.simpanStaf({ kasirTeks, dapurTeks, versi });
+      const hasil = sumber.simpanStaf({ kasirTeks, dapurTeks, managerTeks, versi });
       if (hasil.galat) {
         // Versi lama tetap dibawa: kalau daftarnya sudah diubah pihak lain, simpan ulang tetap ditolak sampai dimuat ulang
         return halamanIsian(res, s.csrf, {
           isian: isianDari(o), baru: false, galat: hasil.galat, status: 400,
-          stafBot: { kasir: kasirTeks, dapur: dapurTeks, versi },
+          stafBot: { kasir: kasirTeks, dapur: dapurTeks, manager: managerTeks ?? '', versi },
         });
       }
       return alihkan(res, `/kelola/edit?kode=${o.kode}&ok=staf`);

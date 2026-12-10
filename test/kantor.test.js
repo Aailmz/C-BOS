@@ -501,3 +501,51 @@ test('web komplain dan rekomendasi: dibaca saja, tanpa nomor, balas dan tutup di
   assert.match(await w.kirim(PUSAT, 'balas 1 maaf ya'), /hanya untuk dibaca/);
   assert.equal(w.db.prepare('SELECT selesai_at FROM komplain WHERE id = 1').get().selesai_at, null);
 });
+
+
+test('manager (kepala cabang) bot pemesanan: disimpan terpisah dari kasir, tidak hilang saat form lama disimpan', (t) => {
+  const w = siapkan(t);
+  w.asal.exec("INSERT INTO operators (jid, nama, is_utama, role) VALUES ('6281200000001@s.whatsapp.net', 'Utama', 1, 'kasir')");
+  const ok = w.app.sumber.simpanStaf({ kasirTeks: '081200000001 Utama', dapurTeks: '', managerTeks: '081277778888 Bu Rina' });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(w.asal.prepare('SELECT jid, nama, role FROM operators ORDER BY is_utama DESC, jid').all(), [
+    { jid: '6281200000001@s.whatsapp.net', nama: 'Utama', role: 'kasir' },
+    { jid: '6281277778888@s.whatsapp.net', nama: 'Bu Rina', role: 'manager' },
+  ]);
+  const baca = w.app.sumber.bacaStaf();
+  assert.deepEqual([baca.kasir, baca.dapur, baca.manager], [['0812-00000001 Utama'.replace('-', '')], [], ['081277778888 Bu Rina']]);
+
+  // Form tanpa kotak manager (halaman lama): manager dibiarkan
+  assert.equal(w.app.sumber.simpanStaf({ kasirTeks: '081200000001 Utama', dapurTeks: '' }).ok, true);
+  assert.equal(w.asal.prepare("SELECT COUNT(*) AS n FROM operators WHERE role = 'manager'").get().n, 1);
+
+  // Nomor manager tidak boleh merangkap kasir, baik dari form baru maupun yang sudah tersimpan
+  assert.match(w.app.sumber.simpanStaf({ kasirTeks: '081200000001\n081277778888', dapurTeks: '', managerTeks: '081277778888' }).galat.join(' '), /dobel/i);
+  assert.match(w.app.sumber.simpanStaf({ kasirTeks: '081200000001\n081277778888', dapurTeks: '' }).galat.join(' '), /dobel/i);
+
+  // Dikosongkan dari form baru
+  assert.equal(w.app.sumber.simpanStaf({ kasirTeks: '081200000001', dapurTeks: '', managerTeks: '' }).ok, true);
+  assert.equal(w.asal.prepare("SELECT COUNT(*) AS n FROM operators WHERE role = 'manager'").get().n, 0);
+});
+
+test('laporan manager di komplain ikut ditarik dan tampil di halaman komplain', async (t) => {
+  const w = siapkan(t, { env: { WEB_PASSWORD: PASSWORD } });
+  tambahTabelUlasan(w.asal);
+  w.asal.exec('ALTER TABLE komplain_customer ADD COLUMN catatan_manager TEXT');
+  pesanSumber(w.asal, { id: 1 });
+  w.asal.prepare("INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at) VALUES ('628700000001@s.whatsapp.net', '5', 1, 'Meja 5 minta digratiskan', '2026-12-06 04:20:00')").run();
+  w.tugas();
+  assert.equal(w.db.prepare('SELECT catatan FROM komplain').get().catatan, null);
+
+  w.asal.prepare("UPDATE komplain_customer SET catatan_manager = 'Sudah minta maaf, menunggu keputusan owner soal gratis.'").run();
+  w.tugas();
+  assert.match(w.db.prepare('SELECT catatan FROM komplain').get().catatan, /menunggu keputusan owner/);
+
+  const server = buatWeb({ toko: w.app.toko, pusat: w.app.pusat, dataOutlet: w.app.dataOutlet, config: w.config, sumber: w.app.sumber, app: w.app, llmKonsul: null });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dasar = `http://127.0.0.1:${server.address().port}`;
+  const owner = (await fetch(`${dasar}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: PASSWORD }) })).headers.get('set-cookie').split(';')[0];
+  const halaman = await (await fetch(`${dasar}/komplain`, { headers: { cookie: owner } })).text();
+  assert.match(halaman, /Laporan manager:<\/b> Sudah minta maaf, menunggu keputusan owner soal gratis\./);
+});

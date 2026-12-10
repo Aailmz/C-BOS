@@ -368,6 +368,7 @@ function komplain({ terbuka, selesai, ringkas, namaOutlet, csrf, pesan, info }) 
 <b>#${k.id} · ${esc(k.outlet ? namaOutlet(k.outlet) : 'outlet tidak diketahui')}${kantor ? ` · ${esc(k.nama || 'Tanpa meja')}` : ''}</b>
 <div class="redup">${waktu(k.dibuat_at)}${kantor ? '' : ` · ${esc(k.nama || 'Customer')} (${esc(telp(k.jid))})`}${k.selesai_at ? ` · ditutup ${waktu(k.selesai_at)}` : ''}${k.pesanan_id ? ` · <a href="/transaksi/detail?id=${k.pesanan_id}">lihat pesanan</a>` : ''}</div>
 <pre>${esc(k.teks)}</pre>
+${k.catatan ? `<p class="catatan"><b>Laporan manager:</b> ${esc(k.catatan)}</p>` : ''}
 ${k.gambar ? `<a href="/komplain/foto?id=${k.id}"><img class="bukti" src="/komplain/foto?id=${k.id}" alt="Foto komplain ${k.id}"></a>` : ''}
 ${k.balasan.map((b) => `<div class="redup">Dibalas ${waktu(b.waktu)}: ${esc(b.detail)}</div>`).join('')}
 ${bisaBalas && !kantor ? `<form method="post" action="/komplain/balas"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="id" value="${k.id}">
@@ -467,7 +468,8 @@ ${stafBot.galatBaca ? `<p class="awas">Gagal membaca database bot pemesanan: ${e
 <form class="isian" method="post" action="/kelola/staf-bot"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="kode" value="${esc(isian.kode)}"><input type="hidden" name="versi_staf" value="${esc(stafBot.versi || '')}">
 <label>Nomor WhatsApp Kasir, satu per baris (nomor pertama jadi kasir utama; menerima bukti QRIS, tagihan, reservasi, &amp; tiket)<textarea name="kasir_bot" placeholder="081234567890 Kasir 1">${esc(stafBot.kasir ?? '')}</textarea></label>
 <label>Nomor WhatsApp Dapur, satu per baris (boleh kosong; hanya menerima tiket masak &amp; perintah ok / habis / ada menu)<textarea name="dapur_bot" placeholder="081298765432 Dapur">${esc(stafBot.dapur ?? '')}</textarea></label>
-<div class="baris"><button>Simpan Kasir &amp; Dapur</button></div></form>`) : ''}
+<label>Nomor WhatsApp Manager / kepala cabang, satu per baris (boleh kosong; hanya menerima komplain tamu dan menanganinya lewat chat, tanpa tiket pesanan. Nomornya tidak boleh juga jadi kasir atau dapur)<textarea name="manager_bot" placeholder="081277778888 Bu Rina">${esc(stafBot.manager ?? '')}</textarea></label>
+<div class="baris"><button>Simpan Kasir, Dapur &amp; Manager</button></div></form>`) : ''}
 ${baru ? '' : kotak(info.kantor ? 'Layar bahan outlet' : 'Layar dapur dan kasir', `
 <p>Buka <a href="/s/${esc(isian.kode)}">/s/${esc(isian.kode)}</a> di HP atau tablet outlet, lalu masuk dengan PIN.</p>
 <p class="${adaPin ? 'redup' : 'awas'}">${adaPin ? 'PIN sudah dibuat. Isi di bawah untuk menggantinya.' : 'PIN belum dibuat, jadi layarnya belum bisa dipakai.'}</p>
