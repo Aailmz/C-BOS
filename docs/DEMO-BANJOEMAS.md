@@ -62,7 +62,8 @@ Perintah tetap jalan lewat `/p`: `omzet`, `menipis`, `biaya`, `setuju <nomor bia
 | Bagian | Isi |
 | --- | --- |
 | Penjualan | Sekitar 1.300 pesanan lunas selama 30 hari: ramai di akhir pekan dan jam makan, tren naik pelan, satu hari hujan (turun), satu hari acara (naik) |
-| Cerita yang sengaja ada | Satu hari hujan (omzet turun) dan satu hari acara (naik), refund karena menu habis sesudah bayar, 3 tunggakan open bill. Di database Kang Bawor juga ada penilaian tamu (turun di akhir pekan minggu ketiga karena dapur kewalahan), tetapi back office mode kantor tidak membaca penilaian |
+| Cerita yang sengaja ada | Satu hari hujan (omzet turun) dan satu hari acara (naik), refund karena menu habis sesudah bayar, 3 tunggakan open bill. Penilaian tamu turun di akhir pekan minggu ketiga karena dapur kewalahan, dan komplain "makanan belum datang" menumpuk di hari yang sama |
+| Penilaian dan komplain | Sekitar 790 penilaian (kurang lebih 90 persen recommended, alasan tidak recommended dari daftar tetap) dan sekitar 25 komplain berisi nomor meja dan pesanannya, satu masih terbuka. Dibaca di halaman Komplain dan Rekomendasi (hanya dibaca) |
 | Resep dan bahan | 31 bahan dan resep untuk semua menu, ditandai **contoh** (modal sekitar 22 sampai 40 persen harga jual) |
 | Stok | Hitungan awal, belanja tiap tiga hari, sedikit bahan terbuang, dua kali hitung ulang dengan selisih kecil, tiga bahan menipis |
 | Biaya | Sewa, gaji, listrik, air, gas, kebersihan, lainnya, dan belanja bahan; dua biaya menunggu persetujuan, satu ditolak |

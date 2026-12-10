@@ -19,10 +19,25 @@ flowchart LR
 
 | Aktif | Tidak ada di mode kantor |
 | --- | --- |
-| Dashboard, transaksi, analitik | Chat customer, komplain, penilaian |
+| Dashboard, transaksi, analitik | Chat customer |
 | Stok bahan dan resep | Antrean dapur dan kasir |
 | Biaya (manager lewat WhatsApp) | Kiriman dapur pusat (menunya disembunyikan) |
 | Laba rugi, Tanya AI, laporan | Balasan ke customer (chat mereka diabaikan) |
+| Komplain dan rekomendasi (hanya dibaca) | |
+
+## Komplain dan rekomendasi
+
+Dua halaman ini isinya salinan dari bot pemesanan, jadi hanya untuk dibaca:
+
+- **Rekomendasi**: penilaian "recommended / tidak" dari tamu sesudah makan, beserta alasannya kalau tidak. Tiap
+  penilaian ditempelkan ke pesanan lunas milik tamu itu di kunjungan yang sama (yang terakhir dibayar); penilaian
+  tanpa pesanan lunas yang cocok dilewati. Ada juga di dashboard dan halaman cabang.
+- **Komplain**: pesan urgent yang diteruskan bot ke kasir (komplain, alergi, hal mendesak), lengkap dengan nomor meja
+  dan pesanannya. Terbuka sampai kasir menutupnya di bot pemesanan (`selesai <nomor>`). Balas dan tutup dari sini
+  sengaja tidak ada: nomor customer tidak disalin, dan yang bicara dengan tamu adalah kasir.
+
+Komplain hanya tercatat isinya oleh bot pemesanan versi yang menyimpan tabel `komplain_customer`; komplain sebelum
+versi itu dipasang tidak muncul. Bot pemesanan yang lebih lama tetap bisa dipakai, hanya halaman komplainnya kosong.
 
 ## Batasan penjualan yang ditarik
 

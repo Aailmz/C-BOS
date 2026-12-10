@@ -53,7 +53,7 @@ function dbSumber(file) {
 function pesanSumber(db, { id, status = 'SELESAI', meja = '5', dibayar = '2026-12-06 04:30:00', item = [['sate_ayam', 'sate_ayam__penuh', 'Sate Ayam', 2, 55000]] }) {
   const subtotal = item.reduce((s, i) => s + i[3] * i[4], 0);
   const total = subtotal + subtotal / 10;
-  db.prepare('INSERT INTO pesanan VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  db.prepare('INSERT INTO pesanan (id, status, nomor_meja, no_harian, subtotal, ppn, grand_total, total_dibayar, created_at, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, status, meja, id, subtotal, subtotal / 10, total, status === 'SELESAI' ? total : null, '2026-12-06 04:00:00', status === 'SELESAI' ? dibayar : null);
   for (const i of item) db.prepare('INSERT INTO pesanan_item (pesanan_id, menu_id, varian_sku, nama_snapshot, qty, harga_satuan_snapshot) VALUES (?, ?, ?, ?, ?, ?)').run(id, ...i);
 }
@@ -211,7 +211,7 @@ test('rekap dan laporan memakai nama resto, tanpa bagian chat customer', async (
   assert.match(l.teks, /## Menu terlaris[\s\S]*Sate Ayam \(1 porsi\)/);
 });
 
-test('web: nama resto, menu chat disembunyikan, layar outlet hanya bahan', async (t) => {
+test('web: nama resto, menu chat disembunyikan, komplain dan rekomendasi hanya dibaca, layar outlet hanya bahan', async (t) => {
   const w = siapkan(t, { env: { WEB_PASSWORD: PASSWORD } });
   pesanSumber(w.asal, { id: 1 });
   w.tugas();
@@ -223,12 +223,13 @@ test('web: nama resto, menu chat disembunyikan, layar outlet hanya bahan', async
 
   const owner = (await minta('/login', '', { password: PASSWORD })).headers.get('set-cookie').split(';')[0];
   const id = w.db.prepare('SELECT id FROM pesanan').get().id;
-  for (const url of ['/', '/cabang', '/outlet?kode=BNJ', '/transaksi', `/transaksi/detail?id=${id}`, '/analitik', '/stok', '/resep', '/biaya', '/laba', '/laporan', '/kelola', '/kelola/edit?kode=BNJ']) {
+  for (const url of ['/', '/cabang', '/outlet?kode=BNJ', '/transaksi', `/transaksi/detail?id=${id}`, '/analitik', '/komplain', '/rating', '/stok', '/resep', '/biaya', '/laba', '/laporan', '/kelola', '/kelola/edit?kode=BNJ']) {
     const res = await minta(url, owner);
     assert.equal(res.status, 200, url);
     const html = await res.text();
     assert.match(html, /Warung Uji &amp; Kopi/, url);
-    assert.doesNotMatch(html, /Roscik|Ros<b>|href="\/(chat|komplain|rating|kiriman)[?"/]/, url);
+    assert.doesNotMatch(html, /Roscik|Ros<b>|href="\/(chat|kiriman)[?"/]/, url);
+    if (url !== '/komplain' && url !== '/rating') assert.match(html, /href="\/komplain"[^>]*>Komplain/, url);
   }
   assert.match(await (await minta('/', owner)).text(), /Penjualan ditarik dari bot pemesanan/);
 
@@ -388,4 +389,115 @@ test('bridge lokal: daftar nomor manager dan pusat untuk bot pemesanan', async (
   assert.deepEqual((await res.json()).nomor.sort(), ['628222000001', '628333000001']);
   assert.equal((await minta('/_bridge/staf', { secret: 'salah' })).status, 403);
   assert.equal((await minta('/_bridge/staf', { header: { 'x-forwarded-for': '203.0.113.9' } })).status, 404);
+});
+
+
+// Tabel yang dibaca untuk penilaian dan komplain. Bot pemesanan lama tidak punya ketiganya.
+function tambahTabelUlasan(db) {
+  db.exec(`ALTER TABLE pesanan ADD COLUMN customer_jid TEXT;
+    CREATE TABLE kunjungan (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_jid TEXT, nomor_meja TEXT, mulai_at TEXT, status TEXT, rating TEXT, alasan TEXT, selesai_at TEXT);
+    CREATE TABLE komplain_customer (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_jid TEXT, nomor_meja TEXT, pesanan_id INTEGER, teks TEXT, created_at TEXT, selesai_at TEXT);`);
+}
+const pelanggan = (db, id, nomor) => db.prepare('UPDATE pesanan SET customer_jid = ? WHERE id = ?').run(`${nomor}@s.whatsapp.net`, id);
+const kunjungan = (db, nomor, rating, alasan, { mulai = '2026-12-06 04:00:00', selesai = '2026-12-06T04:50:00.000Z' } = {}) => db.prepare(
+  "INSERT INTO kunjungan (customer_jid, nomor_meja, mulai_at, status, rating, alasan, selesai_at) VALUES (?, '5', ?, 'SELESAI', ?, ?, ?)",
+).run(`${nomor}@s.whatsapp.net`, mulai, rating, alasan, selesai);
+
+test('penilaian dan komplain ditarik dari sumber tanpa nomor customer, dan mengikuti perubahan di sana', (t) => {
+  const w = siapkan(t);
+  tambahTabelUlasan(w.asal);
+  for (const [id, nomor] of [[1, '628700000001'], [2, '628700000002'], [3, '628700000003']]) {
+    pesanSumber(w.asal, { id, dibayar: `2026-12-06 04:${10 + id}:00` });
+    pelanggan(w.asal, id, nomor);
+  }
+  kunjungan(w.asal, '628700000001', 'TIDAK', 'Makanannya lama keluar');
+  kunjungan(w.asal, '628700000002', 'RECOMMENDED', null, { selesai: '2026-12-06 04:55:00' }); // waktu bentuk lain di sumber
+  kunjungan(w.asal, '628700000003', '2', null); // data lama: 1-2 tidak recommended
+  kunjungan(w.asal, '628799999999', 'RECOMMENDED', null); // tidak punya pesanan lunas: dilewati
+  kunjungan(w.asal, '628700000001', '', null); // belum menilai: dilewati
+  w.asal.prepare("INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at) VALUES ('628700000001@s.whatsapp.net', '5', 1, 'Meja 5 bilang makanannya belum datang sudah 40 menit', '2026-12-06 04:20:00')").run();
+  w.asal.prepare("INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at, selesai_at) VALUES ('628700000002@s.whatsapp.net', NULL, NULL, 'Tanya parkir', '2026-12-06T04:30:00.000Z', '2026-12-06T04:40:00.000Z')").run();
+  w.tugas();
+  w.tugas(); // ditarik dua kali, hasilnya sama
+
+  const idPesanan = (nomor) => w.db.prepare('SELECT id FROM pesanan WHERE nomor = ?').get(nomor).id;
+  const rating = w.db.prepare('SELECT pesanan_id, outlet, jid, rekomendasi, ulasan, tanggal FROM rating ORDER BY pesanan_id').all();
+  assert.deepEqual(rating, [
+    { pesanan_id: idPesanan(1), outlet: 'BNJ', jid: 'kasir', rekomendasi: 0, ulasan: 'Makanannya lama keluar', tanggal: '2026-12-06' },
+    { pesanan_id: idPesanan(2), outlet: 'BNJ', jid: 'kasir', rekomendasi: 1, ulasan: null, tanggal: '2026-12-06' },
+    { pesanan_id: idPesanan(3), outlet: 'BNJ', jid: 'kasir', rekomendasi: 0, ulasan: null, tanggal: '2026-12-06' },
+  ]);
+
+  const komplain = w.db.prepare('SELECT jid, nama, outlet, pesanan_id, teks, dibuat_at, tanggal, selesai_at FROM komplain ORDER BY id').all();
+  assert.deepEqual(komplain, [
+    { jid: 'kasir', nama: 'Meja 5', outlet: 'BNJ', pesanan_id: idPesanan(1), teks: 'Meja 5 bilang makanannya belum datang sudah 40 menit', dibuat_at: '2026-12-06T04:20:00.000Z', tanggal: '2026-12-06', selesai_at: null },
+    { jid: 'kasir', nama: 'Tanpa meja', outlet: 'BNJ', pesanan_id: null, teks: 'Tanya parkir', dibuat_at: '2026-12-06T04:30:00.000Z', tanggal: '2026-12-06', selesai_at: '2026-12-06T04:40:00.000Z' },
+  ]);
+  assert.doesNotMatch(JSON.stringify([rating, komplain]), /62870/, 'nomor customer tidak ikut disalin');
+
+  // Kasir menutup komplain, customer mengubah penilaiannya, dan alasannya diisi sesudahnya
+  w.asal.prepare("UPDATE komplain_customer SET selesai_at = '2026-12-06 04:35:00' WHERE id = 1").run();
+  w.asal.prepare("UPDATE kunjungan SET alasan = 'Kopinya kurang panas' WHERE customer_jid = '628700000001@s.whatsapp.net' AND rating = 'TIDAK'").run();
+  w.asal.prepare("UPDATE kunjungan SET rating = 'TIDAK', alasan = 'Pelayanannya kurang ramah' WHERE customer_jid = '628700000002@s.whatsapp.net'").run();
+  w.tugas();
+  assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM komplain').get().n, 2);
+  assert.equal(w.db.prepare('SELECT selesai_at FROM komplain WHERE id = 1').get().selesai_at, '2026-12-06T04:35:00.000Z');
+  assert.deepEqual(w.db.prepare('SELECT rekomendasi, ulasan FROM rating ORDER BY pesanan_id').all(), [
+    { rekomendasi: 0, ulasan: 'Kopinya kurang panas' }, { rekomendasi: 0, ulasan: 'Pelayanannya kurang ramah' }, { rekomendasi: 0, ulasan: null },
+  ]);
+});
+
+test('sumber tanpa tabel kunjungan dan komplain tetap bisa ditarik penjualannya', (t) => {
+  const w = siapkan(t);
+  pesanSumber(w.asal, { id: 1 });
+  w.tugas();
+  assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM pesanan').get().n, 1);
+  assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM rating').get().n + w.db.prepare('SELECT COUNT(*) AS n FROM komplain').get().n, 0);
+  assert.equal(w.app.sumber.galat(), null);
+});
+
+test('web komplain dan rekomendasi: dibaca saja, tanpa nomor, balas dan tutup ditolak', async (t) => {
+  const w = siapkan(t, { env: { WEB_PASSWORD: PASSWORD } });
+  tambahTabelUlasan(w.asal);
+  pesanSumber(w.asal, { id: 1 });
+  pelanggan(w.asal, 1, '628700000001');
+  kunjungan(w.asal, '628700000001', 'TIDAK', 'Makanannya lama keluar');
+  w.asal.prepare("INSERT INTO komplain_customer (customer_jid, nomor_meja, pesanan_id, teks, created_at) VALUES ('628700000001@s.whatsapp.net', '5', 1, 'Meja 5 bilang makanannya belum datang', '2026-12-06 04:20:00')").run();
+  w.tugas();
+
+  const server = buatWeb({ toko: w.app.toko, pusat: w.app.pusat, dataOutlet: w.app.dataOutlet, config: w.config, sumber: w.app.sumber, app: w.app, llmKonsul: null });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dasar = `http://127.0.0.1:${server.address().port}`;
+  const minta = (url, cookie, isi) => fetch(dasar + url, { redirect: 'manual', headers: { cookie }, ...(isi ? { method: 'POST', body: new URLSearchParams(isi) } : {}) });
+  const owner = (await minta('/login', '', { password: PASSWORD })).headers.get('set-cookie').split(';')[0];
+
+  const halamanKomplain = await (await minta('/komplain', owner)).text();
+  assert.match(halamanKomplain, /Komplain terbuka \(1\)/);
+  assert.match(halamanKomplain, /Meja 5 bilang makanannya belum datang/);
+  assert.match(halamanKomplain, /hanya untuk dibaca/);
+  assert.match(halamanKomplain, /<span class="lencana">1<\/span>/, 'lencana komplain terbuka di menu');
+  assert.doesNotMatch(halamanKomplain, /action="\/komplain\/(balas|selesai)"|62870|0870/);
+
+  const halamanRating = await (await minta('/rating', owner)).text();
+  assert.match(halamanRating, /Alasan tidak recommended/);
+  assert.match(halamanRating, /Makanannya lama keluar/);
+
+  const dashboard = await (await minta('/', owner)).text();
+  assert.match(dashboard, /Komplain terbuka/);
+  assert.match(dashboard, /1 penilaian/);
+
+  // Balas dan tutup lewat web tidak berlaku di sini
+  const csrf = /name="csrf" value="([a-f0-9]+)"/.exec(await (await minta('/kelola/edit?kode=BNJ', owner)).text())[1];
+  const keluar = w.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n;
+  await minta('/komplain/balas', owner, { csrf, id: '1', pesan: 'Maaf ya' });
+  await minta('/komplain/selesai', owner, { csrf, id: '1' });
+  assert.equal(w.db.prepare('SELECT selesai_at FROM komplain WHERE id = 1').get().selesai_at, null);
+  assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, keluar);
+
+  // Begitu juga lewat WhatsApp owner: daftar boleh dibaca, balas dan tutup dijelaskan kenapa tidak bisa
+  assert.match(await w.kirim(PUSAT, 'komplain'), /belum datang/);
+  assert.match(await w.kirim(PUSAT, 'selesai 1'), /hanya untuk dibaca/);
+  assert.match(await w.kirim(PUSAT, 'balas 1 maaf ya'), /hanya untuk dibaca/);
+  assert.equal(w.db.prepare('SELECT selesai_at FROM komplain WHERE id = 1').get().selesai_at, null);
 });
