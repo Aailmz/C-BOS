@@ -221,6 +221,9 @@ flowchart LR
 - [ ] Biaya di atas `ASISTEN_AMBANG_BIAYA` ditolak asisten dan disuruh memakai `setuju <no>`
 - [ ] "Kirimkan laporan bulan ini ke aku": file `.md` datang ke nomor pusat itu saja, dan asisten tidak mengaku sudah mengunggahnya ke NotebookLM
 - [ ] "Food cost kita sehat nggak?": jawabannya memakai angka dari data, menyebut kisaran umum sebagai pandangan umum, dan menyebut kalau resep masih contoh
+- [ ] NotebookLM (hanya kalau `NOTEBOOKLM_*` diisi), sesudah `npm run notebooklm-masuk`: "notebooklm status" menjawab terhubung; "notebooklm harian" membalas ⏳ lalu ✅ dan sumbernya muncul di notebook "C-BOS ..." di notebook.google.com
+- [ ] NotebookLM: mengetik "notebooklm harian" lagi ditolak (sudah diunggah); "notebooklm harian ulang" mengunggah lagi; akun Workspace atau akun yang belum pernah membuka notebook.google.com mendapat pesan yang jelas
+- [ ] NotebookLM lewat asisten: "masukkan laporan bulan ini ke notebooklm" membalas dengan usulan 🔔 UNGGAH; belum ada yang masuk ke NotebookLM sebelum `ya <kode>`, lalu hasilnya ✅ menyusul
 - [ ] Mesin Claude Code (hanya kalau `ASISTEN_PENYEDIA=claude`): `npm run cek-asisten` lulus semua pemeriksaan. Asisten memperkenalkan diri dengan `NAMA_ASISTEN` tanpa menyebut vendor atau model
 - [ ] Mesin Claude Code, CLI dimatikan atau belum login: owner tetap dijawab model cadangan (atau pesan generik kalau `AI_KONSUL_*` kosong), tanpa kata "login" atau nama mesin di WhatsApp
 

@@ -58,7 +58,8 @@ Peran investor tidak dibuat.
   AI tidak pernah mengubah data sendiri. Ia juga punya modul keahlian (akuntansi, marketing, bisnis, laporan) dan bisa
   mengirim file laporan NotebookLM ke owner; hasil analisisnya laporan manajemen, bukan laporan keuangan atau pajak resmi.
 - **Laporan untuk NotebookLM**: file ringkasan harian, mingguan, bulanan, dan triwulan, dikirim otomatis ke pusat.
-  Mengunggah ke NotebookLM dan membuat videonya dikerjakan manual.
+  Mengunggahnya ke NotebookLM bisa manual, atau lewat perintah `notebooklm harian` dan usulan asisten (opsional, akun
+  Google pribadi owner); membuat videonya tetap dikerjakan owner di NotebookLM.
 
 ### Pemantauan
 Dashboard, perbandingan cabang, transaksi, chat customer, analitik jam dan menu, komplain, dan penilaian.
@@ -85,7 +86,8 @@ Laba bersih = laba kotor − biaya operasional yang disetujui
 | Penyedia AI, untuk ketikan manager | Ketikan manager, daftar menu dan outlet |
 | Penyedia AI, untuk Tanya AI dan asisten owner | Angka penjualan dan **keuangan**, biaya beserta keterangannya, stok, komplain, ulasan, termasuk hasil tool yang diminta asisten. Nama dan nomor customer tidak dikirim, kecuali yang tertulis di dalam teks komplain atau keterangan |
 | Claude (hanya kalau `ASISTEN_PENYEDIA=claude`), untuk asisten owner di WhatsApp pusat | Sama dengan baris Tanya AI di atas, lewat Claude Code yang berjalan di server ini. Alat yang dipakainya hanya alat C-BOS; ia tidak bisa membaca berkas atau menjalankan perintah di server |
-| NotebookLM (diunggah sendiri) | Isi file laporan |
+| NotebookLM, kalau diunggah owner sendiri | Isi file laporan |
+| Google (hanya kalau `NOTEBOOKLM_*` diisi), untuk unggah laporan ke NotebookLM | Isi file laporan yang diunggah dan nama berkasnya, ke notebook di akun Google pribadi owner. Izin masuknya (refresh token) ada di `runtime/notebooklm.json` di server. Sumber di NotebookLM belum bisa dihapus lewat sistem |
 
 AI bersifat opsional; tanpa kunci AI, fitur pemesanan, kasir, stok, biaya, dan laba rugi tetap jalan.
 

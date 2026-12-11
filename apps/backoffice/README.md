@@ -142,8 +142,26 @@ tanpa WhatsApp).
 **Laporan untuk NotebookLM:** file Markdown berisi ringkasan keuangan, cabang, menu, biaya, bahan, dan komplain.
 Unduh di web (menu Laporan, ada contoh perintah NotebookLM) atau ketik `laporan [harian|mingguan|bulan ini|bulanan|
 triwulan]` dari nomor pusat. Dikirim sendiri ke pusat: harian 22.30, mingguan Senin 06.00, bulanan tanggal 1,
-triwulan awal triwulan; atur dengan `LAPORAN_OTOMATIS` (kosong = mati). Periode tanpa data tidak dikirim. Mengunggah
-ke NotebookLM dan membuat videonya tetap dikerjakan manual.
+triwulan awal triwulan; atur dengan `LAPORAN_OTOMATIS` (kosong = mati). Periode tanpa data tidak dikirim. Membuat
+Video Overview atau infografiknya tetap dikerjakan owner di NotebookLM.
+
+**Unggah laporan ke NotebookLM (opsional):** kalau `NOTEBOOKLM_CLIENT_ID`, `NOTEBOOKLM_CLIENT_SECRET`, dan
+`NOTEBOOKLM_PROJECT` terisi, laporan yang sama bisa diunggah sebagai sumber ke satu notebook di akun Google pribadi owner,
+lewat Gemini Notebook API (public preview: hanya akun pribadi, bukan Workspace). Sekali saja admin menjalankan
+`npm run notebooklm-masuk` dan owner login di Google; izinnya (refresh token) tersimpan di `runtime/notebooklm.json`,
+di luar git. Dari WhatsApp pusat:
+
+- `notebooklm harian` (atau `mingguan`, `bulan ini`, `bulanan`, `triwulan`) mengunggah laporannya; `ulang` di belakangnya
+  mengunggah lagi. `notebooklm status` melihat sambungan dan unggahan terakhir. `notebooklm baru` membuka notebook baru
+  untuk unggahan berikutnya (notebook lama penuh: batasnya 50 sumber di akun gratis).
+- Asisten bisa **mengusulkan** unggahan (`usul_unggah_notebooklm`): yang dipilihnya hanya jenis laporan, isinya disusun
+  kode (tanpa nama dan nomor customer), tujuannya selalu notebook milik owner, dan baru jalan sesudah `ya <kode>`.
+
+API-nya belum bisa menghapus sumber, jadi unggahan permanen sampai owner menghapusnya sendiri di NotebookLM; karena itu
+laporan yang sama tidak diunggah dua kali ke notebook yang sama (tabel `unggahan_notebooklm`, kecuali `ulang`). Sumber
+diproses asinkron: hasilnya dikabarkan sesudah selesai, atau "masih diproses" kalau lewat 2 menit. Semua galat Google
+dijawab dengan pesan yang bisa dibaca owner (akun Workspace, belum pernah membuka notebook.google.com, kuota, izin
+habis); detail teknisnya hanya di log.
 
 Orang di outlet yang sekarang disebut **manager** (sementara); nama internal di kode masih `kasir`.
 Data contoh untuk presentasi: `docs/DEMO.md`. Data sebulan untuk back office Banjoemas di laptop: `docs/DEMO-BANJOEMAS.md`.

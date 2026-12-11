@@ -89,6 +89,34 @@ cd ~/cbos/apps/backoffice && npm run cek-asisten    # semua pemeriksaan harus âœ
 - Isi `AI_KONSUL_*` juga kalau mau ada cadangan: tanpa itu, saat Claude Code gagal owner menerima pesan "AI-nya sedang
   tidak bisa dihubungi".
 
+### Opsional: unggah laporan ke NotebookLM
+
+Memakai Gemini Notebook API (public preview) atas akun Google **pribadi** owner; akun Workspace ditolak. Sekali saja,
+kira-kira 15 menit, dikerjakan owner atau admin dengan akun Google owner:
+
+1. Di [Google Cloud Console](https://console.cloud.google.com) buat proyek (atau pakai yang ada). Catat **Project ID**-nya
+   (bukan nomor proyek): itu isi `NOTEBOOKLM_PROJECT`.
+2. Aktifkan API `notebook.googleapis.com` di proyek itu (APIs & Services > Library, atau
+   `gcloud services enable notebook.googleapis.com --project=<PROJECT_ID>`).
+3. OAuth consent screen: tipe External, tambahkan akun Google owner sebagai **test user**, dan tambahkan scope
+   `https://www.googleapis.com/auth/notebook` di Data Access.
+4. Credentials > Create credentials > OAuth client ID, tipe **Desktop app**. Salin Client ID dan Client secret ke
+   `NOTEBOOKLM_CLIENT_ID` dan `NOTEBOOKLM_CLIENT_SECRET` di `.env` back office (`chmod 600 .env`; jangan dikirim lewat chat).
+5. Dengan akun Google yang sama, buka <https://notebook.google.com> sekali. Tanpa itu unggahan pertama gagal dengan pesan
+   "akun belum pernah membuka NotebookLM".
+6. Di folder back office (di laptop atau VPS): `npm run notebooklm-masuk`. Buka tautan yang dicetak di browser dan
+   setujui. Kalau perintahnya dijalankan di VPS, halaman pengalihannya gagal dimuat: salin seluruh alamat dari bilah
+   browser, tempel di terminal, Enter. Hasilnya `runtime/notebooklm.json`.
+7. `pm2 restart cbos-banjoemas`, lalu dari WhatsApp pusat ketik `notebooklm status` dan `notebooklm harian`.
+
+- `runtime/notebooklm.json` rahasia seperti `.env`: tidak ikut git, tidak dibagikan. Jangan menyalinnya dari laptop ke
+  VPS klien; masuk ulang di mesin yang memakainya.
+- Aplikasi OAuth yang masih berstatus Testing umumnya membuat refresh token kedaluwarsa dalam 7 hari (aturan umum
+  OAuth Google, tidak disebut di dokumen API ini). Kalau unggahan mulai menjawab "Izin NotebookLM habis", jalankan
+  `npm run notebooklm-masuk` lagi, atau ubah status aplikasi jadi In production di consent screen (akan muncul layar
+  "aplikasi belum diverifikasi" saat login; wajar untuk pemakaian satu orang).
+- Notebook di akun gratis dibatasi 50 sumber. Kalau penuh, `notebooklm baru` membuka notebook baru.
+
 ## 2. Memperbarui
 
 Dua tahap: **test mengikuti `main`, produksi hanya mengikuti tag.** Fitur diuji di test lebih dulu, dan hanya versi yang
@@ -244,4 +272,5 @@ scp "user@IP_VPS:~/cbos/apps/backoffice/runtime/backup/*.db" ./backup-backoffice
 | Penjualan di back office tidak bertambah | `SUMBER_PENJUALAN` masih menunjuk database lama |
 | `npm ci` gagal menyebut `node-gyp` atau compiler | `.npmrc` di akar repo tidak terbaca: jalankan dari `~/cbos`, bukan dari folder lain. Cadangannya: `npm ci --omit=dev --ignore-scripts` |
 | Asisten owner tidak menjawab dengan Claude Code | `pm2 logs cbos-banjoemas --lines 50`, cari "Mesin utama asisten gagal". Kalau ada "(login)": token salah atau habis, ulangi `claude setup-token`. Kalau "tidak bisa menjalankan claude": CLI tidak ada di PATH proses PM2, isi `ASISTEN_CLAUDE_BIN` dengan jalur lengkap |
+| Unggah NotebookLM menjawab "Izin NotebookLM habis atau dicabut" | Refresh token hangus (aplikasi masih Testing, atau izin dicabut di akun Google). `npm run notebooklm-masuk` lagi |
 | "Sesi ini dibuka di tempat lain" | Ada proses lain (folder lama atau laptop) yang masih memakai nomor WhatsApp yang sama |
