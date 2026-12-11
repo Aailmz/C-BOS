@@ -8,6 +8,7 @@ const path = require('path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kang-bawor-penutup-'));
 process.env.DB_PATH = path.join(dir, 'uji.db');
 process.env.OPERATOR_JID = '6281200000001@s.whatsapp.net';
+process.env.AI_API_KEY ||= 'kunci-uji'; // ai.js membuat klien saat dimuat; tes tidak memanggil AI sungguhan, jadi tidak butuh .env
 process.env.BOT_PAKSA_BUKA = '1';
 const db = require('../db');
 const agent = require('../agent');

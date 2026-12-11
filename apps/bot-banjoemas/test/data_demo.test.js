@@ -5,12 +5,17 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+process.env.AI_API_KEY ||= 'kunci-uji'; // ai.js membuat klien saat dimuat; tes tidak memanggil AI sungguhan, jadi tidak butuh .env
 const Database = require('better-sqlite3');
 
 const AKAR = path.join(__dirname, '..');
 const jalankan = (...argumen) => spawnSync(process.execPath, ['data_demo.js', ...argumen], { cwd: AKAR, encoding: 'utf8' });
 
-test('data_demo.js membuat database terpisah berisi pesanan lunas, item, dan penilaian', (t) => {
+// seed.js (dipanggil data_demo.js) membaca data_menu/menu.json: data klien, tidak ikut git. Tanpa itu tes dilewati, bukan gagal.
+const ADA_MENU = fs.existsSync(path.join(AKAR, 'data_menu', 'menu.json'));
+const ALASAN_LEWAT = 'data_menu/menu.json tidak ada (data klien tidak ikut git); salin dari laptop atau VPS';
+
+test('data_demo.js membuat database terpisah berisi pesanan lunas, item, dan penilaian', { skip: ADA_MENU ? false : ALASAN_LEWAT }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kang-bawor-demo-'));
   const dibuka = []; // Windows tidak bisa menghapus file yang masih terbuka: tutup dulu, baru hapus folder
   t.after(() => {
