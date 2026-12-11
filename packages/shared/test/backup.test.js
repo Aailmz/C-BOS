@@ -25,9 +25,13 @@ test('salinDatabase: salinan utuh dan bisa dibuka walau database sedang terbuka 
 
   assert.equal(path.basename(hasil.tujuan), 'resto-bot-2026-12-09.db');
   assert.equal(hasil.dihapus, 0);
+  // Ditutup sebelum tes selesai: Windows tidak bisa menghapus folder sementara selagi salinannya masih terbuka
   const salinan = new Database(hasil.tujuan, { readonly: true });
-  t.after(() => salinan.close());
-  assert.equal(salinan.prepare('SELECT COUNT(*) AS n FROM pesanan').get().n, 2);
+  try {
+    assert.equal(salinan.prepare('SELECT COUNT(*) AS n FROM pesanan').get().n, 2);
+  } finally {
+    salinan.close();
+  }
   if (process.platform !== 'win32') assert.equal(fs.statSync(hasil.tujuan).mode & 0o777, 0o600, 'isinya data pribadi');
 });
 
