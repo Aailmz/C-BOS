@@ -52,7 +52,10 @@ Peran investor tidak dibuat.
 
 ### Laba rugi, AI, dan laporan
 - Laba rugi bulanan per cabang dan gabungan.
-- **Tanya AI** di web dan WhatsApp pusat: menjawab pertanyaan dari data, tidak bisa mengubah apa pun.
+- **Tanya AI** di web: menjawab pertanyaan dari data, tidak bisa mengubah apa pun.
+- **Asisten owner** di WhatsApp pusat: konsultan yang sama, dengan tool untuk membaca data rinci dan mengusulkan
+  tindakan (setuju atau tolak biaya, balas dan tutup komplain). Tindakan baru jalan kalau owner membalas `ya <kode>`;
+  AI tidak pernah mengubah data sendiri.
 - **Laporan untuk NotebookLM**: file ringkasan harian, mingguan, bulanan, dan triwulan, dikirim otomatis ke pusat.
   Mengunggah ke NotebookLM dan membuat videonya dikerjakan manual.
 
@@ -79,7 +82,7 @@ Laba bersih = laba kotor − biaya operasional yang disetujui
 | WhatsApp | Semua percakapan dan pesan sistem |
 | Penyedia AI, untuk chat customer | Isi chat 6 jam terakhir, nama, keranjang, status pesanan, menu, outlet. Nomor telepon tidak dikirim, kecuali diketik di chat |
 | Penyedia AI, untuk ketikan manager | Ketikan manager, daftar menu dan outlet |
-| Penyedia AI, untuk Tanya AI | Angka penjualan dan **keuangan**, biaya beserta keterangannya, stok, komplain, ulasan. Nama dan nomor customer tidak dikirim, kecuali yang tertulis di dalam teks komplain atau keterangan |
+| Penyedia AI, untuk Tanya AI dan asisten owner | Angka penjualan dan **keuangan**, biaya beserta keterangannya, stok, komplain, ulasan, termasuk hasil tool yang diminta asisten. Nama dan nomor customer tidak dikirim, kecuali yang tertulis di dalam teks komplain atau keterangan |
 | NotebookLM (diunggah sendiri) | Isi file laporan |
 
 AI bersifat opsional; tanpa kunci AI, fitur pemesanan, kasir, stok, biaya, dan laba rugi tetap jalan.

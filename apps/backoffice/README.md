@@ -107,9 +107,21 @@ Yang dikirim ke penyedia AI di setiap pertanyaan: ringkasan angka per cabang, da
 (enam bulan terakhir), **angka keuangan
 bulan ini dan bulan lalu** (laba rugi, biaya beserta keterangannya, bahan terbuang dan alasannya, selisih stok dan
 kiriman), bahan yang menipis dan kiriman yang belum diterima, serta isi komplain dan ulasan 30 hari terakhir. Nama dan nomor customer tidak dikirim (deretan nomor di dalam teks
-disamarkan), tetapi nama yang ditulis orang di komplain, ulasan, atau keterangan biaya tetap ikut. AI hanya menjawab,
-tidak bisa mengubah data; menyetujui biaya tetap lewat perintah. Riwayat web hilang saat keluar; di WhatsApp dilupakan
-sesudah 12 jam diam. Keduanya hilang saat bot direstart.
+disamarkan), tetapi nama yang ditulis orang di komplain, ulasan, atau keterangan biaya tetap ikut. Di web, AI hanya
+menjawab. Riwayat web hilang saat keluar; di WhatsApp dilupakan sesudah 12 jam diam. Keduanya hilang saat bot direstart.
+
+**Asisten owner (WhatsApp pusat):** di WhatsApp, konsultan yang sama punya nama (`NAMA_ASISTEN`, bawaan "Asisten Bisnis
+<merek>") dan tool: membaca data lebih rinci (penjualan per tanggal atau cabang, menu terlaris, laba rugi, stok, biaya
+dan komplain yang menunggu) serta **mengusulkan** tindakan: menyetujui atau menolak biaya, membalas komplain, dan
+menutup komplain. Mengusulkan bukan menjalankan: AI tidak pernah menulis ke data restoran. Sistem mengirim ringkasan
+yang disusun kode dari data (bukan oleh AI), dan tindakannya baru jalan kalau nomor pusat yang sama membalas
+`ya <kode>` dalam 10 menit (`batal <kode>` membatalkan). Kodenya tidak pernah diberikan ke AI, balasan "ya" ditangani
+kode sebelum sampai ke AI, dan keadaan diperiksa ulang saat dijalankan. Batas lain: maksimal 5 usulan menunggu dan 20
+tindakan per 24 jam; biaya di atas `ASISTEN_AMBANG_BIAYA` (bawaan Rp1.000.000) tidak bisa disetujui lewat asisten
+(tetap `setuju <no>`); pesan ke customer tidak boleh memuat tautan; di mode kantor tidak ada tool komplain. Tidak ada
+tool untuk pesanan, pembayaran, refund, nominal, harga, stok, atau menghapus data. Semua usulan dan eksekusi tercatat di
+`log_aksi` (aktor `asisten:<nomor>`) dan tabel `usulan_aksi`. `ASISTEN_AKSI=tidak` mengembalikan WhatsApp ke jawaban
+saja. Kalimat yang diawali kata perintah ("setuju ...", "tolak ...", "balas ...") tetap dijawab daftar perintah, bukan AI.
 
 **Laporan untuk NotebookLM:** file Markdown berisi ringkasan keuangan, cabang, menu, biaya, bahan, dan komplain.
 Unduh di web (menu Laporan, ada contoh perintah NotebookLM) atau ketik `laporan [harian|mingguan|bulan ini|bulanan|

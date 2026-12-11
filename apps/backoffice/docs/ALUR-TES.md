@@ -216,6 +216,9 @@ flowchart LR
 - [ ] Terminal `/p`, `laporan harian`: file `.md` disebut di terminal, tanpa nama dan nomor customer
 - [ ] Web owner > Laporan: bisa diunduh
 - [ ] Tanya AI (hanya kalau `AI_KONSUL_API_KEY` atau `AI_*` diisi): jawabannya cocok dengan angka di web
+- [ ] Asisten di WhatsApp pusat: "tolong setujui biaya 1" membalas dengan pesan 🔔 Usulan beserta `ya <kode>`, dan biayanya masih menunggu
+- [ ] Balas `ya <kode>` dari nomor pusat yang sama: biaya disetujui. `batal <kode>`, kode kedaluwarsa (10 menit), atau nomor lain: tidak ada yang berubah
+- [ ] Biaya di atas `ASISTEN_AMBANG_BIAYA` ditolak asisten dan disuruh memakai `setuju <no>`
 
 ## Yang tidak bisa dites di simulator
 
