@@ -25,7 +25,7 @@ Repo privat, jadi VPS butuh akses. Cara paling sempit adalah *deploy key* (hanya
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/roscik_deploy -N ""
 cat ~/.ssh/roscik_deploy.pub     # tempel di GitHub: repo > Settings > Deploy keys (tanpa write access)
-GIT_SSH_COMMAND="ssh -i ~/.ssh/roscik_deploy" git clone <URL-repo-cbos> ~/cbos
+GIT_SSH_COMMAND="ssh -i ~/.ssh/roscik_deploy" git clone https://github.com/Aailmz/C-BOS.git ~/cbos
 cd ~/cbos
 git config core.sshCommand "ssh -i ~/.ssh/roscik_deploy"
 npm ci --omit=dev
@@ -67,8 +67,8 @@ Matikan dulu bot Roscik di laptop. Satu nomor hanya boleh dipakai satu bot.
 
 ```bash
 cd ~/cbos
-export NAMA_PM2_BACKOFFICE=roscik-bot      # taruh juga di ~/.profile, supaya npm run perbarui memakai nama yang sama
-pm2 start ecosystem.config.js --only roscik-bot
+# nama proses ditulis di depan perintah (jangan export): npm run perbarui perlu awalan yang sama, lihat PASANG-VPS.md
+NAMA_PM2_BACKOFFICE=roscik-bot pm2 start ecosystem.config.js --only roscik-bot
 pm2 logs roscik-bot --raw        # scan QR dengan nomor tes, lalu Ctrl+C
 pm2 save
 ```

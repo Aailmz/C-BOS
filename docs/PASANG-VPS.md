@@ -20,7 +20,7 @@ Butuh Node 22 ke atas, PM2, dan git. Tidak perlu compiler: SQLite sudah datang s
 
 ```bash
 node -v && pm2 -v && free -h              # Node 22+, sisa RAM 300 MB ke atas
-git clone <URL-repo-cbos> ~/cbos          # repo privat: pakai deploy key, lihat DEPLOY.md bagian 1
+git clone https://github.com/Aailmz/C-BOS.git ~/cbos          # repo privat: kalau diminta login, pakai deploy key (DEPLOY.md bagian 1)
 cd ~/cbos && npm ci --omit=dev
 ```
 
@@ -107,14 +107,21 @@ back office mengganti nama tabel. Kembali ke kode lama tidak membatalkan perubah
 bisa membaca database yang sudah diubah versi baru. Kalau sesudah kembali prosesnya tetap gagal, pulihkan database dari
 salinan yang diambil tepat sebelum pembaruan (bot: README bot bagian "Mengembalikan dari backup").
 
-### Dua instalasi atau nama PM2 lain
+### Dua instalasi (misalnya produksi dan test) atau nama PM2 lain
 
-Nama proses bisa diganti lewat variabel lingkungan, dan `npm run perbarui` membacanya dari tempat yang sama:
+Satu VPS boleh punya beberapa clone, masing-masing dengan database dan nomor WhatsApp sendiri (mis. `~/cbos` untuk
+produksi dan `~/cbos-test` untuk uji). Nama prosesnya diganti lewat variabel lingkungan, dan `npm run perbarui`
+membacanya dari tempat yang sama. **Tulis variabelnya di depan perintah, jangan `export` atau taruh di `~/.profile`**:
+variabel global akan ikut mengganti nama proses clone yang lain.
 
 ```bash
-export NAMA_PM2_BOT=kang-bawor-b NAMA_PM2_BACKOFFICE=cbos-b      # taruh di ~/.profile supaya tetap
-pm2 start ecosystem.config.js && npm run perbarui
+cd ~/cbos-test
+NAMA_PM2_BOT=banjoemas-test-pos NAMA_PM2_BACKOFFICE=cbos-banjoemas-test pm2 start ecosystem.config.js
+NAMA_PM2_BOT=banjoemas-test-pos NAMA_PM2_BACKOFFICE=cbos-banjoemas-test npm run perbarui
 ```
+
+Supaya tidak mengetik panjang: `alias perbarui-test='cd ~/cbos-test && NAMA_PM2_BOT=banjoemas-test-pos NAMA_PM2_BACKOFFICE=cbos-banjoemas-test npm run perbarui'`
+di `~/.bashrc`. Memperbarui test dulu, baru produksi, jadi kerusakan ketahuan sebelum menyentuh produksi.
 
 VPS yang hanya menjalankan salah satu app juga boleh: yang dipakai hanya proses yang ada di PM2.
 
@@ -130,7 +137,7 @@ cd ~/kang-bawor && node backup.js
 cd ~/cbos-banjoemas && node alat/backup.js
 
 # 2. Pasang kode baru (belum dinyalakan)
-git clone <URL-repo-cbos> ~/cbos && cd ~/cbos && npm ci --omit=dev
+git clone https://github.com/Aailmz/C-BOS.git ~/cbos && cd ~/cbos && npm ci --omit=dev
 
 # 3. Hentikan yang lama. Nomor WhatsApp yang sama tidak boleh dipakai dua proses sekaligus
 pm2 stop kang-bawor cbos-banjoemas

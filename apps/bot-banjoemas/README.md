@@ -13,7 +13,7 @@ Butuh Node 22, PM2, dan satu nomor WhatsApp untuk bot. Folder `data_menu/` (menu
 git: salin dari laptop. Yang tidak ada di sana diambil dari `data_default/`.
 
 ```bash
-git clone <URL-repo-cbos> ~/cbos
+git clone https://github.com/Aailmz/C-BOS.git ~/cbos
 cd ~/cbos && npm ci --omit=dev
 cd apps/bot-banjoemas
 cp .env.example .env && chmod 600 .env && nano .env
