@@ -31,7 +31,7 @@ function daftarApp(ekosistem = require('../ecosystem.config.js')) {
 // pm2 jlist kadang didahului pesan lain, dan pesan itu pun diawali "[" ("[PM2] Spawning PM2 daemon").
 // JSON-nya sendiri diawali "[{" atau "[]".
 function bacaJlist(teks) {
-  const awal = String(teks).search(/^\[(?:\{|\])/m);
+  const awal = String(teks).search(/^\[[{\]]/m);
   if (awal < 0) throw new Galat('Keluaran pm2 jlist tidak terbaca. Apakah pm2 terpasang dan prosesnya sudah pernah dinyalakan?');
   return JSON.parse(String(teks).slice(awal)).map((p) => ({ nama: p.name, status: p.pm2_env?.status, restart: p.pm2_env?.restart_time }));
 }
@@ -142,6 +142,10 @@ async function perbarui({
     throw new Galat(`${err.message}\n\nPembaruan berhenti di tengah. Kembali ke versi sebelumnya:\n   npm run perbarui -- ${dari}\nDatabase sudah dicadangkan sebelum langkah ini (folder backup masing-masing app).`);
   }
 
+  if (simulasi) {
+    cetak(`Simulasi selesai: tidak ada yang diubah, masih di ${dari.slice(0, 7)}. Jalankan tanpa --simulasi untuk memperbarui.`);
+    return { diperbarui: false, dari, ke: dari, instal, proses: ada.map((a) => a.nama) };
+  }
   cetak(`Selesai: sekarang di ${hash.slice(0, 7)}.`);
   return { diperbarui: true, dari, ke: hash, instal, proses: ada.map((a) => a.nama) };
 }

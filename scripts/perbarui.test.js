@@ -147,7 +147,9 @@ test('--simulasi: hanya membaca, tidak ada yang diubah', async () => {
   const dicetak = [];
   const p = penjalan({ 'git diff --name-only': 'package-lock.json\n' });
   const hasil = await jalankan(p, { simulasi: true, cetak: (t) => dicetak.push(t) });
-  assert.equal(hasil.diperbarui, true);
+  assert.equal(hasil.diperbarui, false, 'simulasi tidak memperbarui apa pun');
+  assert.ok(dicetak.some((t) => t.startsWith('Simulasi selesai: tidak ada yang diubah')), 'penutupnya tidak mengaku sudah berpindah versi');
+  assert.ok(!dicetak.some((t) => t.startsWith('Selesai: sekarang di')));
   for (const ubah of ['git checkout', 'git merge', 'npm run backup', 'npm ci', 'pm2 restart', 'pm2 stop']) assert.equal(p.pernah(ubah), false, ubah);
   assert.ok(dicetak.some((t) => t.includes('[simulasi] pm2 restart cbos-banjoemas')));
   assert.ok(dicetak.some((t) => t.includes('[simulasi] npm ci --omit=dev')));
