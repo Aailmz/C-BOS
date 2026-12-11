@@ -20,9 +20,13 @@ const ALASAN_STATUS = {
 };
 
 // jenisAksi: { [jenis]: { siapkan(data) -> { galat } | { data, ringkasan }, jalankan(data, jid) -> { ok, pesan } } }
+// jalankan boleh mengembalikan { ok: true, pesan, lanjut } untuk kerja yang butuh jaringan: pesan terkirim sekarang,
+// lanjut() dijalankan sesudahnya (usulannya sudah diklaim, jadi "ya" kedua tidak bisa menjalankannya lagi) dan
+// hasil akhirnya dikirim terpisah.
 function buatUsulan(toko, jenisAksi) {
   const { db } = toko;
   const aktor = (jid) => `asisten:${jid}`;
+  const berjalan = new Set();
 
   const bentukKode = () => Array.from({ length: PANJANG_KODE }, () => HURUF[crypto.randomInt(HURUF.length)]).join('');
   const jam = (jamLalu) => new Date(toko.sekarang().getTime() - jamLalu * 3600 * 1000).toISOString();
@@ -87,6 +91,33 @@ function buatUsulan(toko, jenisAksi) {
 
   const cocok = (jid, teks) => !!kenali(jid, teks);
 
+  // Kerja lanjutan sesudah "ya": hasil akhirnya dicatat dan dikirim ke owner. Galat apa pun tidak boleh lolos tanpa jejak.
+  function lanjutkan(u, kerja, jid) {
+    const janji = Promise.resolve()
+      .then(kerja)
+      .catch((err) => {
+        console.error(`❌ Usulan ${u.kode} (${u.jenis}) gagal:`, err.message);
+        return { ok: false, pesan: 'Gagal dijalankan.' };
+      })
+      .then((hasil) => {
+        if (hasil.ok) {
+          db.prepare('UPDATE usulan_aksi SET hasil = ? WHERE id = ?').run(hasil.pesan, u.id);
+          toko.catat(aktor(jid), 'ASISTEN_JALAN', null, `${u.kode} ${u.jenis} ${u.data}`.slice(0, 500));
+          toko.kirim(jid, hasil.pesan);
+        } else {
+          db.prepare("UPDATE usulan_aksi SET status = 'GAGAL', hasil = ? WHERE id = ?").run(hasil.pesan, u.id);
+          toko.catat(aktor(jid), 'ASISTEN_GAGAL', null, `${u.kode} ${hasil.pesan}`.slice(0, 300));
+          toko.kirim(jid, `⚠️ Tidak dijalankan: ${hasil.pesan}`);
+        }
+      })
+      .catch((err) => console.error(`❌ Mencatat hasil usulan ${u.kode}:`, err.message));
+    berjalan.add(janji);
+    void janji.finally(() => berjalan.delete(janji));
+  }
+
+  // Menunggu semua kerja lanjutan selesai (dipakai tes dan saat mematikan proses)
+  const selesai = () => Promise.all(berjalan).then(() => undefined);
+
   // true = pesan ini milik usulan dan sudah dijawab. false = bukan urusan usulan, proses seperti biasa.
   function tangani(jid, teks) {
     const dikenali = kenali(jid, teks);
@@ -113,12 +144,17 @@ function buatUsulan(toko, jenisAksi) {
       }
       if (jumlahJalan() > MAKS_JALAN_24_JAM) return { ok: false, pesan: 'Batas tindakan lewat asisten untuk 24 jam terakhir sudah tercapai.' };
       const hasil = jenisAksi[u.jenis].jalankan(JSON.parse(u.data), jid);
-      if (hasil.ok) toko.catat(aktor(jid), 'ASISTEN_JALAN', null, `${u.kode} ${u.jenis} ${u.data}`.slice(0, 500));
+      if (hasil.ok && !hasil.lanjut) toko.catat(aktor(jid), 'ASISTEN_JALAN', null, `${u.kode} ${u.jenis} ${u.data}`.slice(0, 500));
       return hasil;
     });
     const hasil = jalankan();
     if (hasil.sudahDiproses) {
       balas(hasil.pesan);
+      return true;
+    }
+    if (hasil.ok && hasil.lanjut) {
+      balas(hasil.pesan);
+      lanjutkan(u, hasil.lanjut, jid);
       return true;
     }
     if (!hasil.ok) {
@@ -132,7 +168,7 @@ function buatUsulan(toko, jenisAksi) {
     return true;
   }
 
-  return { ajukan, tangani, cocok, kedaluwarsakan, BERLAKU_MENIT, MAKS_MENUNGGU, MAKS_JALAN_24_JAM };
+  return { ajukan, tangani, cocok, kedaluwarsakan, selesai, BERLAKU_MENIT, MAKS_MENUNGGU, MAKS_JALAN_24_JAM };
 }
 
 module.exports = { buatUsulan };

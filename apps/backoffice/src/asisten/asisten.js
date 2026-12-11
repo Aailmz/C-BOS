@@ -16,9 +16,9 @@ const JEDA_PERINGATAN_MS = 12 * 3600 * 1000;
 
 // Klaim orang pertama bahwa tindakan sudah dijalankan. Selalu salah: AI hanya mengusulkan.
 const KLAIM_SELESAI = [
-  /\b(?:sudah|udah|telah)\s+(?:aku|ku)\s*(?:setujui|tolak|balas|tutup|selesaikan)/i,
-  /\baku\s+(?:sudah|udah)\s+(?:setujui|tolak|balas|tutup|selesaikan)/i,
-  /\b(?:kusetujui|kutolak|kubalas|kututup|kuselesaikan)\b/i,
+  /\b(?:sudah|udah|telah)\s+(?:aku|ku)\s*(?:setujui|tolak|balas|tutup|selesaikan|unggah)/i,
+  /\baku\s+(?:sudah|udah)\s+(?:setujui|tolak|balas|tutup|selesaikan|unggah)/i,
+  /\b(?:kusetujui|kutolak|kubalas|kututup|kuselesaikan|kuunggah)\b/i,
 ];
 const mengakuSelesai = (jawaban) => KLAIM_SELESAI.some((re) => re.test(jawaban));
 const KOREKSI = '[KOREKSI SISTEM, bukan dari owner] Balasanmu mengaku sudah menjalankan tindakan, padahal kamu hanya bisa mengusulkan dan owner yang menjalankannya. Tulis ulang: bilang sudah kamu ajukan dan tinggal menunggu konfirmasi owner, atau jelaskan bahwa kamu tidak bisa melakukannya.';
@@ -31,12 +31,12 @@ const pernyataan = (jawaban) => (jawaban.match(/[^.!?\n]+[.!?]*/g) || []).filter
 const gagal = (pesan) => ({ sukses: false, pesan });
 
 // claudeOpsi: untuk tes ({ bin, awalan, envTambahan, spawnFn, batasMs }); bin dan model bawaannya dari config
-function buatAsisten({ toko, pusat, konsul, llm, claudeOpsi = {} }) {
+function buatAsisten({ toko, pusat, konsul, llm, claudeOpsi = {}, notebooklm = null }) {
   const { config } = toko;
-  const usulan = buatUsulan(toko, buatAksi({ toko, pusat }));
+  const usulan = buatUsulan(toko, buatAksi({ toko, pusat, notebooklm }));
   const keahlian = muatKeahlian();
   const alat = buatAlat({ toko, konsul, usulan, keahlian });
-  const profil = { nama: config.asisten.nama, keahlian: keahlian.daftar };
+  const profil = { nama: config.asisten.nama, keahlian: keahlian.daftar, notebooklm: !!notebooklm };
 
   const mcp = config.asisten.penyedia === 'claude' ? buatServerMcp({ alat, pengganti: konsul.pengganti }) : null;
   const claude = mcp ? buatPenyediaClaude({ mcp, bin: config.asisten.claude.bin, model: config.asisten.claude.model, ...claudeOpsi }) : null;
@@ -142,7 +142,8 @@ function buatAsisten({ toko, pusat, konsul, llm, claudeOpsi = {} }) {
     return [jawaban, ...konteks.konfirmasi.map((k) => k.teks)];
   }
 
-  return { tanya, tangani: usulan.tangani, cocok: usulan.cocok, usulan, alat, tutup: () => mcp?.tutup() };
+  // Unggahan yang masih berjalan diselesaikan dulu sebelum server alatnya ditutup
+  return { tanya, tangani: usulan.tangani, cocok: usulan.cocok, usulan, alat, tutup: async () => { await usulan.selesai(); await mcp?.tutup(); } };
 }
 
 module.exports = { buatAsisten };

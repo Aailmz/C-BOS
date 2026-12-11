@@ -5,6 +5,8 @@
 // selama owner berpikir.
 const { rp } = require('../toko');
 const { buatBiaya } = require('../biaya');
+const { buatLaporan, JENIS: JENIS_LAPORAN } = require('../laporan');
+const { GalatNotebook } = require('../notebooklm');
 
 const MAKS_PESAN = 500;
 // Pesan ke customer tidak boleh membawa tautan, supaya komplain berisi suntikan tidak bisa menyelundupkan link
@@ -12,9 +14,10 @@ const ADA_TAUTAN = /https?:\/\/|www\.|\.(?:com|net|org|id|me|co|link|xyz)\b/i;
 
 const rapikanSatuBaris = (teks, maks) => String(teks || '').replace(/\s+/g, ' ').trim().slice(0, maks);
 
-function buatAksi({ toko, pusat }) {
+function buatAksi({ toko, pusat, notebooklm = null }) {
   const { db, config } = toko;
   const biaya = buatBiaya(toko);
+  const laporan = buatLaporan(toko);
   const ambang = config.asisten.ambangBiaya;
   const komplain = (id) => db.prepare('SELECT * FROM komplain WHERE id = ?').get(id);
   const bulat = (n) => (Number.isInteger(n) && n > 0 ? n : null);
@@ -97,6 +100,44 @@ function buatAksi({ toko, pusat }) {
           : { ok: false, pesan: KANTOR };
       },
     },
+
+    // Yang dipilih asisten hanya jenis laporannya. Isinya disusun kode, tujuannya selalu notebook milik owner,
+    // dan owner melihat ringkasan ini sebelum menjawab "ya".
+    ...(notebooklm ? {
+      notebooklm_unggah: {
+        siapkan({ jenis }) {
+          if (!Object.hasOwn(JENIS_LAPORAN, jenis)) return { galat: `jenis harus salah satu dari: ${Object.keys(JENIS_LAPORAN).join(', ')}.` };
+          const l = laporan.buat(jenis);
+          if (!l || l.kosong) return { galat: 'Belum ada data untuk periode itu.' };
+          const alasan = notebooklm.cekUnggah(l);
+          if (alasan) return { galat: alasan };
+          const tujuan = notebooklm.status().namaNotebook || config.notebooklm.namaNotebook;
+          return {
+            data: { jenis },
+            ringkasan: `UNGGAH laporan ke NotebookLM\n${l.judul}\nNotebook: "${tujuan}" di akun Google yang terhubung.\nIsinya ringkasan keuangan, cabang, menu, biaya, bahan, dan komplain tanpa nama dan nomor customer. Sumber di NotebookLM belum bisa dihapus lewat sistem; owner menghapusnya sendiri di sana.`,
+          };
+        },
+        jalankan({ jenis }, jid) {
+          const l = laporan.buat(jenis);
+          if (!l || l.kosong) return { ok: false, pesan: 'Belum ada data untuk periode itu.' };
+          const alasan = notebooklm.cekUnggah(l);
+          if (alasan) return { ok: false, pesan: alasan };
+          return {
+            ok: true,
+            pesan: `⏳ Mengunggah "${l.judul}" ke NotebookLM, bisa sampai 2 menit.`,
+            async lanjut() {
+              try {
+                return { ok: true, pesan: notebooklm.uraikan(await notebooklm.unggahLaporan(l, { jenis, oleh: `asisten:${jid}` })) };
+              } catch (err) {
+                if (!(err instanceof GalatNotebook)) throw err;
+                console.error('❌ Unggah NotebookLM:', err.status || '', err.message);
+                return { ok: false, pesan: err.message };
+              }
+            },
+          };
+        },
+      },
+    } : {}),
   };
 }
 

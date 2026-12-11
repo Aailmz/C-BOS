@@ -25,6 +25,7 @@ function buatAlat({ toko, konsul, usulan, keahlian }) {
   const keuangan = buatKeuangan(toko);
   const stok = buatStok(toko);
   const laporan = buatLaporan(toko);
+  const punyaNotebook = config.notebooklm.aktif;
   const nama = (k) => petaOutlet.get(k)?.nama || k || 'tidak diketahui';
 
   function periode({ dari, sampai }) {
@@ -58,7 +59,12 @@ function buatAlat({ toko, konsul, usulan, keahlian }) {
     kirim_laporan({ jenis }, konteks) {
       if (!Object.hasOwn(JENIS_LAPORAN, jenis)) return gagal(`jenis harus salah satu dari: ${Object.keys(JENIS_LAPORAN).join(', ')}.`);
       if (!laporan.kirim(konteks.jid, jenis)) return gagal('Belum ada data untuk periode itu.');
-      return { sukses: true, catatan: 'File laporan SUDAH dikirim ke WhatsApp owner. Owner mengunggahnya ke NotebookLM sendiri; kamu belum bisa mengunggahnya.' };
+      return {
+        sukses: true,
+        catatan: punyaNotebook
+          ? 'File laporan SUDAH dikirim ke WhatsApp owner. Kalau owner mau, kamu bisa mengusulkan mengunggahnya ke NotebookLM dengan usul_unggah_notebooklm.'
+          : 'File laporan SUDAH dikirim ke WhatsApp owner. Owner mengunggahnya ke NotebookLM sendiri; kamu belum bisa mengunggahnya.',
+      };
     },
 
     penjualan(a) {
@@ -138,6 +144,7 @@ function buatAlat({ toko, konsul, usulan, keahlian }) {
     usul_putuskan_biaya: (a, k) => ajukan(k, 'biaya_putuskan', { no: a.no, keputusan: a.keputusan, alasan: a.alasan }),
     usul_balas_komplain: (a, k) => ajukan(k, 'komplain_balas', { no: a.no, pesan: a.pesan }),
     usul_tutup_komplain: (a, k) => ajukan(k, 'komplain_tutup', { no: a.no }),
+    ...(punyaNotebook ? { usul_unggah_notebooklm: (a, k) => ajukan(k, 'notebooklm_unggah', { jenis: a.jenis }) } : {}),
   };
 
   const rentangProps = { dari: tanggal('tanggal awal'), sampai: tanggal('tanggal akhir, termasuk') };
@@ -162,6 +169,9 @@ function buatAlat({ toko, konsul, usulan, keahlian }) {
       keputusan: { type: 'string', enum: ['setuju', 'tolak'] },
       alasan: teks('alasan, hanya untuk tolak'),
     }, ['no', 'keputusan']),
+    ...(punyaNotebook ? [fungsi('usul_unggah_notebooklm', 'MENGUSULKAN mengunggah satu laporan ke NotebookLM milik owner sebagai sumber. Hanya mengajukan: owner melihat ringkasannya dan yang menjalankan. Satu laporan satu kali per notebook.', {
+      jenis: { type: 'string', enum: Object.keys(JENIS_LAPORAN), description: 'harian, mingguan (7 hari terakhir), bulan-ini, bulanan (bulan lalu), triwulan (triwulan lalu)' },
+    }, ['jenis'])] : []),
     ...(config.kantor ? [] : [
       fungsi('usul_balas_komplain', 'MENGUSULKAN pesan balasan ke customer atas satu komplain. Owner melihat pesannya persis dan harus mengonfirmasi. Tanpa tautan.', {
         no: { type: 'integer', description: 'nomor komplain' },
