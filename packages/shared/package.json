@@ -8,9 +8,16 @@
   },
   "exports": {
     "./nomor": "./src/nomor.js",
-    "./bridge": "./src/bridge.js"
+    "./bridge": "./src/bridge.js",
+    "./qris": "./src/qris.js"
   },
   "scripts": {
     "test": "node --test"
+  },
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "jsqr": "1.4.0",
+    "pngjs": "7.0.0",
+    "qrcode": "1.5.4"
   }
 }
