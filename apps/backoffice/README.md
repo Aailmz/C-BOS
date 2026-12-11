@@ -120,8 +120,12 @@ kode sebelum sampai ke AI, dan keadaan diperiksa ulang saat dijalankan. Batas la
 tindakan per 24 jam; biaya di atas `ASISTEN_AMBANG_BIAYA` (bawaan Rp1.000.000) tidak bisa disetujui lewat asisten
 (tetap `setuju <no>`); pesan ke customer tidak boleh memuat tautan; di mode kantor tidak ada tool komplain. Tidak ada
 tool untuk pesanan, pembayaran, refund, nominal, harga, stok, atau menghapus data. Semua usulan dan eksekusi tercatat di
-`log_aksi` (aktor `asisten:<nomor>`) dan tabel `usulan_aksi`. `ASISTEN_AKSI=tidak` mengembalikan WhatsApp ke jawaban
-saja. Kalimat yang diawali kata perintah ("setuju ...", "tolak ...", "balas ...") tetap dijawab daftar perintah, bukan AI.
+`log_aksi` (aktor `asisten:<nomor>`) dan tabel `usulan_aksi`. Asisten juga punya modul keahlian (akuntansi, marketing,
+bisnis, laporan): berkas markdown di `src/asisten/keahlian/` yang dibacanya lewat tool `keahlian` sebagai pedoman cara
+berpikir, bukan data, jadi sama untuk model apa pun dan bisa kamu ubah sebagai teks biasa. Hasil analisisnya laporan
+manajemen, bukan laporan keuangan atau pajak resmi. Tool `kirim_laporan` mengirim file laporan NotebookLM ke nomor owner
+yang bertanya (tidak bisa ke nomor lain); mengunggahnya ke NotebookLM tetap dikerjakan owner. `ASISTEN_AKSI=tidak`
+mengembalikan WhatsApp ke jawaban saja. Kalimat yang diawali kata perintah ("setuju ...", "tolak ...", "balas ...") tetap dijawab daftar perintah, bukan AI.
 
 **Laporan untuk NotebookLM:** file Markdown berisi ringkasan keuangan, cabang, menu, biaya, bahan, dan komplain.
 Unduh di web (menu Laporan, ada contoh perintah NotebookLM) atau ketik `laporan [harian|mingguan|bulan ini|bulanan|

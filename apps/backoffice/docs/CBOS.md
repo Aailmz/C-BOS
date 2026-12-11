@@ -55,7 +55,8 @@ Peran investor tidak dibuat.
 - **Tanya AI** di web: menjawab pertanyaan dari data, tidak bisa mengubah apa pun.
 - **Asisten owner** di WhatsApp pusat: konsultan yang sama, dengan tool untuk membaca data rinci dan mengusulkan
   tindakan (setuju atau tolak biaya, balas dan tutup komplain). Tindakan baru jalan kalau owner membalas `ya <kode>`;
-  AI tidak pernah mengubah data sendiri.
+  AI tidak pernah mengubah data sendiri. Ia juga punya modul keahlian (akuntansi, marketing, bisnis, laporan) dan bisa
+  mengirim file laporan NotebookLM ke owner; hasil analisisnya laporan manajemen, bukan laporan keuangan atau pajak resmi.
 - **Laporan untuk NotebookLM**: file ringkasan harian, mingguan, bulanan, dan triwulan, dikirim otomatis ke pusat.
   Mengunggah ke NotebookLM dan membuat videonya dikerjakan manual.
 

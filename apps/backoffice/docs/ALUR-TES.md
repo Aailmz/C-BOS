@@ -219,6 +219,8 @@ flowchart LR
 - [ ] Asisten di WhatsApp pusat: "tolong setujui biaya 1" membalas dengan pesan 🔔 Usulan beserta `ya <kode>`, dan biayanya masih menunggu
 - [ ] Balas `ya <kode>` dari nomor pusat yang sama: biaya disetujui. `batal <kode>`, kode kedaluwarsa (10 menit), atau nomor lain: tidak ada yang berubah
 - [ ] Biaya di atas `ASISTEN_AMBANG_BIAYA` ditolak asisten dan disuruh memakai `setuju <no>`
+- [ ] "Kirimkan laporan bulan ini ke aku": file `.md` datang ke nomor pusat itu saja, dan asisten tidak mengaku sudah mengunggahnya ke NotebookLM
+- [ ] "Food cost kita sehat nggak?": jawabannya memakai angka dari data, menyebut kisaran umum sebagai pandangan umum, dan menyebut kalau resep masih contoh
 
 ## Yang tidak bisa dites di simulator
 
