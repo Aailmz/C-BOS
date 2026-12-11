@@ -9,12 +9,14 @@
   "exports": {
     "./nomor": "./src/nomor.js",
     "./bridge": "./src/bridge.js",
-    "./qris": "./src/qris.js"
+    "./qris": "./src/qris.js",
+    "./backup": "./src/backup.js"
   },
   "scripts": {
     "test": "node --test"
   },
   "dependencies": {
+    "better-sqlite3": "13.1.1",
     "jpeg-js": "0.4.4",
     "jsqr": "1.4.0",
     "pngjs": "7.0.0",
