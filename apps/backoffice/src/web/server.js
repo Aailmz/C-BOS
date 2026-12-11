@@ -17,6 +17,7 @@ const { buatBiaya } = require('../biaya');
 const { LABEL_STATUS } = require('../toko');
 const { buatLLM } = require('../agen/llm');
 const { buatKonsul, MAKS_PERTANYAAN } = require('../konsul');
+const { HEADER_RAHASIA, JALUR, sama } = require('@cbos/shared/bridge');
 
 const SKRIP_KONSUL = fs.readFileSync(path.join(__dirname, 'klien', 'konsul.js'));
 
@@ -54,8 +55,6 @@ function pisahMultipart(badan, batas) {
 }
 
 const acak = () => crypto.randomBytes(32).toString('hex');
-const sidik = (x) => crypto.createHash('sha256').update(String(x)).digest();
-const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
 
 function buatWeb({
   toko, pusat, dataOutlet, config, statusWa = () => true, sumber = null, app = null, onBridgeOutbox = null,
@@ -670,7 +669,7 @@ function buatWeb({
       kirimJson(res, 429, { galat: 'Terlalu banyak percobaan' });
       return false;
     }
-    if (!sama(req.headers['x-bridge-secret'] || '', config.bridge.secret)) {
+    if (!sama(req.headers[HEADER_RAHASIA] || '', config.bridge.secret)) {
       gagalBridge.n = masihDikunci ? gagalBridge.n + 1 : 1;
       gagalBridge.sampai = Date.now() + KUNCI_MS;
       if (gagalBridge.n === MAKS_GAGAL_BRIDGE) {
@@ -728,8 +727,8 @@ function buatWeb({
 
   async function layani(req, res) {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/_bridge/masuk' && req.method === 'POST') return terimaBridgeMasuk(req, res);
-    if (url.pathname === '/_bridge/staf' && req.method === 'GET') return kirimStafBridge(req, res);
+    if (url.pathname === JALUR.masuk && req.method === 'POST') return terimaBridgeMasuk(req, res);
+    if (url.pathname === JALUR.staf && req.method === 'GET') return kirimStafBridge(req, res);
     if (url.pathname === '/login') return req.method === 'POST' ? masuk(req, res) : kirim(res, 200, tampilan.login(null, config.menu.merek));
 
     // Layar dapur dan kasir punya login sendiri (PIN outlet)

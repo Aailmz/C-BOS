@@ -7,7 +7,8 @@
     "node": ">=22"
   },
   "exports": {
-    "./nomor": "./src/nomor.js"
+    "./nomor": "./src/nomor.js",
+    "./bridge": "./src/bridge.js"
   },
   "scripts": {
     "test": "node --test"

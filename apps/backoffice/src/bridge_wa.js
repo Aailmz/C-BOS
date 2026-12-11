@@ -3,12 +3,13 @@
 const fs = require('fs');
 const path = require('path');
 const { AWALAN_CONTOH } = require('./config');
+const { HEADER_RAHASIA, JALUR } = require('@cbos/shared/bridge');
 
 const INTERVAL_CEK_MS = 15 * 1000;
 
 function buatBridgeWa({ url, secret, fetchImpl = fetch }) {
   const dasar = String(url || '').replace(/\/+$/, '');
-  const header = { 'x-bridge-secret': secret, 'content-type': 'application/json' };
+  const header = { [HEADER_RAHASIA]: secret, 'content-type': 'application/json' };
   let tersambung = false;
   let timer = null;
 
@@ -22,8 +23,8 @@ function buatBridgeWa({ url, secret, fetchImpl = fetch }) {
 
   async function cekStatus() {
     try {
-      const res = await fetchImpl(`${dasar}/status`, {
-        headers: { 'x-bridge-secret': secret },
+      const res = await fetchImpl(`${dasar}${JALUR.status}`, {
+        headers: { [HEADER_RAHASIA]: secret },
         signal: AbortSignal.timeout(4000),
       });
       if (!res.ok) {
@@ -68,7 +69,7 @@ function buatBridgeWa({ url, secret, fetchImpl = fetch }) {
       // Laporan .md dikirim sebagai dokumen oleh bot pemesanan, dengan nama file ini
       body.namaFile = path.basename(baris.gambar);
     }
-    const res = await fetchImpl(`${dasar}/kirim`, {
+    const res = await fetchImpl(`${dasar}${JALUR.kirim}`, {
       method: 'POST',
       headers: header,
       body: JSON.stringify(body),

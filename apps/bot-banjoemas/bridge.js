@@ -1,10 +1,10 @@
 // Bridge HTTP lokal (127.0.0.1) supaya back office (cbos-banjoemas) memakai 1 nomor WhatsApp yang sama dengan Kang Bawor,
 // tanpa perlu membuka sesi Baileys kedua. Semua endpoint dilindungi token rahasia di header x-bridge-secret.
 const http = require('http');
-const crypto = require('crypto');
 const path = require('path');
-// Bentuk nomor yang sama dengan back office (@cbos/shared), supaya pemilahan peran lewat bridge cocok
+// Nomor, header, dan jalur dipakai bersama back office (@cbos/shared), supaya kedua sisi bridge selalu cocok
 const { nomorDigit } = require('@cbos/shared/nomor');
+const { HEADER_RAHASIA, JALUR, sama } = require('@cbos/shared/bridge');
 
 const MAKS_BODY = 15 * 1024 * 1024;
 const MIME_DOKUMEN = { '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.pdf': 'application/pdf' };
@@ -22,8 +22,6 @@ function kontenMedia(buf, ext, teks = '', namaFile = '') {
     caption: teks || undefined,
   };
 }
-const sidik = (x) => crypto.createHash('sha256').update(String(x || '')).digest();
-const sama = (a, b) => crypto.timingSafeEqual(sidik(a), sidik(b));
 
 function kirimJson(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -54,16 +52,16 @@ function buatServerBridge({ secret, getStatusWa, kirimPesan, kirimMedia }) {
   return http.createServer(async (req, res) => {
     const asal = req.socket.remoteAddress || '';
     const lokal = /^(::1|127\.|::ffff:127\.)/.test(asal);
-    if (!lokal || !secret || !sama(req.headers['x-bridge-secret'] || '', secret)) {
+    if (!lokal || !secret || !sama(req.headers[HEADER_RAHASIA] || '', secret)) {
       return kirimJson(res, 403, { galat: 'Ditolak' });
     }
 
     const url = new URL(req.url, 'http://127.0.0.1');
-    if (req.method === 'GET' && url.pathname === '/status') {
+    if (req.method === 'GET' && url.pathname === JALUR.status) {
       return kirimJson(res, 200, { tersambung: !!getStatusWa() });
     }
 
-    if (req.method === 'POST' && url.pathname === '/kirim') {
+    if (req.method === 'POST' && url.pathname === JALUR.kirim) {
       if (!getStatusWa()) return kirimJson(res, 503, { galat: 'WhatsApp belum tersambung' });
       const body = await bacaJson(req);
       if (!body || !body.tujuan) return kirimJson(res, 400, { galat: 'Data kirim tidak valid' });
@@ -121,8 +119,8 @@ const alasanStatus = (status) => ALASAN_STATUS[status] || `HTTP ${status}`;
 // Daftar nomor manager & pusat di back office. Melempar error kalau tidak bisa diambil
 // (back office mati, secret beda, atau back office versi lama yang belum punya endpoint ini).
 async function ambilStafBackOffice({ url, secret, fetchImpl = fetch }) {
-  const res = await fetchImpl(`${String(url).replace(/\/+$/, '')}/_bridge/staf`, {
-    headers: { 'x-bridge-secret': secret },
+  const res = await fetchImpl(`${String(url).replace(/\/+$/, '')}${JALUR.staf}`, {
+    headers: { [HEADER_RAHASIA]: secret },
     redirect: 'manual',
     signal: AbortSignal.timeout(2500),
   });
@@ -144,8 +142,8 @@ async function ambilNomorBackOffice(opsi) {
 async function teruskanKeBackOffice({ url, secret, pesan, unduhFoto = null, fetchImpl = fetch }) {
   const hasil = (ditangani, gagal = false) => ({ ditangani, gagal });
   if (!url || !secret) return hasil(false);
-  const endpoint = `${String(url).replace(/\/+$/, '')}/_bridge/masuk`;
-  const headers = { 'x-bridge-secret': secret, 'content-type': 'application/json' };
+  const endpoint = `${String(url).replace(/\/+$/, '')}${JALUR.masuk}`;
+  const headers = { [HEADER_RAHASIA]: secret, 'content-type': 'application/json' };
   const dasar = {
     id: pesan.id || `wa_${Date.now()}`,
     jid: pesan.jid,
