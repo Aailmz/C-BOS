@@ -1,6 +1,8 @@
 # Menjalankan di VPS (berdampingan dengan bot lain, pakai PM2)
 
-Roscik punya folder, `.env`, database, sesi WhatsApp, dan proses PM2 sendiri, jadi tidak menyentuh bot lain.
+Roscik punya `.env`, database, sesi WhatsApp, dan proses PM2 sendiri, jadi tidak menyentuh bot lain. Kodenya ada di
+`apps/backoffice` pada repo C-BOS (folder `~/cbos`). Urutan umum pasang, pembaruan, dan pindah dari clone lama ada di
+[PASANG-VPS.md](../../../docs/PASANG-VPS.md); halaman ini khusus Roscik dan HTTPS.
 
 ## 0. Periksa VPS dulu
 
@@ -13,7 +15,7 @@ sudo ss -tlnp | grep -E ':80 |:443 |:3100 '
 ```
 
 Kalau Node di bawah 22, **jangan langsung upgrade global**, karena bot lain ikut kena. Pasang versi 22 terpisah dengan
-`nvm install 22`, lalu isi `interpreter` di `ecosystem.config.js` dengan hasil `nvm which 22` dan jalankan `npm ci`
+`nvm install 22`, lalu isi `interpreter` di `ecosystem.config.js` (akar repo) dengan hasil `nvm which 22` dan jalankan `npm ci`
 dengan Node yang sama. Kalau port 3100 sudah dipakai, pilih port lain di `WEB_PORT`.
 
 ## 1. Ambil kode
@@ -23,10 +25,11 @@ Repo privat, jadi VPS butuh akses. Cara paling sempit adalah *deploy key* (hanya
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/roscik_deploy -N ""
 cat ~/.ssh/roscik_deploy.pub     # tempel di GitHub: repo > Settings > Deploy keys (tanpa write access)
-GIT_SSH_COMMAND="ssh -i ~/.ssh/roscik_deploy" git clone git@github.com:Aailmz/Roscik-PoS.git ~/roscik-bot
-cd ~/roscik-bot
+GIT_SSH_COMMAND="ssh -i ~/.ssh/roscik_deploy" git clone <URL-repo-cbos> ~/cbos
+cd ~/cbos
 git config core.sshCommand "ssh -i ~/.ssh/roscik_deploy"
 npm ci --omit=dev
+cd apps/backoffice
 ```
 
 ## 2. Isi rahasia (langsung di VPS, jangan lewat git atau chat)
@@ -45,7 +48,7 @@ Repo berisi **QR contoh** (`data/qr/CTH*.png`, bukan rekening Roscik) hanya untu
 sungguhan, dan ganti sebelum dipakai customer. QR asli tidak ikut git, dikirim dari laptop:
 
 ```bash
-scp data/qr/CTH1.png user@IP_VPS:~/roscik-bot/data/qr/
+scp data/qr/CTH1.png user@IP_VPS:~/cbos/apps/backoffice/data/qr/
 ```
 
 Cek AI sebelum bot dinyalakan:
@@ -63,7 +66,9 @@ baris kasir `BEDA`, pertimbangkan model lain. Model harus mendukung *tool callin
 Matikan dulu bot Roscik di laptop. Satu nomor hanya boleh dipakai satu bot.
 
 ```bash
-pm2 start ecosystem.config.js
+cd ~/cbos
+export NAMA_PM2_BACKOFFICE=roscik-bot      # taruh juga di ~/.profile, supaya npm run perbarui memakai nama yang sama
+pm2 start ecosystem.config.js --only roscik-bot
 pm2 logs roscik-bot --raw        # scan QR dengan nomor tes, lalu Ctrl+C
 pm2 save
 ```
@@ -157,7 +162,7 @@ crontab -e
 ```
 
 ```
-0 16 * * * cd /home/USER/roscik-bot && /usr/bin/env node alat/backup.js >> runtime/backup.log 2>&1
+0 16 * * * cd /home/USER/cbos/apps/backoffice && /usr/bin/env node alat/backup.js >> runtime/backup.log 2>&1
 ```
 
 Jam cron mengikuti jam server (cek dengan `date`; kalau UTC, `0 16` berarti 23.00 WIB). Kalau Node dipasang lewat nvm,
@@ -166,7 +171,7 @@ ganti `/usr/bin/env node` dengan jalur lengkap dari `which node`.
 Salinan di VPS yang sama tidak menolong kalau VPS-nya hilang. Ambil berkala dari laptop:
 
 ```bash
-scp "user@IP_VPS:~/roscik-bot/runtime/backup/*.db" ./backup-roscik/
+scp "user@IP_VPS:~/cbos/apps/backoffice/runtime/backup/*.db" ./backup-roscik/
 ```
 
 Database berisi nama dan nomor customer, jadi simpan di tempat tertutup.
@@ -174,11 +179,12 @@ Database berisi nama dan nomor customer, jadi simpan di tempat tertutup.
 ## 6. Memperbarui
 
 ```bash
-cd ~/roscik-bot
-git pull
-npm ci --omit=dev
-pm2 restart roscik-bot
+cd ~/cbos
+npm run perbarui
 ```
+
+Backup database dulu, ambil kode, pasang dependensi hanya kalau berubah, lalu nyalakan ulang dan pastikan prosesnya
+stabil. Cara kembali ke versi sebelumnya ada di [PASANG-VPS.md](../../../docs/PASANG-VPS.md).
 
 ## Kalau ada masalah
 

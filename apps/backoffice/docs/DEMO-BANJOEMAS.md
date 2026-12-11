@@ -5,39 +5,32 @@ pesanan sungguhan dan tanpa menyentuh database yang dipakai bot.
 
 ```mermaid
 flowchart LR
-    A["data_demo.js<br/>(harga-petani-pos)"] --> B[("resto-bot-demo.db<br/>penjualan Kang Bawor")]
-    B -->|ditarik| C["npm run demo-banjoemas<br/>(roscik-bot)"]
+    A["data_demo.js<br/>(apps/bot-banjoemas)"] --> B[("resto-bot-demo.db<br/>penjualan Kang Bawor")]
+    B -->|ditarik| C["npm run demo-banjoemas<br/>(apps/backoffice)"]
     C --> D[("runtime/banjoemas-demo.db<br/>+ resep, stok, biaya")]
     D --> E["npm run banjoemas-web<br/>web + simulator WhatsApp"]
 ```
 
 ## Langkah (PowerShell)
 
-1. Penjualan Kang Bawor, 30 hari terakhir sampai sekarang:
+Dari akar repo, sekali jalan (butuh `npm install` sekali dan `apps/bot-banjoemas/data_menu/`):
 
 ```powershell
-cd "D:\TUGAS 3.0\Harga Petani\harga-petani-pos"
-npm run demo-isi
+cd "D:\TUGAS 3.0\Harga Petani\cbos"
+npm run demo
 ```
 
-2. Back office Banjoemas: menarik penjualan itu, lalu mengisi resep, stok, dan biaya:
+Itu gabungan tiga langkah berikut, yang juga bisa dijalankan satu per satu:
 
-```powershell
-cd "D:\TUGAS 3.0\Harga Petani\roscik-bot"
-npm run demo-banjoemas
-```
-
-3. Jalankan webnya (sekaligus simulator WhatsApp di terminal yang sama):
-
-```powershell
-npm run banjoemas-web
-```
+1. Penjualan Kang Bawor, 30 hari terakhir sampai sekarang: `npm run demo-isi -w @cbos/bot-banjoemas`
+2. Back office Banjoemas menarik penjualan itu, lalu mengisi resep, stok, dan biaya: `npm run demo-banjoemas -w @cbos/backoffice`
+3. Webnya, sekaligus simulator WhatsApp di terminal yang sama: `npm run banjoemas-web -w @cbos/backoffice`
 
 Buka `http://localhost:3100`, password `demo-roscik-123`. Berhenti dengan `/keluar` di terminal itu.
 
 ## Tanya AI
 
-Tombol Tanya AI (pojok kanan bawah web) dan obrolan WhatsApp pusat butuh key AI. Buat berkas `.env` di folder roscik-bot
+Tombol Tanya AI (pojok kanan bawah web) dan obrolan WhatsApp pusat butuh key AI. Buat berkas `.env` di `apps/backoffice`
 (contoh: `.env.example`) dan isi minimal:
 
 ```
@@ -73,8 +66,8 @@ sebelum laba dan modal dipercaya.
 
 ## Mengulang dan mengubah
 
-- Jalankan ulang langkah 1 dan 2 kapan saja; database demo dibuat dari nol dan tanggalnya ikut maju sampai hari ini.
-- `node data_demo.js --hari=45 --benih=3` di folder harga-petani-pos: lebih panjang, atau pola acak lain
+- Jalankan ulang `npm run demo-data` kapan saja; database demo dibuat dari nol dan tanggalnya ikut maju sampai hari ini.
+- `node data_demo.js --hari=45 --benih=3` di folder `apps/bot-banjoemas`: lebih panjang, atau pola acak lain
   (benih sama menghasilkan data yang sama).
 - Sumber lain: `npm run demo-banjoemas -- --sumber=D:\lain.db`.
 - Hanya `resto-bot-demo.db` dan `runtime/banjoemas-demo.db` yang ditulis. `resto-bot.db` dan `runtime/roscik.db`

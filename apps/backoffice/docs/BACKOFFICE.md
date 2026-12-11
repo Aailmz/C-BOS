@@ -1,8 +1,8 @@
 # Back office saja (mode kantor)
 
-Untuk resto yang pemesanannya sudah ditangani bot lain (mis. bot dine-in dengan skema Kang Bawor). Kodenya sama
-dengan bot ini, tetapi **dipasang terpisah**: folder, `.env`, database, nomor WhatsApp, web, dan proses PM2 sendiri.
-Data antar resto tidak bercampur.
+Untuk resto yang pemesanannya sudah ditangani bot lain (mis. bot dine-in dengan skema Kang Bawor). Kodenya ada di
+`apps/backoffice` pada repo C-BOS, di samping bot di `apps/bot-banjoemas`, tetapi **dijalankan terpisah**: `.env`,
+database, web, dan proses PM2 sendiri. Data antar resto tidak bercampur.
 
 ```mermaid
 flowchart LR
@@ -60,8 +60,9 @@ versi itu dipasang tidak muncul. Bot pemesanan yang lebih lama tetap bisa dipaka
 ## Coba di laptop
 
 ```powershell
-node alat/impor_menu.js "..\harga-petani-pos" data-banjoemas BNJ
-$env:DATA_DIR="data-banjoemas"; $env:MODE="kantor"; $env:SUMBER_PENJUALAN="..\harga-petani-pos\resto-bot.db"
+cd apps\backoffice
+node alat/impor_menu.js "..\bot-banjoemas" data-banjoemas BNJ
+$env:DATA_DIR="data-banjoemas"; $env:MODE="kantor"; $env:SUMBER_PENJUALAN="..\bot-banjoemas\resto-bot.db"
 node src/sim.js --web
 ```
 
@@ -70,20 +71,20 @@ Sesudah selesai, tutup terminal itu supaya pengaturan tadi tidak terbawa.
 
 ## Pasang di VPS
 
-Sama dengan [DEPLOY.md](DEPLOY.md) (periksa RAM dulu, ambil kode, HTTPS, backup), dengan beda berikut. Contoh untuk
-Banjoemas; ganti `/jalur/bot-pemesanan` dengan folder bot yang sedang jalan.
+Langkahnya ada di [PASANG-VPS.md](../../../docs/PASANG-VPS.md) (pasang pertama, pembaruan, pindah dari clone lama);
+HTTPS dan reverse proxy di [DEPLOY.md](DEPLOY.md). Bot pemesanan dan back office satu repo dan satu folder, jadi
+bot-nya ada di `../bot-banjoemas`. Ringkasnya:
 
 ```bash
-git clone git@github.com:Aailmz/Roscik-PoS.git ~/cbos-banjoemas
-cd ~/cbos-banjoemas && npm ci --omit=dev
-node alat/impor_menu.js /jalur/bot-pemesanan data-banjoemas BNJ
+cd ~/cbos/apps/backoffice
+node alat/impor_menu.js ../bot-banjoemas data-banjoemas BNJ
 cp .env.example .env && chmod 600 .env && nano .env
 ```
 
 ```
 MODE=kantor
 DATA_DIR=data-banjoemas
-SUMBER_PENJUALAN=/jalur/bot-pemesanan/resto-bot.db
+SUMBER_PENJUALAN=../bot-banjoemas/resto-bot.db
 KASIR=BNJ:08xxxxxxxxxx
 PUSAT=08xxxxxxxxxx
 WEB_PASSWORD=...
@@ -94,7 +95,7 @@ JAM_TUTUP=23:59
 ```
 
 ```bash
-NAMA_PM2=cbos-banjoemas pm2 start ecosystem.config.js
+cd ~/cbos && pm2 start ecosystem.config.js --only cbos-banjoemas
 pm2 logs cbos-banjoemas --raw    # tanpa bridge: scan QR dengan nomor internal, lalu Ctrl+C
 pm2 save
 ```

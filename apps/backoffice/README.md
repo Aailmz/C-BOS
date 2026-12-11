@@ -13,7 +13,7 @@ Back office untuk resto lain yang sudah punya bot pemesanan: [docs/BACKOFFICE.md
 Butuh Node.js 22 ke atas.
 
 ```bash
-npm install
+npm install          # sekali, dari akar repo C-BOS; perintah berikut dijalankan di folder apps/backoffice
 npm test        # semua tes otomatis
 npm run sim     # coba semua alur di terminal, tanpa WhatsApp
 npm run sim -- --web   # sama, plus web pusat di http://localhost:3100

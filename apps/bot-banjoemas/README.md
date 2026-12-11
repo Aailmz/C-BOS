@@ -1,26 +1,30 @@
 # Kang Bawor
 
 Bot WhatsApp pemesanan dine-in. Customer memesan dan membayar lewat chat; kasir dan dapur mengonfirmasi lewat
-WhatsApp. Back office C-BOS (repo Roscik-PoS dengan `MODE=kantor`) dipasang terpisah dan menarik penjualan dari
-database bot ini.
+WhatsApp. Back office C-BOS (`apps/backoffice` di repo yang sama, `MODE=kantor`) berjalan sebagai proses terpisah dan menarik
+penjualan dari database bot ini.
 
 ## Pasang di VPS
+
+Satu repo (C-BOS) berisi bot ini dan back office; panduan lengkap, termasuk pembaruan dan pindah dari clone lama, ada di
+[docs/PASANG-VPS.md](../../docs/PASANG-VPS.md). Bagian bot saja:
 
 Butuh Node 22, PM2, dan satu nomor WhatsApp untuk bot. Folder `data_menu/` (menu, info resto, halaman menu) tidak ikut
 git: salin dari laptop. Yang tidak ada di sana diambil dari `data_default/`.
 
 ```bash
-git clone https://github.com/Aailmz/HargaPetani-PoS.git ~/kang-bawor
-cd ~/kang-bawor && npm ci
+git clone <URL-repo-cbos> ~/cbos
+cd ~/cbos && npm ci --omit=dev
+cd apps/bot-banjoemas
 cp .env.example .env && chmod 600 .env && nano .env
 node seed.js                          # isi menu dari data_menu/menu.json
-pm2 start index.js --name kang-bawor
+cd ~/cbos && pm2 start ecosystem.config.js --only kang-bawor
 pm2 logs kang-bawor --raw             # scan QR, atau ketik kode pairing kalau PAIRING_NUMBER diisi; lalu Ctrl+C
 pm2 save
 ```
 
-Contoh di sini memakai folder `~/kang-bawor` dan nama PM2 `kang-bawor`; ganti dengan yang dipakai di VPS. Sesudah
-`data_menu/menu.json` berubah, jalankan lagi `node seed.js` lalu `pm2 restart kang-bawor`.
+Proses PM2 bernama `kang-bawor` dan dijalankan dari folder bot ini (diatur di `ecosystem.config.js` di akar repo).
+Sesudah `data_menu/menu.json` berubah, jalankan lagi `node seed.js` di folder ini lalu `pm2 restart kang-bawor`.
 
 ## Isi `.env`
 
@@ -97,7 +101,7 @@ crontab -e
 ```
 
 ```
-0 21 * * * cd /home/USER/kang-bawor && /usr/bin/env node backup.js >> backup/backup.log 2>&1
+0 21 * * * cd /home/USER/cbos/apps/bot-banjoemas && /usr/bin/env node backup.js >> backup/backup.log 2>&1
 ```
 
 Jam cron mengikuti jam server (cek dengan `date`; kalau UTC, `0 21` berarti 04.00 WIB). Kalau Node dipasang lewat nvm,
@@ -106,7 +110,7 @@ ganti `/usr/bin/env node` dengan jalur lengkap dari `which node`.
 Salinan di VPS yang sama tidak menolong kalau VPS-nya hilang. Ambil berkala dari laptop:
 
 ```bash
-scp "user@IP_VPS:~/kang-bawor/backup/*.db" ./backup-kang-bawor/
+scp "user@IP_VPS:~/cbos/apps/bot-banjoemas/backup/*.db" ./backup-kang-bawor/
 ```
 
 Database berisi nomor WhatsApp dan riwayat chat customer, jadi simpan di tempat tertutup.
@@ -114,6 +118,7 @@ Database berisi nomor WhatsApp dan riwayat chat customer, jadi simpan di tempat 
 ### Mengembalikan dari backup
 
 ```bash
+cd ~/cbos/apps/bot-banjoemas
 pm2 stop kang-bawor
 mkdir -p ~/kang-bawor-lama && mv resto-bot.db* ~/kang-bawor-lama/   # database lama beserta -wal dan -shm
 cp backup/resto-bot-YYYY-MM-DD.db resto-bot.db
@@ -126,14 +131,12 @@ File `-wal` dan `-shm` lama jangan ikut tertinggal di samping database hasil res
 ## Memperbarui
 
 ```bash
-cd ~/kang-bawor
-git pull
-npm ci
-pm2 restart kang-bawor
+cd ~/cbos
+npm run perbarui
 ```
 
-`package-lock.json` sekarang ikut git. Kalau di VPS sudah ada `package-lock.json` yang tidak ikut git, `git pull` akan
-menolak menimpanya: pindahkan dulu (`mv package-lock.json ~/package-lock.lama.json`), lalu ulangi.
+Backup database dulu, ambil kode, pasang dependensi hanya kalau berubah, nyalakan ulang back office lalu bot, dan
+pastikan keduanya stabil. Kembali ke versi sebelumnya: [docs/PASANG-VPS.md](../../docs/PASANG-VPS.md).
 
 Bot sengaja keluar kalau ada galat yang tidak tertangani, supaya PM2 menyalakannya lagi dalam keadaan bersih. Jadi
 jalankan selalu lewat PM2, dan lihat sebabnya di `pm2 logs kang-bawor`.
@@ -150,7 +153,7 @@ Hasilnya `resto-bot-demo.db`, database terpisah berisi 30 hari terakhir (sekitar
 refund, dan beberapa tunggakan). `resto-bot.db` yang asli tidak tersentuh, dan skrip menolak menimpanya. Pilihan:
 `--hari=45`, `--benih=3` (pola acak lain), `--keluaran=D:\demo.db`. Nomor pelanggan contoh berawalan `62800`.
 
-Database ini dibaca back office Banjoemas (roscik-bot, `docs/DEMO-BANJOEMAS.md`). **Jangan menjalankan bot yang tersambung
+Database ini dibaca back office Banjoemas (`apps/backoffice`, [DEMO-BANJOEMAS.md](../backoffice/docs/DEMO-BANJOEMAS.md)). **Jangan menjalankan bot yang tersambung
 ke WhatsApp asli di atasnya**: pengingat dan laporannya bisa terkirim ke nomor sungguhan.
 
 ## Tes

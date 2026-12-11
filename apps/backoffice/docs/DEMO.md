@@ -5,14 +5,13 @@
 Jalankan beberapa jam sebelum presentasi, sesudah ada jam makan, supaya tab "Hari ini" ada isinya.
 
 ```bash
-cd ~/Roscik-PoS
-git pull
+cd ~/cbos && npm run perbarui         # nama proses roscik-bot: lihat DEPLOY.md bagian 3
 pm2 stop roscik-bot
-npm run demo-isi -- --ya --manager=08XXXXXXXXXX:GDL   # nomor HP manager untuk demo WA
+npm run demo-isi -w @cbos/backoffice -- --ya --manager=08XXXXXXXXXX:GDL   # nomor HP manager untuk demo WA
 pm2 start roscik-bot
 ```
 
-- Database lama dicadangkan ke `runtime/backup/sebelum-demo-*.db`, lalu **dihapus** dan diisi data contoh.
+- Database lama dicadangkan ke `apps/backoffice/runtime/backup/sebelum-demo-*.db`, lalu **dihapus** dan diisi data contoh.
 - Nomor kasir yang sudah terdaftar ikut dipindahkan ke cabang contoh; keluarannya menyebutkan siapa ke cabang mana.
 - Nomor berawalan `62800` adalah contoh. Bot tidak pernah mengirim apa pun ke nomor itu.
 - Semua halaman diberi label "Data contoh".
@@ -58,6 +57,6 @@ Alamat cabang dari Google, koordinatnya perkiraan, nama manager fiktif.
 
 ```bash
 pm2 stop roscik-bot
-npm run demo-isi -- --kosongkan --ya
+npm run demo-isi -w @cbos/backoffice -- --kosongkan --ya
 pm2 start roscik-bot
 ```
