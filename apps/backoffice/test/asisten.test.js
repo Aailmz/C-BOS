@@ -5,6 +5,7 @@ const { muatConfig } = require('../src/config');
 const { buatBiaya } = require('../src/biaya');
 const { buat, jid, PUSAT } = require('./bantu');
 
+const DATA_ASLI = require('path').join(__dirname, '..', 'data');
 const PUSAT2 = jid('628333000002');
 const CUSTOMER = jid('628111000009');
 const DUA_PUSAT = { PUSAT: '08333000001,08333000002' };
@@ -185,8 +186,8 @@ test('batas usulan menunggu, usulan kembar tidak menumpuk, dan batas tindakan 24
 test('daftar tool: baca dan usul saja, tidak ada yang mengubah data restoran', async () => {
   const w = await siapkan({ llm: skrip(jawab('Oke.')) });
   const nama = w.app.asisten.alat.definisi.map((d) => d.function.name);
-  assert.deepEqual(nama, ['daftar_cabang', 'penjualan', 'menu_terlaris', 'keuangan', 'stok_menipis', 'biaya_menunggu', 'komplain_terbuka',
-    'usul_putuskan_biaya', 'usul_balas_komplain', 'usul_tutup_komplain']);
+  assert.deepEqual(nama, ['daftar_cabang', 'keahlian', 'penjualan', 'menu_terlaris', 'keuangan', 'kirim_laporan', 'stok_menipis', 'biaya_menunggu',
+    'komplain_terbuka', 'usul_putuskan_biaya', 'usul_balas_komplain', 'usul_tutup_komplain']);
   assert.deepEqual(w.app.asisten.alat.namaUsul, ['usul_putuskan_biaya', 'usul_balas_komplain', 'usul_tutup_komplain']);
 
   const jalan = (n, a) => w.app.asisten.alat.jalankan(n, a, { jid: PUSAT, konfirmasi: [] });
@@ -270,4 +271,59 @@ test('bridge: "ya <kode>" dari pusat yang merangkap kasir bot pemesanan tetap sa
   assert.equal(bridge(`ya ${kode}`), true);
   assert.equal(bridge('ya ABCD'), false, 'kode yang tidak ada bukan urusan back office');
   assert.equal(bridge('ya'), false);
+});
+
+test('modul keahlian: empat topik terbaca, disebut di prompt, dan hanya topik yang ada yang bisa dibuka', async () => {
+  const llm = skrip(jawab('Halo.'));
+  const w = await siapkan({ llm });
+  const jalan = (n, a) => w.app.asisten.alat.jalankan(n, a, { jid: PUSAT, konfirmasi: [] });
+
+  const teks = {};
+  for (const topik of ['akuntansi', 'marketing', 'bisnis', 'laporan']) {
+    const h = jalan('keahlian', { topik });
+    assert.equal(h.sukses, true);
+    assert.match(h.pedoman, /^# Keahlian: /);
+    assert.ok(h.pedoman.length > 1000, `${topik} cukup berisi`);
+    assert.match(h.catatan, /bukan data restoran/);
+    teks[topik] = h.pedoman;
+  }
+  assert.match(teks.akuntansi, /bukan laporan keuangan atau pelaporan pajak resmi/);
+  assert.match(teks.marketing, /d dibagi \(m - d\)/);
+  assert.match(teks.bisnis, /Membuka cabang baru/);
+  assert.match(teks.laporan, /jangan bilang sudah/);
+
+  const ditolak = jalan('keahlian', { topik: '../../.env' });
+  assert.equal(ditolak.sukses, false);
+  assert.match(ditolak.pesan, /akuntansi, marketing, bisnis, laporan/);
+  const definisi = w.app.asisten.alat.definisi.find((d) => d.function.name === 'keahlian');
+  assert.deepEqual(definisi.function.parameters.properties.topik.enum, ['akuntansi', 'marketing', 'bisnis', 'laporan']);
+
+  await w.kirim(PUSAT, 'halo');
+  const sistem = llm.masuk[0].messages[0].content;
+  assert.match(sistem, /modul keahlian lewat tool keahlian: akuntansi \(.*\); marketing \(.*\); bisnis \(.*\); laporan \(/);
+  assert.match(sistem, /kirim_laporan mengirim file ke WhatsApp owner sendiri/);
+});
+
+test('kirim_laporan: file hanya ke owner yang bertanya, dan tanpa data tidak mengirim apa pun', async () => {
+  const llm = skrip(panggil('kirim_laporan', { jenis: 'harian' }), jawab('Sudah kukirim filenya ya, tinggal kamu unggah ke NotebookLM.'));
+  const w = await siapkan({ llm, dirData: DATA_ASLI });
+  const lampiran = (tujuan) => w.db.prepare("SELECT teks, gambar FROM outbox WHERE tujuan = ? AND gambar LIKE '%.md'").all(tujuan);
+  const jalan = (n, a, jidPemanggil = PUSAT) => w.app.asisten.alat.jalankan(n, a, { jid: jidPemanggil, konfirmasi: [] });
+
+  assert.equal(jalan('kirim_laporan', { jenis: 'harian' }).sukses, false, 'belum ada penjualan');
+  assert.match(jalan('kirim_laporan', { jenis: 'harian' }).pesan, /Belum ada data/);
+  assert.equal(jalan('kirim_laporan', { jenis: 'tahunan' }).sukses, false);
+  assert.equal(lampiran(PUSAT).length, 0);
+
+  const toko = w.app.toko;
+  const p = toko.buatPesanan({ outlet: 'CTH1', jid: 'kasir', nama: 'Rahasia', jam: '12:00', keranjang: [{ id: 'M2', qty: 10, pilihan: [] }], metode: 'TUNAI' });
+  toko.ubahStatus(p.id, ['MENUNGGU_BAYAR'], 'DIPROSES', { lunas_at: toko.iso() });
+
+  assert.match(await w.kirim(PUSAT, 'kirimkan laporan hari ini ke aku'), /Sudah kukirim filenya/, 'kata "kukirim" bukan klaim palsu kalau filenya memang terkirim');
+  assert.equal(lampiran(PUSAT).length, 1);
+  assert.match(lampiran(PUSAT)[0].gambar, /\.md$/);
+  assert.equal(lampiran(PUSAT2).length, 0, 'tidak ke nomor lain');
+
+  const definisi = w.app.asisten.alat.definisi.find((d) => d.function.name === 'kirim_laporan');
+  assert.deepEqual(Object.keys(definisi.function.parameters.properties), ['jenis'], 'tidak ada parameter tujuan');
 });

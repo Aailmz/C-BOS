@@ -4,15 +4,16 @@
 const { buatAksi } = require('./aksi');
 const { buatUsulan } = require('./usulan');
 const { buatAlat } = require('./alat');
+const { muatKeahlian } = require('./keahlian');
 
 const MAKS_PUTARAN = 6;
 const MAKS_TOOL_PER_PUTARAN = 6;
 
 // Klaim orang pertama bahwa tindakan sudah dijalankan. Selalu salah: AI hanya mengusulkan.
 const KLAIM_SELESAI = [
-  /\b(?:sudah|udah|telah)\s+(?:aku|ku)\s*(?:setujui|tolak|balas|tutup|selesaikan|kirim)/i,
-  /\baku\s+(?:sudah|udah)\s+(?:setujui|tolak|balas|tutup|selesaikan|kirim)/i,
-  /\b(?:kusetujui|kutolak|kubalas|kututup|kuselesaikan|kukirim\w*)\b/i,
+  /\b(?:sudah|udah|telah)\s+(?:aku|ku)\s*(?:setujui|tolak|balas|tutup|selesaikan)/i,
+  /\baku\s+(?:sudah|udah)\s+(?:setujui|tolak|balas|tutup|selesaikan)/i,
+  /\b(?:kusetujui|kutolak|kubalas|kututup|kuselesaikan)\b/i,
 ];
 const mengakuSelesai = (jawaban) => KLAIM_SELESAI.some((re) => re.test(jawaban));
 const KOREKSI = '[KOREKSI SISTEM, bukan dari owner] Balasanmu mengaku sudah menjalankan tindakan, padahal kamu hanya bisa mengusulkan dan owner yang menjalankannya. Tulis ulang: bilang sudah kamu ajukan dan tinggal menunggu konfirmasi owner, atau jelaskan bahwa kamu tidak bisa melakukannya.';
@@ -26,8 +27,9 @@ const gagal = (pesan) => ({ sukses: false, pesan });
 function buatAsisten({ toko, pusat, konsul, llm }) {
   const { config } = toko;
   const usulan = buatUsulan(toko, buatAksi({ toko, pusat }));
-  const alat = buatAlat({ toko, konsul, usulan });
-  const profil = { nama: config.asisten.nama };
+  const keahlian = muatKeahlian();
+  const alat = buatAlat({ toko, konsul, usulan, keahlian });
+  const profil = { nama: config.asisten.nama, keahlian: keahlian.daftar };
 
   function jalankanTool(panggilan, urutan, konteks) {
     const nama = panggilan.function.name;

@@ -4,6 +4,7 @@
 const { buatAnalitik } = require('../analitik');
 const { buatKeuangan, tanpaNomor } = require('../keuangan');
 const { buatStok } = require('../stok');
+const { buatLaporan, JENIS: JENIS_LAPORAN } = require('../laporan');
 const { KATEGORI } = require('../biaya');
 
 const TGL = /^\d{4}-\d{2}-\d{2}$/;
@@ -18,11 +19,12 @@ const teks = (description) => ({ type: 'string', description });
 const tanggal = (description) => ({ type: 'string', description: `${description} (YYYY-MM-DD)` });
 const gagal = (pesan) => ({ sukses: false, pesan });
 
-function buatAlat({ toko, konsul, usulan }) {
+function buatAlat({ toko, konsul, usulan, keahlian }) {
   const { db, config, petaOutlet } = toko;
   const analitik = buatAnalitik(toko);
   const keuangan = buatKeuangan(toko);
   const stok = buatStok(toko);
+  const laporan = buatLaporan(toko);
   const nama = (k) => petaOutlet.get(k)?.nama || k || 'tidak diketahui';
 
   function periode({ dari, sampai }) {
@@ -46,6 +48,18 @@ function buatAlat({ toko, konsul, usulan }) {
 
   const BACA = {
     daftar_cabang: () => ({ sukses: true, cabang: config.outlet.map((o) => ({ kode: o.kode, nama: o.nama, area: o.area })) }),
+
+    keahlian({ topik }) {
+      if (!keahlian.ada(topik)) return gagal(`Topik tidak ada. Pilih salah satu: ${keahlian.nama.join(', ')}.`);
+      return { sukses: true, topik, pedoman: keahlian.baca(topik), catatan: 'Ini pedoman cara berpikir, bukan data restoran ini.' };
+    },
+
+    // Satu-satunya tujuan adalah nomor owner yang bertanya; tidak ada parameter tujuan
+    kirim_laporan({ jenis }, konteks) {
+      if (!Object.hasOwn(JENIS_LAPORAN, jenis)) return gagal(`jenis harus salah satu dari: ${Object.keys(JENIS_LAPORAN).join(', ')}.`);
+      if (!laporan.kirim(konteks.jid, jenis)) return gagal('Belum ada data untuk periode itu.');
+      return { sukses: true, catatan: 'File laporan SUDAH dikirim ke WhatsApp owner. Owner mengunggahnya ke NotebookLM sendiri; kamu belum bisa mengunggahnya.' };
+    },
 
     penjualan(a) {
       const p = periode(a);
@@ -131,9 +145,15 @@ function buatAlat({ toko, konsul, usulan }) {
 
   const definisi = [
     fungsi('daftar_cabang', 'Daftar kode, nama, dan area cabang.'),
+    fungsi('keahlian', 'Pedoman cara berpikir untuk satu bidang (akuntansi, marketing, bisnis, laporan). Baca sebelum membahas bidang itu secara mendalam. Isinya bukan data restoran.', {
+      topik: { type: 'string', enum: keahlian.nama },
+    }, ['topik']),
     fungsi('penjualan', 'Penjualan, pesanan, dan omzet harian untuk rentang tanggal tertentu, semua cabang atau satu cabang.', { ...rentangProps, ...cabangProp }, ['dari', 'sampai']),
     fungsi('menu_terlaris', 'Menu terlaris (porsi dan omzet) untuk rentang tanggal tertentu.', { ...rentangProps, ...cabangProp, batas: { type: 'integer', description: 'jumlah menu, bawaan 10, maksimal 30' } }, ['dari', 'sampai']),
     fungsi('keuangan', 'Laba rugi rinci untuk rentang tanggal: penjualan, modal bahan, biaya per kategori, laba, biaya terbesar, bahan terbuang, selisih stok.', rentangProps, ['dari', 'sampai']),
+    fungsi('kirim_laporan', 'Kirim file laporan (Markdown, untuk NotebookLM) ke WhatsApp owner sendiri. Tidak bisa dikirim ke nomor lain.', {
+      jenis: { type: 'string', enum: Object.keys(JENIS_LAPORAN), description: 'harian, mingguan (7 hari terakhir), bulan-ini, bulanan (bulan lalu), triwulan (triwulan lalu)' },
+    }, ['jenis']),
     fungsi('stok_menipis', 'Bahan yang hampir habis per cabang dan kiriman yang belum diterima.'),
     fungsi('biaya_menunggu', 'Biaya dari manager yang menunggu keputusan owner, lengkap dengan nomornya.'),
     ...(config.kantor ? [] : [fungsi('komplain_terbuka', 'Komplain yang belum selesai, lengkap dengan nomornya.', { batas: { type: 'integer', description: 'bawaan 15, maksimal 30' } })]),
@@ -156,7 +176,7 @@ function buatAlat({ toko, konsul, usulan }) {
   function jalankan(namaTool, argumen, konteks) {
     if (!dikenal.has(namaTool)) return gagal('Tool tidak dikenal.');
     const arg = argumen && typeof argumen === 'object' ? argumen : {};
-    return BACA[namaTool] ? BACA[namaTool](arg) : USUL[namaTool](arg, konteks);
+    return BACA[namaTool] ? BACA[namaTool](arg, konteks) : USUL[namaTool](arg, konteks);
   }
 
   return { definisi, jalankan, namaUsul: Object.keys(USUL) };
