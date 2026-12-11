@@ -1,5 +1,5 @@
 {
-  "name": "roscik-pos",
+  "name": "@cbos/backoffice",
   "version": "0.1.0",
   "description": "Prototype bot pre-order Roscik via WhatsApp (multi outlet)",
   "main": "src/index.js",

@@ -1,0 +1,17 @@
+# rahasia dan state lokal (tiap app punya .gitignore sendiri untuk yang khusus app itu)
+node_modules/
+.env
+auth_session/
+
+# database SQLite (ada di VPS, bukan di repo)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# salinan dan keluaran jalan
+backup/
+runtime/
+
+# editor
+.vscode/
