@@ -13,6 +13,7 @@ const { jalankanTugas } = require('./tugas');
 const { buatDataOutlet } = require('./data_outlet');
 const { buatStok } = require('./stok');
 const { buatKonsul, MAKS_PERTANYAAN } = require('./konsul');
+const { buatAsisten } = require('./asisten/asisten');
 const { buatSumber } = require('./sumber');
 const { rapikan } = require('./parse');
 const { normalisasiNomor } = require('./config');
@@ -44,6 +45,8 @@ function buatApp({
   const biaya = buatAlurBiaya(toko, kasir);
   const agen = llm ? buatAgen({ toko, customer, llm }) : null;
   const konsul = llmKonsul ? buatKonsul({ toko, pusat, llm: llmKonsul }) : null;
+  // Di WhatsApp pusat, konsultan itu jadi asisten yang punya tool baca dan usul. Tanpa ASISTEN_AKSI, tetap jawaban saja.
+  const asisten = konsul && config.asisten.aksi ? buatAsisten({ toko, pusat, konsul, llm: llmKonsul }) : null;
   const obrolanPusat = new Map(); // jid -> { riwayat, sampai }
 
   async function tanyaPusat(jid, pertanyaan) {
@@ -52,7 +55,9 @@ function buatApp({
     obrolanPusat.set(jid, o);
     o.sampai = sekarang().getTime() + UMUR_OBROLAN_MS;
     try {
-      toko.kirim(jid, await konsul.tanya(o.riwayat, pertanyaan.slice(0, MAKS_PERTANYAAN)));
+      const ringkas = pertanyaan.slice(0, MAKS_PERTANYAAN);
+      const balasan = asisten ? await asisten.tanya(jid, o.riwayat, ringkas) : [await konsul.tanya(o.riwayat, ringkas)];
+      for (const isi of balasan) toko.kirim(jid, isi);
     } catch (err) {
       console.error('⚠️  Tanya AI lewat WhatsApp gagal:', err.message);
       toko.kirim(jid, 'AI-nya sedang tidak bisa dihubungi, coba lagi sebentar ya. Ketik "bantuan" untuk daftar perintah.');
@@ -81,7 +86,11 @@ function buatApp({
       if (config.kantor) return managerKantor({ ...pesan, outlet: p.outlet });
       return kasirBebas.tangani({ ...pesan, outlet: p.outlet }, opsi);
     }
-    if (p.jenis === 'pusat') return pusat.tangani(pesan, { bolehTanya: !!konsul });
+    if (p.jenis === 'pusat') {
+      // "ya <kode>" dan "batal <kode>" untuk usulan asisten ditangani kode, tidak pernah sampai ke AI
+      if (!pesan.media && asisten?.tangani(pesan.jid, pesan.teks)) return undefined;
+      return pusat.tangani(pesan, { bolehTanya: !!konsul });
+    }
     return customer.tangani(pesan, opsi);
   }
 
@@ -207,7 +216,7 @@ function buatApp({
       // Keterangan diketik bebas: "gas habis" di langkah itu keterangan biaya, bukan perintah stok
       return langkah === 'KETERANGAN' && MIRIP_PERINTAH_STOK.test(t);
     }
-    if (p.jenis === 'pusat') return !perintahBot && PERINTAH_PUSAT_BRIDGE.test(t);
+    if (p.jenis === 'pusat') return !perintahBot && (PERINTAH_PUSAT_BRIDGE.test(t) || !!asisten?.cocok(jid, t));
     return false;
   }
 
@@ -228,14 +237,14 @@ function buatApp({
     if (p.jenis === 'kasir') {
       return biaya.sedangIsi(pesan.jid) || /^biaya\b/.test(t) || t === 'menipis';
     }
-    if (p.jenis === 'pusat') return PERINTAH_PUSAT_BRIDGE.test(t);
+    if (p.jenis === 'pusat') return PERINTAH_PUSAT_BRIDGE.test(t) || !!asisten?.cocok(pesan.jid, t);
     return false;
   }
 
   // Nomor manager dan pusat saat ini (bisa berubah dari web), untuk bot pemesanan lewat bridge
   const nomorBackOffice = () => [...new Set([...config.kasir.keys(), ...config.pusat])];
 
-  return { terima, jalankanTugas: tugasBerkala, toko, pusat, peran, dataOutlet, sumber, layakBridge, nomorBackOffice };
+  return { terima, jalankanTugas: tugasBerkala, toko, pusat, asisten, peran, dataOutlet, sumber, layakBridge, nomorBackOffice };
 }
 
 module.exports = { buatApp };
