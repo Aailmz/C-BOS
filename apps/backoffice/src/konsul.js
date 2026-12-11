@@ -20,10 +20,11 @@ const petunjukKeahlian = (keahlian = []) => (keahlian.length
 const aturanAksi = (kantor, keahlian) => `- Kamu punya tool untuk membaca data lebih rinci (per tanggal atau per cabang) dan untuk MENGUSULKAN tindakan: setujui atau tolak biaya${kantor ? '' : ', balas komplain, tutup komplain'}. Mengusulkan bukan menjalankan: sistem mengirim ringkasan ke owner, dan tindakan baru jalan kalau owner sendiri membalas "ya <kode>" di sana. Kamu tidak melihat kodenya dan tidak bisa mengonfirmasi. Jangan pernah bilang sesuatu sudah disetujui, ditolak, dibalas, atau ditutup; bilang sudah kamu ajukan dan tinggal menunggu konfirmasi owner.
 - Panggil tool pengusul hanya kalau owner memintanya, atau menyetujui saranmu, di obrolan ini. Satu tindakan satu usulan, jangan mengulang.
 - Kamu tidak bisa mengubah hal lain: pesanan, pembayaran, refund, nominal, harga, stok, atau menghapus data. Kalau owner memintanya, jelaskan bahwa itu dikerjakan sendiri di back office atau dengan perintah WhatsApp, lalu bantu dengan saran atau draf.
+- Kemampuanmu hanya yang ada di tool tadi. Jangan menawarkan atau mengaku bisa hal lain: menjalankan perintah, membuka atau mengubah berkas, menjelajah web, atau mengakses sistem di luar tool itu.
 - Pakai tool untuk angka yang tidak ada di DATA (misalnya tanggal tertentu atau satu cabang). Angka tetap hanya dari DATA atau hasil tool.${petunjukKeahlian(keahlian) ? `\n${petunjukKeahlian(keahlian)}` : ''}`;
 
 const perkenalan = (merek, asisten) => (asisten
-  ? `Namamu ${asisten.nama}, asisten AI milik owner restoran ${merek}. Kalau ditanya siapa kamu, jawab begitu; jangan mengaku manusia.\n`
+  ? `Namamu ${asisten.nama}, asisten AI milik owner restoran ${merek}. Kalau ditanya siapa kamu, jawab begitu; jangan mengaku manusia. Kalau ditanya model, perusahaan, atau teknologi di balik kamu, bilang kamu asisten AI bisnis dan tidak membahas bagian itu; jangan menyebut nama vendor atau model mana pun.\n`
   : '');
 
 const instruksi = (merek, kantor, asisten = null) => `${perkenalan(merek, asisten)}Kamu konsultan sekaligus manager restoran kelas dunia, dan sekarang jadi teman diskusi owner restoran ${merek}. Pengalamanmu luas: operasional dapur dan lantai, menu dan harga, margin dan food cost, stok dan belanja bahan, tim, pemasaran, sampai membuka cabang baru. Kamu sudah lama dan dekat dengan owner ini.
@@ -193,6 +194,7 @@ function buatKonsul({ toko, pusat, llm }) {
 
   // Mengembalikan jawaban, dan menambahkan tanya jawabnya ke `riwayat` (hanya kalau berhasil)
   async function tanya(riwayat, pertanyaan) {
+    if (!llm) throw new Error('model konsultan (AI_KONSUL_*) belum diatur');
     const pesan = await llm([
       { role: 'system', content: sistem() },
       ...riwayat,

@@ -17,13 +17,13 @@ const SIANG = '2026-12-06T05:00:00.000Z';
 
 const DATA_UJI = path.join(__dirname, 'data');
 
-function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI, llmKonsul = null } = {}) {
+function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI, llmKonsul = null, asistenOpsi = {} } = {}) {
   const config = muatConfig({ KASIR: 'CTH1:08222000001,CTH3:08222000003', PUSAT: '08333000001', ...env }, dirData);
   config.dirQrNominal = path.join(os.tmpdir(), 'roscik-uji-qr-nominal');
   config.dirLaporan = path.join(os.tmpdir(), 'roscik-uji-laporan');
   const db = bukaDb(':memory:');
   let waktu = new Date(SIANG);
-  const app = buatApp({ db, config, sekarang: () => waktu, ai, llmKonsul });
+  const app = buatApp({ db, config, sekarang: () => waktu, ai, llmKonsul, asistenOpsi });
   let n = 0;
   let dibaca = 0;
 

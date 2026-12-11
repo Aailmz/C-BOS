@@ -240,7 +240,9 @@ test('prompt asisten: bernama, tahu batasnya; Tanya AI di web tetap tanpa tool',
 
 test('config asisten: nilai bawaan dan validasi', () => {
   const dasar = muatConfig({}, require('path').join(__dirname, 'data')).asisten;
-  assert.deepEqual(dasar, { aksi: true, nama: 'Asisten Bisnis Roscik', ambangBiaya: 1000000 });
+  assert.deepEqual(dasar, {
+    penyedia: 'deepseek', claude: { bin: 'claude', model: 'sonnet' }, aksi: true, nama: 'Asisten Bisnis Roscik', ambangBiaya: 1000000,
+  });
   assert.throws(() => muatConfig({ ASISTEN_AKSI: 'mungkin' }, require('path').join(__dirname, 'data')), /ASISTEN_AKSI/);
   assert.throws(() => muatConfig({ ASISTEN_AMBANG_BIAYA: '-5' }, require('path').join(__dirname, 'data')), /ASISTEN_AMBANG_BIAYA/);
 });

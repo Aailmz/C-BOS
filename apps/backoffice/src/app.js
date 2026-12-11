@@ -32,7 +32,7 @@ const MIRIP_PERINTAH_STOK = /^(?:habis|ada) |\bhabis$/;
 // llmKonsul: model untuk pertanyaan owner. jedaMs: chat customer beruntun ditunggu sebentar. 0 = langsung.
 function buatApp({
   db, config, sekarang = () => new Date(), ai = buatAI(config), llm = buatLLM(config), jedaMs = 0, mengetik = () => {},
-  llmKonsul = buatLLM({ ai: config.aiKonsul }, { batasMs: 45000 }),
+  llmKonsul = buatLLM({ ai: config.aiKonsul }, { batasMs: 45000 }), asistenOpsi = {},
 }) {
   const toko = buatToko({ db, config, sekarang });
   const dataOutlet = buatDataOutlet(toko);
@@ -44,9 +44,11 @@ function buatApp({
   const pusat = buatAlurPusat(toko);
   const biaya = buatAlurBiaya(toko, kasir);
   const agen = llm ? buatAgen({ toko, customer, llm }) : null;
-  const konsul = llmKonsul ? buatKonsul({ toko, pusat, llm: llmKonsul }) : null;
+  // Asisten dengan Claude Code boleh berdiri tanpa model API, jadi konsultan tetap ada walau llmKonsul kosong
+  const asistenSendiri = config.asisten.aksi && config.asisten.penyedia === 'claude';
+  const konsul = llmKonsul || asistenSendiri ? buatKonsul({ toko, pusat, llm: llmKonsul }) : null;
   // Di WhatsApp pusat, konsultan itu jadi asisten yang punya tool baca dan usul. Tanpa ASISTEN_AKSI, tetap jawaban saja.
-  const asisten = konsul && config.asisten.aksi ? buatAsisten({ toko, pusat, konsul, llm: llmKonsul }) : null;
+  const asisten = konsul && config.asisten.aksi ? buatAsisten({ toko, pusat, konsul, llm: llmKonsul, claudeOpsi: asistenOpsi.claude }) : null;
   const obrolanPusat = new Map(); // jid -> { riwayat, sampai }
 
   async function tanyaPusat(jid, pertanyaan) {

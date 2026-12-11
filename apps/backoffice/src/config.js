@@ -163,7 +163,16 @@ function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR
   // ASISTEN_AKSI=tidak mengembalikan Tanya AI WhatsApp ke jawaban saja, tanpa tool.
   const aksi = String(env.ASISTEN_AKSI || 'ya').trim().toLowerCase();
   if (aksi !== 'ya' && aksi !== 'tidak') throw new Error('ASISTEN_AKSI diisi "ya" atau "tidak"');
+  // Mesin asisten: model API format OpenAI (AI_KONSUL_*), atau Claude Code yang sudah login di mesin ini
+  const penyedia = String(env.ASISTEN_PENYEDIA || 'deepseek').trim().toLowerCase();
+  if (penyedia !== 'deepseek' && penyedia !== 'claude') throw new Error('ASISTEN_PENYEDIA diisi "deepseek" atau "claude"');
   const asisten = {
+    penyedia,
+    claude: {
+      // Di Windows arahkan ke claude.exe, bukan claude.cmd
+      bin: String(env.ASISTEN_CLAUDE_BIN || 'claude').trim(),
+      model: String(env.ASISTEN_CLAUDE_MODEL || 'sonnet').trim(),
+    },
     aksi: aksi === 'ya',
     nama: String(env.NAMA_ASISTEN || '').trim().slice(0, 40) || `Asisten Bisnis ${menu.merek}`,
     // Biaya di atas ini tidak bisa disetujui lewat asisten; owner memakai perintah "setuju <no>"
