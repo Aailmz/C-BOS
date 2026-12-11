@@ -270,6 +270,22 @@ CREATE TABLE IF NOT EXISTS log_aksi (
   pesanan_id INTEGER,
   detail TEXT
 );
+-- Usulan tindakan dari asisten AI untuk owner. Asisten hanya menulis di sini; tindakannya dijalankan kode
+-- sesudah owner membalas "ya <kode>". Tidak ada yang dihapus: usulan lama tinggal berstatus lain.
+CREATE TABLE IF NOT EXISTS usulan_aksi (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kode TEXT NOT NULL UNIQUE,
+  jid TEXT NOT NULL,
+  jenis TEXT NOT NULL,
+  data TEXT NOT NULL,
+  ringkasan TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('MENUNGGU','DIJALANKAN','DIBATALKAN','KEDALUWARSA','GAGAL')),
+  dibuat_at TEXT NOT NULL,
+  berlaku_sampai TEXT NOT NULL,
+  diputus_at TEXT,
+  hasil TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_usulan_jid ON usulan_aksi (jid, status);
 `;
 
 function bukaDb(file) {

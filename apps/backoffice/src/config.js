@@ -159,6 +159,17 @@ function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR
     ? { key: env.AI_KONSUL_API_KEY, baseUrl: env.AI_KONSUL_BASE_URL || 'https://api.deepseek.com', model: env.AI_KONSUL_MODEL || 'deepseek-flash' }
     : ai;
 
+  // Asisten owner di WhatsApp pusat: baca data rinci dan mengusulkan tindakan yang baru jalan kalau owner membalas "ya <kode>".
+  // ASISTEN_AKSI=tidak mengembalikan Tanya AI WhatsApp ke jawaban saja, tanpa tool.
+  const aksi = String(env.ASISTEN_AKSI || 'ya').trim().toLowerCase();
+  if (aksi !== 'ya' && aksi !== 'tidak') throw new Error('ASISTEN_AKSI diisi "ya" atau "tidak"');
+  const asisten = {
+    aksi: aksi === 'ya',
+    nama: String(env.NAMA_ASISTEN || '').trim().slice(0, 40) || `Asisten Bisnis ${menu.merek}`,
+    // Biaya di atas ini tidak bisa disetujui lewat asisten; owner memakai perintah "setuju <no>"
+    ambangBiaya: angka('ASISTEN_AMBANG_BIAYA', 1000000),
+  };
+
   return {
     web,
     bridge,
@@ -189,6 +200,7 @@ function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR
     dbPath: path.resolve(AKAR, env.DB_PATH || 'runtime/roscik.db'),
     ai,
     aiKonsul,
+    asisten,
   };
 }
 
