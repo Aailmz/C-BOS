@@ -5,7 +5,7 @@ const { buatBiaya } = require('../biaya');
 const { buatLaporan } = require('../laporan');
 const { buatStok } = require('../stok');
 
-const bantuan = (kantor) => [
+const bantuan = (kantor, notebooklm = false) => [
   '*Perintah pusat*',
   'rekap (atau omzet) : ringkasan hari ini per outlet',
   'rekap <kode outlet> (atau omzet <kode outlet>)',
@@ -19,6 +19,7 @@ const bantuan = (kantor) => [
   'setuju <no biaya> / tolak <no biaya> <alasan>',
   'menipis : bahan yang hampir habis per outlet',
   'laporan [harian|mingguan|bulan ini|bulanan|triwulan] : file untuk NotebookLM',
+  ...(notebooklm ? ['notebooklm [harian|mingguan|bulan ini|bulanan|triwulan] : unggah laporan ke NotebookLM (juga: notebooklm status, notebooklm baru)'] : []),
 ].join('\n');
 
 const CATATAN_KANTOR = '_Hanya pesanan yang tercatat lunas di bot pemesanan resto. Yang tidak lewat bot tidak terhitung._';
@@ -177,7 +178,7 @@ function buatAlurPusat(toko) {
     // "menu apa yang paling untung?" dan "laporan minggu lalu kok turun?" tetap dijawab AI seperti di web.
     const perintahSalahKetik = /^(setuju|tolak|balas|selesai)\b/.test(t) || /^(bantuan|help|menu)$/.test(t) || /^laporan( \S+)?$/.test(t);
     if (bolehTanya && t && !media && !perintahSalahKetik) return { tanya: asli };
-    const daftarPerintah = bantuan(config.kantor);
+    const daftarPerintah = bantuan(config.kantor, config.notebooklm.aktif);
     return balas(bolehTanya ? `${daftarPerintah}\n\nPertanyaan lain boleh langsung ditulis, dijawab AI.` : daftarPerintah);
   }
 
