@@ -84,6 +84,7 @@ Laba bersih = laba kotor − biaya operasional yang disetujui
 | Penyedia AI, untuk chat customer | Isi chat 6 jam terakhir, nama, keranjang, status pesanan, menu, outlet. Nomor telepon tidak dikirim, kecuali diketik di chat |
 | Penyedia AI, untuk ketikan manager | Ketikan manager, daftar menu dan outlet |
 | Penyedia AI, untuk Tanya AI dan asisten owner | Angka penjualan dan **keuangan**, biaya beserta keterangannya, stok, komplain, ulasan, termasuk hasil tool yang diminta asisten. Nama dan nomor customer tidak dikirim, kecuali yang tertulis di dalam teks komplain atau keterangan |
+| Claude (hanya kalau `ASISTEN_PENYEDIA=claude`), untuk asisten owner di WhatsApp pusat | Sama dengan baris Tanya AI di atas, lewat Claude Code yang berjalan di server ini. Alat yang dipakainya hanya alat C-BOS; ia tidak bisa membaca berkas atau menjalankan perintah di server |
 | NotebookLM (diunggah sendiri) | Isi file laporan |
 
 AI bersifat opsional; tanpa kunci AI, fitur pemesanan, kasir, stok, biaya, dan laba rugi tetap jalan.

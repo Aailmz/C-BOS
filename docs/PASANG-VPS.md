@@ -66,6 +66,29 @@ PM2 menjalankan tiap proses dari folder app-nya (`cwd` di [ecosystem.config.js](
 menyalakan bot dengan `node apps/bot-banjoemas/index.js` dari akar repo: sesi WhatsApp dicari relatif ke folder tempat
 bot dijalankan, jadi bot akan minta scan QR lagi.
 
+### Opsional: asisten owner lewat Claude Code
+
+Bawaannya asisten di WhatsApp pusat memakai `AI_KONSUL_*`. Untuk memakai Claude Code (`ASISTEN_PENYEDIA=claude`, cara
+kerjanya di [README back office](../apps/backoffice/README.md)), di VPS yang sama:
+
+```bash
+npm install -g @anthropic-ai/claude-code      # `claude` harus ada di PATH proses PM2, atau isi ASISTEN_CLAUDE_BIN dengan jalur lengkapnya
+claude setup-token                            # dijalankan sendiri di server; ikuti langkahnya, tokennya berlaku sekitar 1 tahun
+nano ~/cbos/apps/backoffice/.env              # ASISTEN_PENYEDIA=claude  dan  CLAUDE_CODE_OAUTH_TOKEN=<token tadi>
+pm2 restart cbos-banjoemas
+cd ~/cbos/apps/backoffice && npm run cek-asisten    # semua pemeriksaan harus ✅
+```
+
+- Token diketik atau ditempel sendiri di server, tidak lewat chat. Jangan menyalin `~/.claude/.credentials.json` dari
+  laptop ke VPS.
+- Token langganan pribadi hanya untuk pemakaian sendiri. Untuk resto yang membayar C-BOS, isi `ANTHROPIC_API_KEY`
+  (tagihan per pemakaian); kalau keduanya terisi, kunci API yang dipakai. Jangan menaruh token langganan pribadi di
+  VPS klien.
+- Pusat diberi tahu lewat WhatsApp 10 hari sebelum izin akses habis. Perbarui dengan `claude setup-token` lagi, ganti
+  nilainya di `.env`, lalu `pm2 restart cbos-banjoemas`.
+- Isi `AI_KONSUL_*` juga kalau mau ada cadangan: tanpa itu, saat Claude Code gagal owner menerima pesan "AI-nya sedang
+  tidak bisa dihubungi".
+
 ## 2. Memperbarui
 
 Dua tahap: **test mengikuti `main`, produksi hanya mengikuti tag.** Fitur diuji di test lebih dulu, dan hanya versi yang
@@ -220,4 +243,5 @@ scp "user@IP_VPS:~/cbos/apps/backoffice/runtime/backup/*.db" ./backup-backoffice
 | Bot minta scan QR lagi | `auth_session/` hilang, atau bot dijalankan dari folder yang salah. Lewat PM2 dengan `ecosystem.config.js`, folder sudah benar |
 | Penjualan di back office tidak bertambah | `SUMBER_PENJUALAN` masih menunjuk database lama |
 | `npm ci` gagal menyebut `node-gyp` atau compiler | `.npmrc` di akar repo tidak terbaca: jalankan dari `~/cbos`, bukan dari folder lain. Cadangannya: `npm ci --omit=dev --ignore-scripts` |
+| Asisten owner tidak menjawab dengan Claude Code | `pm2 logs cbos-banjoemas --lines 50`, cari "Mesin utama asisten gagal". Kalau ada "(login)": token salah atau habis, ulangi `claude setup-token`. Kalau "tidak bisa menjalankan claude": CLI tidak ada di PATH proses PM2, isi `ASISTEN_CLAUDE_BIN` dengan jalur lengkap |
 | "Sesi ini dibuka di tempat lain" | Ada proses lain (folder lama atau laptop) yang masih memakai nomor WhatsApp yang sama |

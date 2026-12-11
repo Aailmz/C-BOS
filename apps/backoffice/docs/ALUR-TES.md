@@ -221,6 +221,8 @@ flowchart LR
 - [ ] Biaya di atas `ASISTEN_AMBANG_BIAYA` ditolak asisten dan disuruh memakai `setuju <no>`
 - [ ] "Kirimkan laporan bulan ini ke aku": file `.md` datang ke nomor pusat itu saja, dan asisten tidak mengaku sudah mengunggahnya ke NotebookLM
 - [ ] "Food cost kita sehat nggak?": jawabannya memakai angka dari data, menyebut kisaran umum sebagai pandangan umum, dan menyebut kalau resep masih contoh
+- [ ] Mesin Claude Code (hanya kalau `ASISTEN_PENYEDIA=claude`): `npm run cek-asisten` lulus semua pemeriksaan. Asisten memperkenalkan diri dengan `NAMA_ASISTEN` tanpa menyebut vendor atau model
+- [ ] Mesin Claude Code, CLI dimatikan atau belum login: owner tetap dijawab model cadangan (atau pesan generik kalau `AI_KONSUL_*` kosong), tanpa kata "login" atau nama mesin di WhatsApp
 
 ## Yang tidak bisa dites di simulator
 

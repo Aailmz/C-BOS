@@ -127,6 +127,18 @@ manajemen, bukan laporan keuangan atau pajak resmi. Tool `kirim_laporan` mengiri
 yang bertanya (tidak bisa ke nomor lain); mengunggahnya ke NotebookLM tetap dikerjakan owner. `ASISTEN_AKSI=tidak`
 mengembalikan WhatsApp ke jawaban saja. Kalimat yang diawali kata perintah ("setuju ...", "tolak ...", "balas ...") tetap dijawab daftar perintah, bukan AI.
 
+Mesin asistennya dipilih lewat `ASISTEN_PENYEDIA`: `deepseek` (bawaan, `AI_KONSUL_*`) atau `claude` (Claude Code lewat
+`claude -p`). Alat, aturan, penjaga klaim, dan konfirmasi `ya <kode>` sama untuk keduanya; yang beda hanya siapa yang
+memilih tool. Dengan `claude`, CLI dijalankan terkunci: tanpa tool bawaan (tidak ada shell, berkas, atau web), tanpa
+skill atau pengaturan pengguna, dari folder kosong dengan env minimal (kunci DeepSeek, password web, dan secret bridge
+tidak ikut), dan tanpa menyimpan sesi. Satu-satunya alatnya server MCP di `127.0.0.1` milik proses back office sendiri,
+dengan token sekali pakai yang terikat ke nomor owner yang bertanya, jadi back office tetap satu-satunya yang menyentuh
+database. Kalau CLI gagal (belum login, izin habis, lewat 120 detik) dan `AI_KONSUL_*` terisi, jawaban dilanjutkan di
+model itu; kalau tidak, owner menerima pesan generik dan galat lengkapnya hanya di log. Mulai 10 hari sebelum izin
+akses habis, pusat diberi tahu (maksimal sekali per 12 jam). Tanya AI di web tetap memakai `AI_KONSUL_*`. Pemasangan di
+VPS ada di [PASANG-VPS.md](../../docs/PASANG-VPS.md); `npm run cek-asisten` mencoba mesin aslinya (database di memori,
+tanpa WhatsApp).
+
 **Laporan untuk NotebookLM:** file Markdown berisi ringkasan keuangan, cabang, menu, biaya, bahan, dan komplain.
 Unduh di web (menu Laporan, ada contoh perintah NotebookLM) atau ketik `laporan [harian|mingguan|bulan ini|bulanan|
 triwulan]` dari nomor pusat. Dikirim sendiri ke pusat: harian 22.30, mingguan Senin 06.00, bulanan tanggal 1,
