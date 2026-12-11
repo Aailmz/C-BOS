@@ -319,7 +319,7 @@ function utama() {
   console.log(`Penilaian    : ${rating.suka + rating.tidak} terisi, ${rating.suka} recommended, ${rating.tidak} tidak`);
   console.log(`Komplain     : ${rating.komplain} masuk, ${rating.terbuka} belum ditutup`);
   console.log(`Menu terlaris: ${teratas}`);
-  console.log('\nLanjut ke back office:  cd ..\\roscik-bot ; npm run demo-banjoemas   (lihat docs/DEMO-BANJOEMAS.md di sana)');
+  console.log('\nLanjut ke back office (dari akar repo):  npm run demo-banjoemas -w @cbos/backoffice   (lihat apps/backoffice/docs/DEMO-BANJOEMAS.md)');
 }
 
 utama();

@@ -1,7 +1,7 @@
 // Data contoh sebulan untuk back office Banjoemas (MODE=kantor): penjualan ditarik dari database Kang Bawor
-// (buat dulu dengan `node data_demo.js` di folder harga-petani-pos), lalu diisi resep, stok, dan biaya.
+// (buat dulu dengan `npm run demo-isi -w @cbos/bot-banjoemas`), lalu diisi resep, stok, dan biaya.
 //
-//   npm run demo-banjoemas                          pakai ..\harga-petani-pos\resto-bot-demo.db
+//   npm run demo-banjoemas                          pakai ..\bot-banjoemas\resto-bot-demo.db
 //   npm run demo-banjoemas -- --sumber=D:\demo.db   sumber penjualan lain
 //   npm run demo-banjoemas -- --keluaran=runtime/lain.db
 //
@@ -25,7 +25,7 @@ const opsi = (nama, awal) => {
   const a = argumen.find((x) => x.startsWith(`--${nama}=`));
   return a ? a.slice(nama.length + 3) : awal;
 };
-const SUMBER = path.resolve(AKAR, opsi('sumber', path.join('..', 'harga-petani-pos', 'resto-bot-demo.db')));
+const SUMBER = path.resolve(AKAR, opsi('sumber', path.join('..', 'bot-banjoemas', 'resto-bot-demo.db')));
 const KELUARAN = path.resolve(AKAR, opsi('keluaran', path.join('runtime', 'banjoemas-demo.db')));
 const DIR_DATA = path.join(AKAR, 'data-banjoemas');
 const OUTLET = 'BNJ';
@@ -139,7 +139,7 @@ const rp = (n) => `Rp${Math.round(n).toLocaleString('id-ID')}`;
 
 function utama() {
   if (!fs.existsSync(SUMBER)) {
-    console.error(`Database penjualan Kang Bawor tidak ada: ${SUMBER}\nBuat dulu: di folder harga-petani-pos jalankan  node data_demo.js\natau tunjuk lain dengan --sumber=...`);
+    console.error(`Database penjualan Kang Bawor tidak ada: ${SUMBER}\nBuat dulu dari akar repo:  npm run demo-isi -w @cbos/bot-banjoemas\natau tunjuk lain dengan --sumber=...`);
     process.exitCode = 1;
     return;
   }

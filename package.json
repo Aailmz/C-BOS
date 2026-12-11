@@ -12,6 +12,8 @@
   ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
+    "demo-data": "npm run demo-isi -w @cbos/bot-banjoemas && npm run demo-banjoemas -w @cbos/backoffice",
+    "demo": "npm run demo-data && npm run banjoemas-web -w @cbos/backoffice",
     "start:bot": "npm start -w @cbos/bot-banjoemas",
     "start:backoffice": "npm start -w @cbos/backoffice"
   }
