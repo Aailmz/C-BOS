@@ -3,13 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 const { keMenit } = require('./waktu');
+const { normalisasiNomor } = require('@cbos/shared/nomor');
 
 const AKAR = path.join(__dirname, '..');
 const KATEGORI = ['paket', 'alacarte', 'saus', 'snack', 'minum'];
-
-function normalisasiNomor(nomor) {
-  return String(nomor || '').split('@')[0].split(':')[0].replace(/\D/g, '').replace(/^0/, '62');
-}
 
 // Awalan nomor data contoh. 0800 bukan nomor seluler, jadi tidak mungkin milik pengguna WhatsApp.
 const AWALAN_CONTOH = '62800';

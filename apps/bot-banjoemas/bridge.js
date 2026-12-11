@@ -3,6 +3,8 @@
 const http = require('http');
 const crypto = require('crypto');
 const path = require('path');
+// Bentuk nomor yang sama dengan back office (@cbos/shared), supaya pemilahan peran lewat bridge cocok
+const { nomorDigit } = require('@cbos/shared/nomor');
 
 const MAKS_BODY = 15 * 1024 * 1024;
 const MIME_DOKUMEN = { '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.pdf': 'application/pdf' };
@@ -115,12 +117,6 @@ const ALASAN_STATUS = {
   429: 'terkunci karena terlalu banyak secret salah, tunggu 15 menit',
 };
 const alasanStatus = (status) => ALASAN_STATUS[status] || `HTTP ${status}`;
-
-// Nomor WA jadi deretan angka berawalan 62, sama dengan normalisasiNomor di back office
-function nomorDigit(x) {
-  const d = String(x || '').split('@')[0].split(':')[0].replace(/\D/g, '').replace(/^0/, '62');
-  return d.length >= 8 ? d : null;
-}
 
 // Daftar nomor manager & pusat di back office. Melempar error kalau tidak bisa diambil
 // (back office mati, secret beda, atau back office versi lama yang belum punya endpoint ini).

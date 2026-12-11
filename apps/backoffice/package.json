@@ -18,6 +18,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@cbos/shared": "*",
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "better-sqlite3": "13.1.1",
     "dotenv": "18.0.10",

@@ -1,0 +1,15 @@
+{
+  "name": "@cbos/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kode yang dipakai bersama oleh bot pemesanan dan back office C-BOS",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    "./nomor": "./src/nomor.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
