@@ -107,6 +107,25 @@ function bacaSumber(env, kantor, outlet) {
   return { db: path.resolve(AKAR, env.SUMBER_PENJUALAN), outlet: tujuan, mulai };
 }
 
+// Unggah laporan ke NotebookLM lewat akun Google pribadi owner. Aktif kalau ketiganya terisi; sebagian saja = salah ketik.
+// Token masuknya disimpan di runtime/ (di luar git), bukan di .env.
+function bacaNotebooklm(env, menu, akar) {
+  const ambil = (k) => String(env[k] || '').trim();
+  const clientId = ambil('NOTEBOOKLM_CLIENT_ID');
+  const clientSecret = ambil('NOTEBOOKLM_CLIENT_SECRET');
+  const project = ambil('NOTEBOOKLM_PROJECT');
+  const terisi = [clientId, clientSecret, project].filter(Boolean).length;
+  if (terisi > 0 && terisi < 3) throw new Error('NOTEBOOKLM_CLIENT_ID, NOTEBOOKLM_CLIENT_SECRET, dan NOTEBOOKLM_PROJECT harus diisi bersama-sama');
+  return {
+    aktif: terisi === 3,
+    clientId,
+    clientSecret,
+    project,
+    namaNotebook: ambil('NOTEBOOKLM_NAMA_NOTEBOOK').slice(0, 100) || `C-BOS ${menu.merek}`,
+    berkasToken: path.join(akar, 'runtime', 'notebooklm.json'),
+  };
+}
+
 // DATA_DIR: folder menu dan outlet kalau bukan data/, mis. untuk resto lain dari kode yang sama
 function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR || 'data')) {
   const menu = validasiMenu(bacaJson(path.join(dirData, 'menu.json')));
@@ -183,6 +202,7 @@ function muatConfig(env = process.env, dirData = path.resolve(AKAR, env.DATA_DIR
     web,
     bridge,
     kantor,
+    notebooklm: bacaNotebooklm(env, menu, AKAR),
     sumber: bacaSumber(env, kantor, outlet),
     menu,
     // Isi pertama bahan dan resep; sesudah itu database yang berlaku (diubah dari web)

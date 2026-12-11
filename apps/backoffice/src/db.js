@@ -286,6 +286,19 @@ CREATE TABLE IF NOT EXISTS usulan_aksi (
   hasil TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_usulan_jid ON usulan_aksi (jid, status);
+
+-- Laporan yang sudah diunggah ke NotebookLM. API-nya belum bisa menghapus sumber, jadi catatan ini yang mencegah
+-- laporan yang sama terunggah dua kali ke notebook yang sama.
+CREATE TABLE IF NOT EXISTS unggahan_notebooklm (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nama TEXT NOT NULL,
+  jenis TEXT NOT NULL,
+  notebook TEXT NOT NULL,
+  sumber TEXT NOT NULL,
+  oleh TEXT NOT NULL,
+  dibuat_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_unggahan_nama ON unggahan_notebooklm (nama, notebook);
 `;
 
 function bukaDb(file) {
