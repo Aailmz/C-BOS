@@ -15,3 +15,7 @@ images/qr_nominal/
 
 # salinan database harian (npm run backup)
 backup/
+
+# data klien (menu, foto, info resto): disalin dari laptop atau VPS, tidak ikut git
+data_menu/
+images/menu-pdf/
