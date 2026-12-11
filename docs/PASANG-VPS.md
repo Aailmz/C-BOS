@@ -68,19 +68,34 @@ bot dijalankan, jadi bot akan minta scan QR lagi.
 
 ## 2. Memperbarui
 
+Dua tahap: **test mengikuti `main`, produksi hanya mengikuti tag.** Fitur diuji di test lebih dulu, dan hanya versi yang
+sudah terbukti baik diberi tag lalu dipasang di produksi. Pekerjaan setengah jadi yang sudah masuk `main` tidak ikut
+tersebar.
+
 ```bash
+# 1. VPS test: mengikuti main
+perbarui-test                            # alias, lihat "Dua instalasi" di bawah
+
+# 2. Laptop, kalau test sudah terbukti baik: beri tag (nomor lanjutan dari git tag --list)
+git tag v0.2.0 && git push origin v0.2.0
+
+# 3. VPS produksi: pasang versi bertag itu
 cd ~/cbos
-npm run perbarui -- --simulasi    # lihat dulu apa yang akan dilakukan, tidak ada yang diubah
-npm run perbarui                  # perbarui ke versi terbaru di main
+npm run perbarui -- --simulasi v0.2.0    # lihat dulu langkahnya, tidak ada yang diubah
+npm run perbarui -- v0.2.0
 ```
 
-Urutannya, dan berhenti di langkah yang gagal:
+**Di produksi selalu sebutkan tagnya.** `npm run perbarui` tanpa argumen mengikuti `main`, yang bisa memuat versi yang
+belum diuji. VPS yang tidak punya pasangan test boleh memakainya.
+
+Urutan yang dijalankan skrip, dan berhenti di langkah yang gagal:
 
 1. Menolak lanjut kalau ada perubahan lokal yang belum di-commit di VPS (supaya tidak tertimpa), atau kalau tidak ada
    proses C-BOS di PM2.
-2. Mengambil kode dari GitHub dan menampilkan daftar perubahan. Kalau sudah terbaru, selesai di sini.
+2. Mengambil kode dan tag dari GitHub dan menampilkan daftar perubahan. Kalau sudah di versi tujuan, selesai di sini.
 3. **Backup database** tiap app (`backup/` di bot, `runtime/backup/` di back office). Kalau gagal, belum ada yang diubah.
-4. Memindahkan kode ke versi baru (hanya maju lurus, tidak pernah menimpa).
+4. Memindahkan kode ke versi tujuan. Untuk `main` hanya maju lurus dan tidak pernah menimpa; untuk tag atau hash,
+   berpindah ke versi itu.
 5. `npm ci` **hanya kalau** `package.json` atau `package-lock.json` berubah. Prosesnya dihentikan dulu selama itu.
 6. Menyalakan ulang **back office dulu, lalu bot** (bot langsung mendapat daftar nomor dari back office), dan memeriksa
    dua kali dalam sekitar 10 detik bahwa prosesnya `online` dan tidak jatuh bangun.
@@ -90,17 +105,16 @@ lakukan di luar jam ramai.
 
 ### Kembali ke versi sebelumnya
 
-Kalau pembaruan gagal, pesan galatnya sudah memuat perintah kembalinya. Bentuk umumnya:
+Kalau pembaruan gagal, pesan galatnya sudah memuat perintah kembalinya. Secara umum:
 
 ```bash
-npm run perbarui -- <hash atau tag>     # ke versi tertentu, mis. 85536d8 atau v0.2
-git log --oneline -15                   # cari hash versi yang sehat
-npm run perbarui                        # kembali mengikuti versi terbaru di main
+git tag --list                           # tag yang ada (atau: git log --oneline -15 untuk hash)
+npm run perbarui -- v0.1.0               # kembali ke tag sebelumnya
 ```
 
-Memilih versi tertentu membuat VPS "terlepas" dari `main`; `npm run perbarui` tanpa argumen membawanya kembali. Untuk
-rilis yang bisa disebut namanya, beri tag dari laptop: `git tag v0.2 && git push origin v0.2`, lalu
-`npm run perbarui -- v0.2` di VPS.
+Produksi yang memakai tag atau hash berada dalam keadaan "terlepas" dari `main` (`git status` menyebut *HEAD detached*).
+Itu normal dan memang tujuannya. Kembali mengikuti `main` hanya dengan `npm run perbarui` tanpa argumen, yang di test
+dipakai sehari-hari.
 
 **Soal database:** struktur tabel baru ditambahkan otomatis saat bot atau back office menyala, dan satu perubahan di
 back office mengganti nama tabel. Kembali ke kode lama tidak membatalkan perubahan itu, dan versi lama tidak dijamin

@@ -42,14 +42,29 @@ Perintah lain dari akar repo:
 | `npm run perbarui` | Memperbarui VPS ke versi terbaru. Hanya di VPS, lihat di bawah |
 | `npm test -w @cbos/shared` | Tes satu bagian saja (`@cbos/bot-banjoemas`, `@cbos/backoffice`) |
 
+## Alur kerja
+
+| | Laptop | VPS test | VPS produksi |
+| --- | --- | --- | --- |
+| Untuk | Ngoding dan tes, tanpa WhatsApp | Uji dengan WhatsApp nomor test dan data demo | Dipakai resto |
+| Ikut versi | Cabang kerja | `main` | **Tag** (`v0.2.0`) |
+
+1. Di laptop, cabang baru: `git switch -c fitur/nama`. Kerjakan, lalu `npm test` (harus hijau) dan `npm run demo`.
+2. Gabungkan ke `main` dan `git push`. `main` selalu lolos tes dan tidak pernah di-force push, karena VPS hanya mau
+   maju lurus. GitHub Actions menjalankan tes otomatis di tiap push.
+3. VPS test mengambil `main`, lalu dicoba dengan WhatsApp nomor test.
+4. Kalau sudah terbukti baik: `git tag v0.2.0 && git push origin v0.2.0`, lalu di produksi
+   `npm run perbarui -- v0.2.0`.
+5. Kalau bermasalah: `npm run perbarui -- v0.1.0` (tag sebelumnya). Backup database diambil otomatis sebelum tiap
+   pembaruan.
+
+VPS tidak dipakai untuk mengubah kode: perubahan lokal di sana membuat `perbarui` menolak lanjut. Yang berbeda antar
+mesin hanya `.env`, menu, dan data.
+
 ## Di VPS
 
-Pasang pertama, pembaruan satu perintah, kembali ke versi sebelumnya, dan pindah dari dua folder lama:
+Pasang pertama, pembaruan, kembali ke versi sebelumnya, dan pindah dari dua folder lama:
 [docs/PASANG-VPS.md](docs/PASANG-VPS.md).
-
-```bash
-cd ~/cbos && npm run perbarui
-```
 
 ## Yang tidak ikut git
 
