@@ -1,4 +1,5 @@
 // Rangka uji: aplikasi lengkap dengan database di memori dan jam yang bisa diatur.
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { muatConfig } = require('../src/config');
@@ -17,13 +18,15 @@ const SIANG = '2026-12-06T05:00:00.000Z';
 
 const DATA_UJI = path.join(__dirname, 'data');
 
-function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI, llmKonsul = null, asistenOpsi = {} } = {}) {
+function buat({ ai = null, env = {}, buka = [KASIR1, KASIR3], dirData = DATA_UJI, llmKonsul = null, asistenOpsi = {}, notebookOpsi = {} } = {}) {
   const config = muatConfig({ KASIR: 'CTH1:08222000001,CTH3:08222000003', PUSAT: '08333000001', ...env }, dirData);
   config.dirQrNominal = path.join(os.tmpdir(), 'roscik-uji-qr-nominal');
   config.dirLaporan = path.join(os.tmpdir(), 'roscik-uji-laporan');
+  // Token NotebookLM tes tidak boleh menyentuh runtime/notebooklm.json yang asli
+  config.notebooklm.berkasToken = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cbos-uji-nb-')), 'notebooklm.json');
   const db = bukaDb(':memory:');
   let waktu = new Date(SIANG);
-  const app = buatApp({ db, config, sekarang: () => waktu, ai, llmKonsul, asistenOpsi });
+  const app = buatApp({ db, config, sekarang: () => waktu, ai, llmKonsul, asistenOpsi, notebookOpsi });
   let n = 0;
   let dibaca = 0;
 
