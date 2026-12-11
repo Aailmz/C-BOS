@@ -11,6 +11,7 @@
     "start": "node src/index.js",
     "sim": "node src/sim.js",
     "cek-ai": "node src/cek_ai.js",
+    "cek-asisten": "node src/cek_asisten.js",
     "backup": "node alat/backup.js",
     "demo-isi": "node alat/data_demo.js",
     "demo-banjoemas": "node alat/data_demo_banjoemas.js",
